@@ -8668,6 +8668,89 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (mrc != TR_TICK_OK || more)
             return mrc;
     }
+    if (npc->type == 661) {
+        /* Prismatic Lacewing sparkle dust. NPC.cs 66235-66277. */
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        int32_t num6;
+        int n;
+
+        if (npc->life > 0)
+            n = (int)((double)dmg / (double)npc->life_max * 100.0);
+        else
+            n = 100;
+        for (num6 = 0; num6 < n; num6++) {
+            uint8_t r, g, b;
+            int32_t ds = 6000;
+            float rot, ux, uy, f, fx, fy;
+            int rc;
+
+            if (tr_rng_next_max(&sim->main_rand, 5, 66238u) != 0)
+                continue;
+            tr_projectile_hsl_to_rgb(fmodf((float)num6 / 100.0f, 1.0f), 1.0f, 0.5f,
+                                     &r, &g, &b);
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                 npc->width, npc->height, 267, 0.0f, 0.0f, 0,
+                                 (uint8_t)(int32_t)((float)r * 0.5f),
+                                 (uint8_t)(int32_t)((float)g * 0.5f),
+                                 (uint8_t)(int32_t)((float)b * 0.5f), 127,
+                                 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* position = Center + NextVector2Circular(width, height). */
+            rot = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 66242u);
+            ux = (float)cos((double)rot);
+            uy = (float)sin((double)rot);
+            f = (float)tr_rng_next_double(&sim->main_rand, 66242u);
+            fx = ux * (float)npc->width * f;
+            fy = uy * (float)npc->height * f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + fx, cy + fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* velocity = position - Center, x0.6 when dead. */
+            rc = tr_npc_dust_add_velocity(sim, ds,
+                                          fx * (npc->life > 0 ? 1.0f : 0.6f),
+                                          fy * (npc->life > 0 ? 1.0f : 0.6f));
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->life > 0)
+                f = 0.6f + (float)tr_rng_next_double(&sim->main_rand, 66245u)
+                    * 0.7f;
+            else
+                f = 0.7f + (float)tr_rng_next_double(&sim->main_rand, 66267u)
+                    * 1.1f;
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.35f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ds != 6000) {
+                /* Dust.CloneDust; scale / 2, fadeIn * 0.85, White * 0.5. */
+                int32_t cl = ds;
+                struct tr_ck_value *o;
+                rc = tr_npc_dust_clone(sim, ds, &cl);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                o = tr_npc_dust_obj(sim, cl);
+                if (o) {
+                    tr_ck_value_t *v = tr_ck_obj_field_fast(o, "scale");
+                    if (v && v->kind == TR_CK_KIND_F32)
+                        v->u.f32 /= 2.0f;
+                    v = tr_ck_obj_field_fast(o, "fadeIn");
+                    if (v && v->kind == TR_CK_KIND_F32)
+                        v->u.f32 *= 0.85f;
+                }
+                rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (combat_hfx_live_dust_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
          * without a ported dust loop stay fail-closed on-screen. */
@@ -9458,6 +9541,18 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return npc_add_buff(sim, npc, 20, 1800);
     if (proj->type == 355)
         return npc_add_buff(sim, npc, 70, 1800);
+    if (proj->type == 664) { /* A.D.D. Projectile.cs 9501-9502. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 9501u) == 0)
+            return npc_add_buff(sim, npc, 24,
+                                60 * tr_rng_next_range(&sim->main_rand, 3, 6, 9502u));
+        return TR_TICK_OK;
+    }
+    if (proj->type == 666) { /* A.D.D.2. Projectile.cs 9504-9505. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9504u) == 0)
+            return npc_add_buff(sim, npc, 323,
+                                60 * tr_rng_next_range(&sim->main_rand, 3, 9, 9505u));
+        return TR_TICK_OK;
+    }
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
