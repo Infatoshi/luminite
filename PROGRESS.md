@@ -2416,3 +2416,18 @@ Next: 494/338/209/signs arms (338 and 209 need projectile 419+rand and
 ShootFromCannon WorldGen.cs 35730), then tick_worldgen.c's ~48 sites.
 Scratch: rocket-probe confs+logs kept, statelogs/snapshots deleted.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 4, session 9 (door.c: TileInteractionsUse arm 338 fireworks launcher ported)
+
+Commit after f6b3b370 on glm/cover. The TileInteractionsUse fail-closed
+stop in door.c now covers only 494 (golf tee), 209 (cannon) and signs.
+Evidence: make -j8 test 462 PASS 0 FAIL; rule-10 foreground sample sweep
+(JOBS=4) 72 clean / FAIL 0 / unimpl 0 (rocket-probe/sweep2.log);
+tape-replay PASS wl-trapdoor, wl-tallgate, ux-place-campfire, pf-use-gate,
+gp-sand-541; port-only probe.tileuse=338@100 run twice, identical roots
+532f37aa vs base 0e286030, 0 UNIMPLEMENTED. "No oracle evidence".
+Next: 209 (ShootFromCannon WorldGen.cs 35730) and 494
+(GetPreferredGolfBallToUse), signs (Player.cs 26427), then
+tick_worldgen.c's ~48 sites.
+<!-- /ai -->
