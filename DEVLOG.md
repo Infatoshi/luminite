@@ -8713,3 +8713,30 @@ chest.c 33 classification; the mount reach evidence from an hv-mount
 recording host, the GetItem port decision for item_drop.c 116/193/199/216,
 and the LANE-DONE summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 20)
+
+<!-- ai: GLM-5.3 -->
+debuffs.c classification pass (no code change; all 11 sites are stop-relevant
+grep pairs). Audit: the C# UpdateBuffs else-if chain (Player.cs:8140-9620)
+handles 224 buffTypes; the port covers all of them across buffs.c (case list
+plus the type-1 early arm at buffs.c:53), minions.c (dispatcher if-arms 49,
+60, 64, 216, 263, 335, 341, TR_BUFF_PET_BUNNY and the two pet/minion case
+tables) and debuffs.c (per-type switch). The debuffs.c default catch-all
+therefore only sees types the C# chain also falls through on; it stays as
+the fail-closed allow-list backstop. Remaining sites classified, not ports:
+tr_buff_find misses (buff_row_or_fail, meleeBuff/lightPet/vanityPet/IsFedState
+scans) fire only for a stored buffType outside 0..354 - the generated table
+has all 355 vanilla IDs, so a miss mirrors the C# Main.debuff /
+BuffID.Sets.* index throw (Player.cs:3776/3787/3796/3719); buffImmune bounds
+mirrors buffImmune = new bool[BuffID.Count] (Player.cs:993); wofNPCIndex
+mirrors the Main.npc[] throw; pvp and NetMessage.SendData sites are netMode 1
+(impossible in single-player recordings); LongerExpertDebuff journey needs
+identity game_mode 3 - all 2,102 recordings are world.game_mode = 0
+(grep of runs/*/run.conf), so unreachable and blocked on the unbound
+GameModeData schema. water.c already at 0 stops. player/ UNIMPLEMENTED 526
+grep lines, debuffs.c unchanged at 22. No probe or sweep impact (no build).
+Next step: mount.c 52 / touch.c 36 / chest.c 33 classification, the mount
+reach evidence from an hv-mount recording host, the GetItem port decision
+for item_drop.c 116/193/199/216, and the LANE-DONE summary.
+<!-- /ai -->
