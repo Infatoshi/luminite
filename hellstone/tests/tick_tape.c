@@ -112,6 +112,10 @@ typedef struct {
     int32_t probe_eclipse;
     /* probe.gamemode: port-only Main.GameMode override (0-3). */
     int32_t probe_game_mode;
+    /* probe.hardmode = 1: port-only WorldGen.hardMode with no mech boss
+     * downed; 2 also sets downedMechBoss1 (port-only; the global
+     * MechBossSpawnersDropRule needs a valued death in hard mode). */
+    int32_t probe_hardmode;
     /* probe.hardcore = 1: set my player's difficulty to 2 (hardcore) before
      * the probe spawns (port-only; death arms like DropTombstoneTownNPC). */
     int32_t probe_hardcore;
@@ -282,6 +286,7 @@ static void cfg_init(tape_cfg *c)
     c->probe_halloween = 0;
     c->probe_xmas = 0;
     c->probe_game_mode = -1;
+    c->probe_hardmode = 0;
     c->probe_difficulty = -1.0f;
     c->probe_difficulty_unlocked = 1;
     c->probe_tile_dy = 0;
@@ -556,6 +561,9 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.eclipse") == 0) c->probe_eclipse = (int32_t)v;
         /* probe.gamemode: Main.GameMode override (0-3, 3 = journey). */
         else if (strcmp(key, "probe.gamemode") == 0) c->probe_game_mode = (int32_t)v;
+        /* probe.hardmode: WorldGen.hardMode override (1 = no mech downed,
+         * 2 = mech1 downed). */
+        else if (strcmp(key, "probe.hardmode") == 0) c->probe_hardmode = (int32_t)v;
         /* probe.difficulty_unlocked: DifficultySliderPower.GetIsUnlocked. */
         else if (strcmp(key, "probe.difficulty_unlocked") == 0) c->probe_difficulty_unlocked = (int32_t)v;
         /* probe.tile_dy: rows to add to probe.tile's target (negative is up). */
@@ -4421,6 +4429,14 @@ worker:
         }
         if (cfg.probe_game_mode >= 0)
             sim->game_mode_override = cfg.probe_game_mode;
+        if (cfg.probe_hardmode > 0) {
+            /* Port-only world hard mode; downed flags stay 0 (value 2 puts
+             * mech1 down) so the global MechBossSpawnersDropRule CanDrop
+             * arm runs on valued NPC deaths. */
+            sim->world.hard_mode = 1;
+            if (cfg.probe_hardmode >= 2)
+                sim->world.npc_downed_mech_boss1 = 1;
+        }
         if (cfg.probe_moon > 0) {
             /* Port-only night (2) / blood moon night (1): world state no
              * recording reaches from these checkpoints (Main.bloodMoon,

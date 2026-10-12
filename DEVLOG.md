@@ -8299,3 +8299,42 @@ Next step: combat.c per-type residue (Gore 1153 extras, HitEffect
 66064 dust loops), projectile_update.c Kill catch-alls, death_events.c
 13 stops; npc_update.c 18 stops re-audit as port-safety.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## Round 4 session 18: drop-rule stops in death_events.c are dead code
+
+Session 18 (2026-10-11, lane npc). Burned down the two global drop-rule
+stops in death_events.c (MechBossSpawnersDropRule, SlimeBodyItemDropRule)
+and found they are unreachable: resolve_rule/resolve_chains/
+try_common_drop in death_events.c form a static cluster never called
+from the live path. loot.c drop_items (NPCLoot_DropItems NPC.cs 60177)
+calls its own loot.c resolve_rule, which already ports both rules fully
+(Rule 11: 36f2dcd0 "port NPC.checkDead and NPCLoot for Blue Slime death
+loot", 35f77b66 "port remaining NPC loot drop rules"). Proof of the dead
+code: gcc -O2 eliminates the whole cluster - a manual compile of
+death_events.c produces an object whose strings contain none of
+resolve_rule's format strings ("ItemDropResolver.cs 29") while the live
+"INSTR death" print (tr_npc_do_death_events) survives. Instrumented
+preport binary confirmed: valued hardmode deaths reach drop_items
+(type=35 net_id=35) and PASS with zero resolve_rule entries. Reverted
+the duplicate port; the fail-closed arms stay as dead code (noting here
+rather than deleting, since only the cluster owner should remove it).
+
+New tick_tape probe.hardmode key (port-only, kept): 1 = WorldGen.hardMode
+with no mech boss downed, 2 = also downedMechBoss1; it drives the live
+loot.c MechBossSpawnersDropRule.CanDrop branch (hardmode=2 skips the
+556 roll, per MechBossSpawnersDropRule.cs 24-31).
+
+Evidence: probe.hardmode=1 run twice on hv-shoot-674, PASS both, state.zst
+sha256 identical (88fd03785b20c007ab6eb3b7076b892e2456927db815529b8d9d4660
+dc5faaf0); hardmode=0 control differs (84de4629...), so the key is live.
+make test: 462 PASS 0 FAIL. Rule-10 foreground sample sweep (JOBS=4):
+71 runs, 71 clean, 0 FAIL, no new UNIMPLEMENTED. No oracle evidence.
+Scratch trimmed to ~/luminite-anvil/scratch/npc/droprules/ (sweep.sh,
+logs, run digests); preport worktree removed.
+
+Next step: combat.c Gore-gate groups (825-827, 907-909 SpecialAI 4/5),
+projectile_update.c Kill catch-alls, then remaining death_events.c stops
+re-audited for the same dead-duplicate pattern (loot.c is the live
+resolver).
+<!-- /ai -->
