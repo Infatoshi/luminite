@@ -9542,3 +9542,35 @@ glm/cover (9b644120, same file), so it is left to them per rule 11.
 Batch repro ^(am-|wl-biome|v3-) launched under flock; log
 ~/luminite-anvil/scratch/npc/r6-batch-repro.log.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 36)
+
+Batch 36, committed 490deeec: the ShakeTree treeShake-slot stop
+(tick_worldgen.c 1442) is now a faithful port - WorldGen.ShakeTree does
+a plain silent return when numTreeShakes == maxTreeShakes (500,
+WorldGen.cs 45853-45854), so the port returns TR_TICK_OK there instead
+of failing; the k < 0 port-safety guard stays. Session-35 batch repro
+read: all 70 runs in ^(am-|wl-biome|v3-) clean, 0 FAIL 0 unimpl
+(log at ~/luminite-anvil/scratch/npc/r6-batch-repro.log). Also classified this session,
+no change needed: client_frame.c SB_DONT_STARVE (MW->dont_starve_world
+never set in any fixture world), camera modifier stack overflow (cap
+16, client_frame.h 77; nothing in fixtures adds camera modifiers -
+golf/drone/gamepad setters Main.cs 54272/54279/54291 are un-ported and
+unreachable), camera pan black transition (camera_pan_black mirrors
+Main._cameraPanHasBlackTransition, only set by those same arms, so it
+stays 0 forever); tick_in_world.c remote-slot full Player.Update
+(fixtures have one player), SetRemixHax/empressRageMode (remix worlds
+absent from fixtures); tick_driver.c phase= stub dispatch catch-all
+(per-player cosmetic phases no recording calls); phase_time.c
+stopMoonEvent (no fixture has pumpkin/snow moon active at rollover);
+dust_update.c dCount step (invariant guard, whole-number by
+construction, Dust.cs 1962-1991) and customData kinds; ambient_wind.c
+no-seed/spots-over-64 (graveyard fixtures absent, sweep clean);
+tick_worldgen.c SpawnThingsFromPot remix 41083 (remix worlds absent)
+and SolidTiles-threw 45868 (port-safety; tr_collision_solid_tiles
+handles OOB as solid=1 per the C# fallback, THREW only on internal
+index failure). Evidence: make test 462 PASS 0 FAIL; tape-replay
+v3-biome-jungle, am-286, wl-biome-jungle PASS; rule-10 pre-commit
+sample sweep foreground JOBS=4: 71 runs 0 FAIL 0 unimpl. Scratch
+cleaned to 134 MB (stale hfxp/s120/bhurt deleted).
+<!-- /ai -->
