@@ -8832,3 +8832,46 @@ needed (recordings untouched). player/ UNIMPLEMENTED stays 526 grep lines
 death.c 19 / tile_object.c 22 / item_check.c 22 spot checks, and the LANE-DONE
 summary.
 <!-- /ai -->
+
+## 2026-10-11 (round 4, session 24)
+
+<!-- ai: GLM-5.3 -->
+item_drop.c GetItem burn-down, commit 06eecf67 on glm/fuzz, `make test` 462
+PASS / 0 fail. Started with the rule-11 glm-base merge (already up to date).
+Decision: Player.GetItem was already ported (item_pickup.c get_item /
+tr_player_get_item, Player.cs:32482; GetItemInDropItemCheck is NoText true /
+CanGoIntoVoidVault false, GetItemSettings.cs:18 - exactly the default
+tr_player_get_item runs), so the four fail-closed stops wired to it instead of
+a new port. Four arms ported: (1) dropItemCheck guideItem
+(Player.cs:3522-3536) - position at base.Center, GetItem, remainder cloned
+through tr_item_new_item_clone with the spawn position kept, newAndShiny
+cleared, Main.guideItem reset to air; (2) reforgeItem (3537-3548) identical;
+(3) the mouseItem block (3556-3590) - tileTarget from mouseX/screenPosition
+(gravDir flip), selectedItem 58 dance with oldSelectItem, GetItem + drop when
+!playerInventory, mouseItem/inventory[58] cleared; (4) DropSelectedItem
+favorited (3609-3617) - GetItem back into the inventory, flag skips the world
+drop on full fit, remainder falls through; plus the mouse swap (3638-3646:
+theItemWeDrop = Main.mouseItem, delayUseItem/controlUseItem) and the tail
+if/else (3649-3654) with the C# order kept (slot 58 clears mouseItem before
+the tail check). Reach: new port-only tick_tape keys probe.mouse (type into
+Main.mouseItem), probe.fav = slot (58 favors the mouse item - the throw
+clause skips a favorited selected item, so the favorited arm only runs on the
+mouse slot), probe.invui = 1 (Main.playerInventory) + a right-click pulse on
+probe.drop. Instrumented build on am-1006: REACH mouse-getitem 1x/session,
+REACH mouse-swap 1x/session, REACH favorited-getitem 1x/session; clean build
+A/B byte-identical over two runs each (state.zst/events.zst md5 match,
+scratch/fuzz/r4-s24-getitem). guideItem/reforgeItem have no probe key (no
+way to set Main.guideItem) - ported C#-faithfully, dead in every recording
+until reached; classified not-reachable-by-probe. Remaining item_drop.c stops
+are the crash-mirror/contract guards (world-field presence, slot bounds,
+NewItem slot cap, selectedItem bounds, frozen/webbed/stoned gate). player/
+UNIMPLEMENTED 526 -> 522 grep lines (item_drop.c 22). Checks: rule-10 sample
+sweep foreground 72 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r4-s24-sweep.log); tape-replay PASS x6 (pf-drop-recipes,
+pf-death-mediumcore, pf-hold-frame, am-1006, xs-gm2, pf-te-platter). No
+oracle evidence (probe-only).
+
+Next step: death.c 41 / tile_object.c 34 / item_check.c 22 / item_place.c /
+find_recipes.c / equips.c spot-check classifications, then the LANE-DONE
+summary.
+<!-- /ai -->
