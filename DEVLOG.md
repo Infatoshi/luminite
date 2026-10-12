@@ -9315,4 +9315,32 @@ water-style bounds (Dust.cs:377), sleeping dash + setForbidden
 guard (unreachable), GetTilesIn fixed cap (Collision.cs:2937), mount guard
 (unreachable), non-coin allow-list. No oracle evidence (classification pass,
 no code change, recordings untouched).
+## 2026-10-11: cover round 3, session 26 (MARS MADNESS COMPLETE: invasionSize 200 -> 0 at tick 236,249, downedMartians 0 -> 1, LanternNight armed - task item 2 closed)
+
+- mars20 finished the invasion (no oracle evidence; probe run): alternating
+  re-teleports (x=32450 / x=31966 from tick 132300) broke mars17's stall at
+  91; kill rate accelerated after tick ~180k and the last 6 kills ran
+  through tick 236,248. At tick 236,249 the completion event fired, all
+  four statelog lines on one tick (trace-mars20.txt):
+    Main.invasionSize 200 -> 0
+    Main.invasionType 4 -> 0
+    NPC.downedMartians 0 -> 1
+    LanternNight.NextNightIsLanternNight 0 -> 1
+  This is tr_tick_invasion_apply_size_zero_flag's type-4 branch
+  (invasion_start.c 101-133: lantern arm because downed_martians was still
+  false, then npc_downed_martians = 1) porting Main.cs 55866-55889
+  (SetEventFlagCleared(ref NPC.downedMartians, 3)). The downedMartians
+  0 -> 1 transition in the statelog is direct evidence the flag ran - the
+  earlier "preset true at tick 0" note was wrong; the preset had it false,
+  which is why the lantern key armed too.
+- Run stopped by the gated finalizer once the event was on disk (tick_tape
+  had reached tick ~257k of 400k; the remaining tape only idles a cleared
+  invasion). Receipts kept: scratch/cover/mars20/{trace-mars20.txt,
+  SIZE-ZERO,run.log}; statelog (643 MB), tape.json and peeks deleted,
+  40 GB free. Session-25 note correction: that entry's "downedMartians
+  true at tick 0" inherited session 18's claim; mars20's trace shows the
+  flag transition at 236,249.
+- Round task items: 1 (moons to wave 15 + dawn/downed flags) banked
+  earlier, 2 (Martian Madness to completion) closed this session, 3 (DD2
+  tiers 1-3 win) banked earlier. Round 3 complete.
 <!-- /ai -->
