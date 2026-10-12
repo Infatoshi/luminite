@@ -2667,3 +2667,85 @@ their measured floors. If the coordinator wants sub-1 s anyway, the only lever
 left is cutting the final digest block itself (store 0.224 + prepare 0.301),
 which is the verification core - a coordinator decision, not a lane one.
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 72: colcache hit no longer copies the 264 MB payload - kept-alive MAP_PRIVATE mapping; checkpoint load 0.496 -> 0.40-0.46 under load; f1f5b144)
+
+Attacked the last measured non-floor item: on a colcache hit the collections
+payload (264,511,706 B) was memcpy'd into the load arena (read 0.107-0.120 s)
+only because sec->bytes and the lazy player payload point into it for the
+checkpoint's lifetime. The mapping is already PROT_WRITE MAP_PRIVATE, so the
+commit keeps it alive as the section bytes and munmaps it at the start of the
+next load (same static contract as g_col_adopt; file-backed clean pages are
+evictable, unlike an anonymous copy, so it cannot recreate the memfd OOM
+shape). The cache file gains one trailing zero sentinel byte to keep the
+bytes[n] == 0 contract, and keys are namespaced s1- (digest path, sentinel)
+/ z1- (zst path, plain) so legacy sentinel-less files fail closed to a miss
+and re-store on the next load - a legacy file whose last payload byte is 0x00
+would otherwise pass a bare sentinel check and hand out a one-byte-short
+payload, which is exactly the "checkpoint truncated at offset 264511701"
+wl-slimerain FAIL the first cut produced on the shared cache (diagnosed and
+fixed before commit; the sample check then ran clean).
+
+Numbers: tbl-mount-14 collections read 0.000 (was 0.107-0.120), the page-in
+cost moves into unpack as it should; checkpoint_load 0.40-0.46 s under box
+load 12-24 (session 71 baseline 0.496). Verdicts identical: make -j8 test
+462 PASS / 0 FAIL (scratch/speed/test-colmap-72.log, re-run after the key-tag
+fix); batch repro fresh-cache 45 clean / 0 FAIL / rc=0
+(scratch/speed/batch-repro-colmap2-72.log); rule-10 sample check JOBS=4
+foreground on the shared legacy cache 71 clean / 0 FAIL / rc=0, wl-slimerain
+included - it self-heals: first load misses, re-hashes once (hash 0.093) and
+stores the s1- entry, subsequent loads hit (read 0.000)
+(scratch/speed/sample-colmap2-72.log). Committed f1f5b144.
+
+NEXT SESSION: (1) per-fixture wall is now checkpoint_load ~0.40 + final
+digest ~0.55 + drain ~0.16 + sim - the only remaining lever is the digest
+block (coordinator call, session 71); (2) worth a look: the legacy colcache
+entries (77x264 MB, un-prefixed keys) are now dead weight under the 20 GB
+LRU cap - they will age out naturally, or the coordinator can drop them once
+every lane's build emits s1- entries.
+<!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (session 73: intermittent batch-child signal 11 reproduced once on my head - concurrent batch servers; ASan probe built and looping under the lock; no code change yet)
+
+Attacked the coordinator's 11:25 pm item (intermittent batch-child segfault,
+gate 440a53a1: arena-night-rand-50014 + wl-biome-snow, NULL into a libc
+string/memory routine, order/timing dependent). REPRODUCED IT once on my head
+f1f5b144: plain out/hellstone/tick_tape, TWO concurrent --batch servers (the
+gate's exact pair via copies of ~/dev/out-runsweep/luminite/batch/{0,1}.list
+with my own cov dir), first child of 0.list (arena-night-rand-50014) died
+"child killed by signal 11" at 23:29 (scratch/speed/asan-batch/plain-0.log;
+parent loop plain.log). The reproduction needed concurrency: the same list
+alone passed 3/3 back-to-back, and ~45 subsequent paired/concurrent
+iterations (plain2, plain3 cold-cache, hammer x3, ASan run2) were all clean -
+so the crash is rare and correlates with concurrent server load, matching the
+16-server gate shape. Not yet reproducible on demand.
+
+ASan probe: out/hellstone/tick_tape.asan built (the build needs
+-Wno-error=format-truncation: a pre-existing -Werror diagnostic at
+tick_tape.c:5766/5770, snprintf "%s/tick-%d" from a 4096 B tape_dir into
+TR_TICK_TAPE_PATH - digest-mismatch diagnostics only, flagged for a follow-up
+or for the coordinator). First ASan pass with default options found only
+LeakSanitizer pool leaks (tr_tick_sim_pool callocs, expected - the port keeps
+sim pools for the process lifetime); detect_leaks=0 since. ASan looping over
+the gate pair (2 concurrent servers per iteration, 25 iters,
+ASAN_OPTIONS=log_path=...): no ASan report yet (scratch/speed/asan-batch/
+probe2.log, probe3.log - run3.sh detached under /tmp/glm-sweep.lock, read its
+log first thing next session). Static pass cleared: verify stamps and
+colcache stores are tmp+rename atomic and fail closed; eviction unlink of a
+mapped cache file is safe; the col-hash fork child does no malloc between
+fork and _exit; batch parent state inherited by children (chunk cache left
+use=1 recording=0 with warm entries, g_col_mmap) is content-addressed and
+single-threaded per child. Next session: read probe3.log; if still clean,
+raise pressure to match the gate (16 concurrent servers, mixed
+plain+ASan/download core via core_pattern apport path is empty), or bisect
+the batch-child-only globals (batch_warm_chunks leftovers) by disabling the
+warm-up (TICK_CHUNK_CACHE_OFF) in the A/B loop.
+
+No code change this session (tree untouched at f1f5b144; make test not re-run
+for that reason, last run 462 PASS / 0 FAIL). Scratch: all under
+~/luminite-anvil/scratch/speed/asan-batch/ (lists, probe scripts, logs;
+asan-vc cache ~4 entries). glm-base already merged at session start (up to
+date at 440a53a1).
+<!-- /ai -->
