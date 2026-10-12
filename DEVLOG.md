@@ -10342,4 +10342,61 @@ wl-logic-sensor. Port-only probes, no oracle evidence (rule 7).
 Scratch: scratch/cover/tileuse2/ (logs + confs, no statelogs kept).
 Next: door.c sign arm 26427 or tick_worldgen.c's remaining direct
 raises; light_tiles.inc 209 portal arms via tools/light/gen_tile_light.py.
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 34)
+
+Batch 34, committed 38382332: port-only probes covering the two round-6
+arms from 681e7cf5 (tick_tape.c only, no port behavior change). New
+probe keys: probe.pound=T calls tr_tick_kill_tile_effect_only on the
+probe.tile anchor at ticks T and T+1 (hammer path, WorldGen.cs
+59826/59855); probe.rig=T raw-places a rigged Dead Man's Chest (467,
+frameX 144 per IsChestRigged WorldGen.cs 25914-25918) and calls
+tr_tick_replace_tile(21) over it, so the IsChestRigged ->
+Wiring.HitSwitch arm (45391-45397) runs, with the second call taking
+the not-rigged path. Evidence: each probe run twice, identical state
+digests (pound bde9c771fdbf37a3, rig f102bb212eaf9041); pound differs
+from its no-pose control; statelog shows probe.pound rc=0 x2 /
+probe.rig ok=1 then ok=0; make test 462 PASS 0 FAIL; rule-10 sample
+sweep (foreground, JOBS=4): 71 runs 0 FAIL 0 unimpl. Also classified
+this session: the KillWall/ReplaceWall GetItemDrops stops
+(tick_worldgen.c 3718/3815) are dead code - wall_drop_item delegates to
+tr_world_kill_wall_get_item_drops (tile_drops.c, WorldGen.cs
+43730-44388) which returns only 0 or positive, and drop_wall_item
+no-ops on 0, matching the C# num > 0 check at 43736; and the ShakeTree
+getGoodWorld bomb (45875) is already ported by the cover lane on
+glm/cover (9b644120, same file), so it is left to them per rule 11.
+Batch repro ^(am-|wl-biome|v3-) launched under flock; log
+~/luminite-anvil/scratch/npc/r6-batch-repro.log.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 36)
+
+Batch 36, committed 490deeec: the ShakeTree treeShake-slot stop
+(tick_worldgen.c 1442) is now a faithful port - WorldGen.ShakeTree does
+a plain silent return when numTreeShakes == maxTreeShakes (500,
+WorldGen.cs 45853-45854), so the port returns TR_TICK_OK there instead
+of failing; the k < 0 port-safety guard stays. Session-35 batch repro
+read: all 70 runs in ^(am-|wl-biome|v3-) clean, 0 FAIL 0 unimpl
+(log at ~/luminite-anvil/scratch/npc/r6-batch-repro.log). Also classified this session,
+no change needed: client_frame.c SB_DONT_STARVE (MW->dont_starve_world
+never set in any fixture world), camera modifier stack overflow (cap
+16, client_frame.h 77; nothing in fixtures adds camera modifiers -
+golf/drone/gamepad setters Main.cs 54272/54279/54291 are un-ported and
+unreachable), camera pan black transition (camera_pan_black mirrors
+Main._cameraPanHasBlackTransition, only set by those same arms, so it
+stays 0 forever); tick_in_world.c remote-slot full Player.Update
+(fixtures have one player), SetRemixHax/empressRageMode (remix worlds
+absent from fixtures); tick_driver.c phase= stub dispatch catch-all
+(per-player cosmetic phases no recording calls); phase_time.c
+stopMoonEvent (no fixture has pumpkin/snow moon active at rollover);
+dust_update.c dCount step (invariant guard, whole-number by
+construction, Dust.cs 1962-1991) and customData kinds; ambient_wind.c
+no-seed/spots-over-64 (graveyard fixtures absent, sweep clean);
+tick_worldgen.c SpawnThingsFromPot remix 41083 (remix worlds absent)
+and SolidTiles-threw 45868 (port-safety; tr_collision_solid_tiles
+handles OOB as solid=1 per the C# fallback, THREW only on internal
+index failure). Evidence: make test 462 PASS 0 FAIL; tape-replay
+v3-biome-jungle, am-286, wl-biome-jungle PASS; rule-10 pre-commit
+sample sweep foreground JOBS=4: 71 runs 0 FAIL 0 unimpl. Scratch
+cleaned to 134 MB (stale hfxp/s120/bhurt deleted).
 <!-- /ai -->

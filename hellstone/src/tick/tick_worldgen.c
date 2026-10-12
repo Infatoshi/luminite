@@ -1439,8 +1439,11 @@ palm_bottom:
             return TR_TICK_OK;
     }
     k = sim->world.world_gen_num_tree_shakes;
-    if (k < 0 || k >= 500)
+    if (k < 0)
         return shake_fail(sim, "treeShake slot", 45859);
+    /* numTreeShakes == maxTreeShakes (500) is a plain silent return. */
+    if (k >= 500)
+        return TR_TICK_OK; /* WorldGen.cs 45853-45854 */
     sim->world.world_gen_tree_shake_x[k] = x;
     sim->world.world_gen_tree_shake_y[k] = y;
     sim->world.world_gen_num_tree_shakes++;

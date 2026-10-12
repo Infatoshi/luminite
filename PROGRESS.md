@@ -3205,4 +3205,76 @@ entries again, prune once no pre-namespacing build is live; the recurring
 fix remains coordinator-side (land f1f5b144 in glm-base). Nothing else open;
 the only remaining wall lever is still the final digest block (coordinator
 call, session 71).
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 35)
+
+Batch 35, committed 38382332 (tick_tape.c) + 0f85c835 (DEVLOG). The
+session-33 next step is done: port-only probes now cover both 681e7cf5
+arms twice with identical digests. probe.pound=T: KillTile(fail:true,
+effectOnly:true) on the probe.tile anchor at T and T+1 (hammer path,
+WorldGen.cs 59826/59855); run twice, digest bde9c771fdbf37a3 both, and
+differs from its no-pose control, so the mannequin arm does observable
+work. probe.rig=T: raw-placed rigged chest (467, frameX 144, IsChestRigged
+WorldGen.cs 25914-25918), ReplaceTile(21) over it; first call ok=1 (the
+HitSwitch arm runs), second call ok=0 (not-rigged path); digest
+f102bb212eaf9041 both runs. Note: tr_tick_place_tile(467) silently
+places nothing (PlaceTile validation), hence the raw placement in the
+tick-0 setup. Also classified, no change needed: KillWall/ReplaceWall
+GetItemDrops stops (tick_worldgen.c 3718/3815) are dead code - the drop
+table (tile_drops.c, WorldGen.cs 43730-44388) returns only 0/positive
+and drop_wall_item no-ops on 0 (C# num > 0 at 43736); ShakeTree
+getGoodWorld bomb (45875) already ported by cover on glm/cover
+(9b644120), left to them per rule 11; light.c stops are capacity
+guards (scan area vs TR_LIGHT_CAP_CELLS, per-frame vs
+TR_LIGHT_CAP_PER_FRAME) or forwarding of tile_mask/get_tile_light
+unimp flags; waterfall.c stops are world-edge port-safety guards.
+Evidence: make test 462 PASS 0 FAIL; rule-10 sample sweep foreground
+71 runs 0 FAIL 0 unimpl. Batch repro ^(am-|wl-biome|v3-) running
+detached under flock (JOBS=1, TICK_SPLICE_SERIAL=1, fresh
+TICK_VERIFY_CACHE), log ~/luminite-anvil/scratch/npc/r6-batch-repro.log
+- read once at next session start. Next step: remaining live stops in
+client_frame.c (DontStarve SetBackColor, camera stack overflow, camera
+pan black transition), tick_in_world.c, tick_driver.c phase,
+phase_time.c stopMoonEvent, dust_update.c, ambient_wind.c; then the
+un-reached tick_worldgen.c sites (SpawnThingsFromPot remix 41083,
+treeShake-slot/SolidTiles 45859-45868).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 6, session 36)
+
+Batch 36, committed 490deeec (tick_worldgen.c) + 215d89fa (DEVLOG).
+Session-35's batch repro finished and read: all 70 runs in
+^(am-|wl-biome|v3-) clean, 0 FAIL 0 unimpl (log
+~/luminite-anvil/scratch/npc/r6-batch-repro.log). One code change: the
+ShakeTree treeShake-slot stop is now a faithful port - WorldGen.ShakeTree
+silently returns when numTreeShakes == maxTreeShakes (500, WorldGen.cs
+45853-45854), so the port returns TR_TICK_OK instead of failing (k < 0
+port-safety guard kept). Remaining tick/ stops all classified with the
+C# read behind each:
+- client_frame.c x3: SB_DONT_STARVE (no fixture world sets
+  dont_starve_world); camera modifier stack overflow (cap 16,
+  client_frame.h 77; modifiers are only added by the golf/drone/gamepad
+  setters Main.cs 54272/54279/54291, un-ported and unreachable);
+  camera pan black transition (camera_pan_black mirrors
+  Main._cameraPanHasBlackTransition, only set by those same arms, so 0
+  forever). Unreachable in fixtures.
+- tick_in_world.c x3: remote-slot full Player.Update (single-player
+  fixtures); SetRemixHax / empressRageMode (remix worlds absent).
+- tick_driver.c phase= stub: dispatch catch-all for per-player cosmetic
+  phases no recording calls.
+- phase_time.c stopMoonEvent: no fixture has pumpkin/snow moon active at
+  the day/night rollover.
+- dust_update.c: dCount step guard (invariant, whole number by
+  construction, Dust.cs 1962-1991) and customData kinds; ambient_wind.c
+  no-seed + spots-over-64 (graveyard fixtures absent); waterfall.c
+  world-edge guards (session 35). Port-safety/invariant.
+- tick_worldgen.c: SpawnThingsFromPot remix 41083 (remix worlds absent);
+  SolidTiles-threw 45868 (tr_collision_solid_tiles handles OOB as
+  solid=1 per the C# fallback, THREW only on internal failure).
+Evidence: make test 462 PASS 0 FAIL; tape-replay v3-biome-jungle,
+am-286, wl-biome-jungle PASS; rule-10 pre-commit sample sweep
+(foreground, JOBS=4): 71 runs 0 FAIL 0 unimpl. Scratch cut 1.1 GB ->
+134 MB (stale hfxp/s120/bhurt deleted). Next step: nothing portable
+remains in tick/; every stop is ported or classified unreachable.
+LANE-DONE (round 6)
 <!-- /ai -->
