@@ -7308,3 +7308,22 @@ mars13 (weaken_from=300, armor kept, 80000 ticks) queued behind load.
   ~/luminite-anvil/scratch/cover/mars17/trace-mars17.txt on completion
   (~2.5 h); next session reads it for task item 2, then LANE-DONE.
 <!-- /ai -->
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 - cover round 3, session 17 (mars17 mid-run peek: on pace; downedMartians is scenario-preset; scratch cleaned)
+
+- mars17 mid-run peek (tools/peek_invasion.py on the live statelog, last tick
+  parsed 31922 of 400000): invasionSize 200 -> 175 (25 kills). Rate 1 kill /
+  1280 ticks vs the 1 / 2000 needed to finish inside 400k ticks; kill bursts
+  follow each 6000-tick re-teleport as in mars16. Watcher (pid 3639835) alive
+  and will write trace-mars17.txt on completion (~2.5 h ETA); killed a
+  duplicate watcher instance that would have raced the same output file.
+- Baseline finding: NPC.downedMartians = True at tick 0 in every mars run -
+  the gp-martian-1800 scenario world already has the flag set before the probe
+  arms the invasion at tick 354 (invasionType 4, size 0 -> 200). Task item 2
+  evidence is therefore invasionSize 200 -> 0 via
+  tr_tick_invasion_apply_size_zero_flag (invasion_start.c 100-133, Main.cs
+  55875), with downedMartians true throughout. No oracle evidence.
+- Scratch hygiene: deleted the already-traced mars14/15/16 statelogs and
+  mars17-peek (~1 GB; home fs at 96%, 35 GB free - mars17's own statelog will
+  still grow past 700 MB before it finishes).
+<!-- /ai -->
