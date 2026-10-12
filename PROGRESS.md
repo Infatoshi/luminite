@@ -2563,3 +2563,37 @@ with a growing backoff) and clean per-fixture medians if the machine quiets;
 verify-cache dir (20.9 GB observed, cap is 20 GB - consider whether the cap
 should be per-dir global rather than per-process view).
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-11 (round 5, session 5: KeyDoubleTap setForbidden ported, probe.forbid)
+
+Dash.c setForbidden burn-down, commit 068116da (+ DEVLOG commit) on
+glm/fuzz, `make test` 462 PASS / 0 fail. Rule-11 glm-base merge: already
+up to date. Ported the full setForbidden arm (Player.cs:47294-47298) in
+dash.c, replacing the "UNIMPLEMENTED KeyDoubleTap setForbidden"
+fail-close: MinionRestTargetAim (Player.cs:47437-47491) and
+CommandForbiddenStorm (Player.cs:47342-47435) including
+StrayMethods.CanSpawnSandstormFriendly (ExpandVertically,
+Collision.cs:2946-2983), Collision.AimingLaserScan, the 269 dust line +
+ring, CheckMana(20, pay), the ai[0] 780 re-arm, and the NewProjectile 656
+spawn at GetTotalDamage(MagicSummonHybrid=8). tr_collision_laser_scan
+gained a sample_count param (was hard-coded 3; callers: item_shoot.c,
+ai_style_084.c, fuzz/collision_query.c, collision_query_test.c). New
+port-only probe key probe.forbid=1: setForbidden 1 with cooldown
+unlocked, the harness film_double_tap switch (strip 0119; am-1006's meta
+has it 0, so the arm never runs there unforced), a held down tap with
+timer[0]=15 so the m==0 (down) arm fires every tick, and MinionRestTarget
+Point seeded at the player's feet (the tape camera sits near world origin
+so the aim's Distance<=1000 gate rejects the crosshair; the am-1006 arena
+roof blocks the 10-tile clearance, so the storm tail reaches only on
+open-surface fixtures). Reach evidence: aim+storm fired 400x/400 ticks on
+am-1006 + probe=1; die-respawn ran the full tail (269 dust, mana pay, 656
+spawn) 4x, two runs byte-identical (actual digest 7aa41a82...), clean
+build identical. No oracle evidence (probe-only). Checks: rule-10 sample
+sweep foreground 71 clean / FAIL 0 / unimpl 0
+(scratch/fuzz/r5-s5-sweep.log); tape-replay PASS x6 (am-1006,
+die-respawn, pf-drop-recipes, pf-te-platter, xs-gm2, pf-chest-open).
+
+Next step: shimmer / frozen / tongued / pulley probe keys, then
+sleeping/sitting offsets and rocket-wing time.
+<!-- /ai -->
