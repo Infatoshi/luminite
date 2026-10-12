@@ -1941,16 +1941,9 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         return rc;
     }
     type = (int32_t)wu_type(w, x, y);
-    if (effect_only && (type == 128 || type == 269)) {
-        /* Mannequin 128/269 head/body branches (WorldGen.cs 46248) and the
-         * 470/475 survive test (46373) run before the effectOnly return. */
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile effectOnly type=%d WorldGen.cs:46248",
-                              (int)type);
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
+    /* Mannequin 128/269: the head/body branches (WorldGen.cs 46248) ran in
+     * kill_tile_mannequin above; after the 470/475 survive test (46373) and
+     * the dust loop the effectOnly return (46382) is shared below. */
     if (type == 395 || type == 471) {
         /* WorldGen.cs 46341-46363: a held item drops and KillTile returns. */
         int handled = 0;
@@ -3349,8 +3342,6 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         return TR_WG_OK;
     if (t->world.net_mode == 1 || !t->world.hard_mode || sim->no_tile_actions)
         return TR_WG_OK;
-    if (t->world.drunk_world || t->world.tenth_anniversary_world)
-        return TR_WG_ERR_UNIMPLEMENTED; /* drunk ore swaps 34141, 34254 */
     num = t->world.world_gen_altar_count % 3;
     num2 = t->world.world_gen_altar_count / 3 + 1;
     num3 = (double)t->world.max_tiles_x / 4200.0;
@@ -3358,6 +3349,15 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     num3 = num3 * 310.0 - (double)(85 * num);
     num3 *= 0.85;
     num3 /= (double)num2;
+    /* Drunk worlds re-roll tiers before each -1 check. WorldGen.cs 34141-34145
+     * (adamantite), 34168-34173 (mythril), 34194-34199 (cobalt). */
+    tier = &t->world.world_gen_saved_ore_tiers_adamantite;
+    if (t->world.drunk_world) {
+        if (*tier == 111)
+            *tier = 223;
+        else if (*tier == 223)
+            *tier = 111;
+    }
     if (num == 0) {
         tier = &t->world.world_gen_saved_ore_tiers_cobalt;
         if (*tier == -1) {
@@ -3370,6 +3370,12 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         num3 *= 1.0499999523162842;
     } else if (num == 1) {
         tier = &t->world.world_gen_saved_ore_tiers_mythril;
+        if (t->world.drunk_world) {
+            if (*tier == 108)
+                *tier = 222;
+            else if (*tier == 222)
+                *tier = 108;
+        }
         if (*tier == -1) {
             *tier = 108;
             if (tr_rng_next_max(&s_wg.gen_rand, 2, 34191u) == 0)
@@ -3378,6 +3384,13 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         if (*tier == 222)
             num3 *= 0.8999999761581421;
     } else {
+        if (t->world.drunk_world) {
+            tier = &t->world.world_gen_saved_ore_tiers_cobalt;
+            if (*tier == 107)
+                *tier = 221;
+            else if (*tier == 221)
+                *tier = 107;
+        }
         tier = &t->world.world_gen_saved_ore_tiers_adamantite;
         if (*tier == -1) {
             *tier = 111;
@@ -3392,16 +3405,31 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     for (k = 0; (double)k < num3; k++) {
         int32_t i2 = tr_rng_next_range(&s_wg.gen_rand, 100, t->world.max_tiles_x - 100, 34237u);
         double num8 = t->world.world_surface;
+        double num9;
         int32_t j2, sa, sb;
         if (num == 108 || num == 222)
             num8 = t->world.rock_layer;
         if (num == 111 || num == 223)
             num8 = (t->world.rock_layer + t->world.rock_layer + (double)t->world.max_tiles_y) / 3.0;
         j2 = tr_rng_next_range(&s_wg.gen_rand, (int32_t)num8, t->world.max_tiles_y - 150, 34243u);
-        if (t->world.remix_world)
-            return TR_WG_ERR_UNIMPLEMENTED; /* remix ore depth 34244 */
-        sa = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
-        sb = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
+        if (t->world.remix_world) {
+            /* Remix worlds draw j2 from the underworld band. WorldGen.cs 34244-34252. */
+            num9 = (double)t->world.max_tiles_x - 350.0;
+            if (num == 108 || num == 222)
+                num9 = (t->world.rock_layer + t->world.rock_layer
+                        + (double)t->world.max_tiles_y - 350.0) / 3.0;
+            if (num == 111 || num == 223)
+                num9 = t->world.rock_layer - 25.0;
+            j2 = tr_rng_next_range(&s_wg.gen_rand, (int32_t)t->world.world_surface + 15,
+                                   (int32_t)num9, 34251u);
+        }
+        if (t->world.tenth_anniversary_world) {
+            sa = tr_rng_next_range(&s_wg.gen_rand, 5, 11 + num4, 34258u);
+            sb = tr_rng_next_range(&s_wg.gen_rand, 5, 11 + num4, 34258u);
+        } else {
+            sa = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
+            sb = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
+        }
         rc = smash_ore_runner(i2, j2, (double)sa, sb, (uint16_t)num);
         if (rc < 0)
             return rc;
@@ -3717,15 +3745,9 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
             tr_tick_wg_detach(sim);
         return map_rc(sim, rc, 43686, "KillWall fail SquareWallFrame", x, y);
     }
+    /* KillWall_GetItemDrops is total (0 = no drop, KillWall_DropItems num > 0
+     * WorldGen.cs 43726-43729); drop_wall_item culls 0. */
     drop = wall_drop_item(wall);
-    if (drop < 0) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillWall_GetItemDrops wall=%d WorldGen.cs:43730",
-                              (int)wall);
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
     rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)
@@ -3814,15 +3836,9 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
             tr_tick_wg_detach(sim);
         return rc;
     }
+    /* KillWall_GetItemDrops is total (0 = no drop, KillWall_DropItems num > 0
+     * WorldGen.cs 43726-43729); drop_wall_item culls 0. */
     drop = wall_drop_item(wall);
-    if (drop < 0) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED ReplaceWall GetItemDrops wall=%d WorldGen.cs:43730",
-                              (int)wall);
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
     rc = drop_wall_item(sim, x, y, drop);
     if (rc != TR_TICK_OK) {
         if (attached_here)

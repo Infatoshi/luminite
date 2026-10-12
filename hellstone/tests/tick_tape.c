@@ -601,7 +601,8 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         else if (strcmp(key, "probe.hit") == 0) c->probe_hit = (int32_t)v;
         else if (strcmp(key, "probe.convert") == 0) c->probe_convert = (int32_t)v;
         /* probe.seed: 1 tenthAnniversaryWorld, 2 getGoodWorld, 4 zenithWorld,
-         * set before the probe spawns (port-only secret-seed probes). */
+         * 8 drunkWorld, 16 remixWorld, set before the probe spawns (port-only
+         * secret-seed probes). */
         else if (strcmp(key, "probe.seed") == 0) c->probe_seed = (int32_t)v;
         else if (strcmp(key, "probe.hardcore") == 0) c->probe_hardcore = (int32_t)v;
         else if (strcmp(key, "probe.weaken_town") == 0) c->probe_weaken_town = (int32_t)v;
@@ -4548,6 +4549,10 @@ worker:
             sim->world.get_good_world = 1;
         if (cfg.probe_seed & 4)
             sim->world.zenith_world = 1;
+        if (cfg.probe_seed & 8)
+            sim->world.drunk_world = 1;
+        if (cfg.probe_seed & 16)
+            sim->world.remix_world = 1;
         if (cfg.probe_hardcore)
             pp->difficulty = 2;
         if (cfg.probe_halloween)
