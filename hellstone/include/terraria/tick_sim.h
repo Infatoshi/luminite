@@ -46,6 +46,7 @@ typedef struct {
     int32_t frame_x, frame_y, frame_w, frame_h; /* Dust.frame */
     uint8_t first_frame; /* Dust.firstFrame */
     int32_t dust_index; /* Dust.dustIndex */
+    uint8_t exists; /* the tree pool carries an object for this slot */
 } tr_tick_dust_t;
 
 enum {

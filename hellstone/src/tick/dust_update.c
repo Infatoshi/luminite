@@ -72,6 +72,7 @@ static int dust_load_slot(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
     memset(t, 0, sizeof(*t));
     if (d->kind != TR_CK_KIND_OBJECT)
         return TR_TICK_OK;
+    t->exists = 1;
     f = obj_get(d, "active");
     if (!f || f->kind != TR_CK_KIND_BOOL)
         return TR_TICK_OK;
@@ -179,7 +180,26 @@ static int dust_store_field(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d,
     return TR_TICK_OK;
 }
 
+static int dust_store_slot_fields(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d);
+
 static int dust_store_slot(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
+{
+    const tr_tick_dust_t *t = &sim->dust[i];
+    tr_ck_value_t *f;
+
+    if (d->kind != TR_CK_KIND_OBJECT)
+        return TR_TICK_OK;
+    f = obj_get(d, "active");
+    if (!f || f->kind != TR_CK_KIND_BOOL)
+        return TR_TICK_OK;
+    f->b = t->active ? 1u : 0u;
+    return dust_store_slot_fields(sim, i, d);
+}
+
+/* One Main.dust slot, sim->dust[i] -> tree pool object, writing every field
+ * the object carries (no active guard: the pre-typed funnel wrote the pool
+ * fields directly, so the tick-time mirror must too). */
+static int dust_store_slot_fields(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
 {
     const tr_tick_dust_t *t = &sim->dust[i];
     tr_ck_value_t *f;
@@ -188,9 +208,8 @@ static int dust_store_slot(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
     if (d->kind != TR_CK_KIND_OBJECT)
         return TR_TICK_OK;
     f = obj_get(d, "active");
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return TR_TICK_OK;
-    f->b = t->active ? 1u : 0u;
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = t->active ? 1u : 0u;
     rc = dust_store_field(sim, i, d, "type", TR_CK_KIND_I32, &f);
     if (rc != TR_TICK_OK) return rc;
     if (f) f->u.i32 = t->type;
@@ -244,6 +263,22 @@ static int dust_store_slot(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
     if (rc != TR_TICK_OK) return rc;
     if (f) f->u.i32 = t->dust_index;
     return TR_TICK_OK;
+}
+
+/* Typed Main.dust: publish one sim->dust[] slot into the tree pool after a
+ * tick-time writer changed it there. Transitional dual-write: the tree pool
+ * stays current for the tr_npc_dust_obj sites that still mutate through it;
+ * the mirror goes away with those sites. Same shape/skip rules as the
+ * store: only slots with a bool active keep tree bytes. */
+int tr_world_dust_typed_mirror_slot(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *pool = dust_pool(sim);
+
+    if (!pool || pool->kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    if (slot < 0 || slot >= pool->n || slot >= TR_TICK_DUST_N)
+        return TR_TICK_OK;
+    return dust_store_slot(sim, slot, &pool->u.seq.items[slot]);
 }
 
 /* Typed Main.dust (tick_sim.h): write sim->dust[] back into the tree's

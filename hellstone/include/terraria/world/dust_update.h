@@ -13,6 +13,10 @@ int tr_world_dust_typed_load(tr_tick_sim_t *sim);
 /* Refresh sim->dust[slot] from the tree pool after a tick-time writer
  * touched the slot there; a no-op without a checkpoint pool. */
 int tr_world_dust_typed_sync_slot(tr_tick_sim_t *sim, int32_t slot);
+/* Publish sim->dust[slot] into the tree pool after a tick-time writer
+ * changed the typed slot (transitional dual-write); a no-op without a
+ * checkpoint pool. */
+int tr_world_dust_typed_mirror_slot(tr_tick_sim_t *sim, int32_t slot);
 /* Typed Main.dust (tick_sim.h): sim->dust[] into the tree's collections
  * pool before the collections repack (tr_tick_sim_store calls it). */
 int tr_world_dust_typed_store(tr_tick_sim_t *sim);

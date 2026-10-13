@@ -987,7 +987,9 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
         return dust_dummy_perfect(sim, pos.x, pos.y, vx, vy);
     ck_set_vec2(dust, "position", pos.x, pos.y);
     ck_set_vec2(dust, "velocity", vx, vy);
-    return TR_TICK_OK;
+    /* The typed copy is the tick store; refresh the slot so the UpdateDust
+     * mirror does not publish the pre-write fill values over these. */
+    return tr_world_dust_typed_sync_slot(sim, slot);
 }
 
 static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
@@ -1065,6 +1067,12 @@ static int copper_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, tr_tick_v
         if (vy > 0.0f && tr_rng_next_max(&sim->main_rand, 2, 0u) == 0)
             ck_set_vec2(d, "velocity", vx, vy * -1.0f);
         ck_set_bool(d, "noGravity", 1);
+        /* The typed copy is the tick store; refresh the slot so the
+         * UpdateDust mirror does not publish the pre-write fill values
+         * over these. */
+        rc = tr_world_dust_typed_sync_slot(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
