@@ -10832,3 +10832,43 @@ built at 97fca367; base-v2 512 worlds x 2,000 ticks match the CPU
 now about 12.3 MB; the 3090 holds 1,600 worlds at 22,521 world-ticks/s
 (1,920 fit before the player copy, at 23,431).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: memory footprint, what a world really changes, 2,048 worlds
+
+Report: reports/2026-10-13-gpu-memory-footprint.html. Commit 6c1066ed.
+
+Where the bytes are (3090, ledger at 1,024 worlds): per world, sim 8 MB
+(then; now 6 MB), the local player's tree object 2.2 MB, tile table 1.25 MB,
+scratch 0.9 MB (now 0.1 MB), pools 0.13 MB. Fixed: stack reservation
+1,844 MB (16 KB for every thread the card could hold, though only 5,248
+can be resident at 255 registers), heap 512 MB (now sized to the count),
+shared tree 487 MB, context 282 MB, base tiles 72 MB.
+
+Transfers: nothing crosses PCIe during ticks. Each pass re-uploads the full
+26 MB sim per world (26 GB at 1,024 worlds) though only the private pieces
+differ, and reads the 487 MB shared tree back twice for the integrity
+check. The 3090 sits on a PCIe x8 link (6.6 GB/s each way, measured; the
+card is x16-capable); device-to-device copies run at 420 GB/s, so resets
+belong on the GPU.
+
+Traffic per world-tick (Nsight counters, 256 worlds x 20 ticks): DRAM 1.02
+MB read and 0.29 MB written (0.6% of bandwidth), L2 5.5 MB (83% hit), L1
+26 MB (94% hit), of which stack spills 2.9 MB; 11.2 million thread
+instructions. The batch is capped by memory per world, not bandwidth.
+
+What a world changes (full_cpu simdiff and difwin, 16 worlds per scenario):
+over whole runs 86 to 349 KB of the 26.6 MB sim (light maps 286 KB,
+liquid list 57 KB, dust 54 KB, NPCs 8 KB, player 1.3 KB); over a 600-tick
+(10 s) window the change from the window's start is 25 to 98 KB of sim,
+15 to 214 KB of light maps and 6,700 to 12,500 tiles. After 600 ticks the
+tile table holds 22,890 records, 12,467 differing only in liquid and
+10,423 not differing at all (written with the value already there).
+
+Cuts this round: projectileIdentity keeps 2 of 256 rows (1 MB), per-frame
+lights capped at 4,096 (575 KB), liquid lists used in place (800 KB
+scratch). 2,048 worlds at 26,500 world-ticks/s; 2,176 at 28,199 with a
+12 KB stack (not yet run long). The player's tree object stays per world:
+trash, inventory, bank, recipes, equipment and grapple code read it in the
+tick.
+<!-- /ai -->
