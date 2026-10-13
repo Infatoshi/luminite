@@ -140,6 +140,13 @@ static tr_tick_chest_t *chest_typed(tr_tick_sim_t *sim, int32_t index)
     return NULL;
 }
 
+tr_tick_chest_t *tr_tick_sim_chest_at(tr_tick_sim_t *sim, int32_t index)
+{
+    if (!sim)
+        return NULL;
+    return chest_typed(sim, index);
+}
+
 static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
 {
     int32_t k;

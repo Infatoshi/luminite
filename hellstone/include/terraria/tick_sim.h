@@ -527,6 +527,9 @@ int tr_tick_sim_chest_store(tr_tick_sim_t *sim);
 /* Re-capture one Main.chest slot into the typed copy after a tree-side
  * write (chest lane: tree writers keep the typed copy coherent). */
 int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index);
+/* Typed-copy lookup by Main.chest index: the occupied slot with that index,
+ * or NULL when the slot is null in the tree (Chest.cs 8-40). */
+tr_tick_chest_t *tr_tick_sim_chest_at(tr_tick_sim_t *sim, int32_t index);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
  * active players, NPCs, projectiles and items with sentinels (ints
  * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
