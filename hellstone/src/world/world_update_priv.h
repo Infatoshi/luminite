@@ -234,32 +234,35 @@ static inline void wu_set_liq(tr_world_t *w, int32_t x, int32_t y, uint8_t amt)
 
 static inline void wu_set_liq_type(tr_world_t *w, int32_t x, int32_t y, int t)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    *f = (uint8_t)((*f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
+    /* By value, not through a pointer: the device build's tile store then
+     * copies the tile only when the value changes (tg_tiles.h). */
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = (uint8_t)((f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_skip(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    if (v) *f = (uint8_t)(*f | TR_LIQUID_SKIP);
-    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_SKIP);
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = v ? (uint8_t)(f | TR_LIQUID_SKIP) : (uint8_t)(f & (uint8_t)~TR_LIQUID_SKIP);
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_checking(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    if (v) *f = (uint8_t)(*f | TR_LIQUID_CHECKING);
-    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_CHECKING);
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = v ? (uint8_t)(f | TR_LIQUID_CHECKING) : (uint8_t)(f & (uint8_t)~TR_LIQUID_CHECKING);
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_active(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint32_t *b = &w->state[wu_id(w, x, y)].bits;
-    if (v) *b |= TR_STATE_ACTIVE;
-    else *b &= ~TR_STATE_ACTIVE;
+    size_t id = wu_id(w, x, y);
+    uint32_t b = w->state[id].bits;
+    w->state[id].bits = v ? (b | TR_STATE_ACTIVE) : (b & ~TR_STATE_ACTIVE);
     tr_tick_dirty_xy(x, y);
 }
 

@@ -605,7 +605,7 @@ struct Dev {
     void *base[5] = {};            /* the shared base world's tile arrays */
     std::vector<tg_tiles_t> tiles; /* per env tile tables (host copy of the device structs) */
     tg_tiles_t *d_tiles = nullptr;
-    uint32_t tile_cap = 0;
+    uint32_t tile_cap = 0, liq_cap = 0;
     std::vector<uint8_t *> arenas; /* per env tree arena */
     std::vector<Reloc> relocs;     /* per env: host ranges to device copies */
     uint8_t *bin = nullptr;        /* the binary's static data, shared */
@@ -844,7 +844,10 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
             CK(led_malloc((void **)&d.base[k], bl.arr[k].size(), "d.base[k]"));
             CK(led_memcpy(d.base[k], bl.arr[k].data(), bl.arr[k].size(), cudaMemcpyHostToDevice, "d.base[k]"));
         }
-        d.tile_cap = getenv("FP_TILE_CAP") ? (uint32_t)atoi(getenv("FP_TILE_CAP")) : (1u << 17);
+        /* Records: tiles with a changed field other than liquid; liquid
+         * slots: tiles whose only change is liquid (tg_tiles.h). */
+        d.tile_cap = getenv("FP_TILE_CAP") ? (uint32_t)atoi(getenv("FP_TILE_CAP")) : (1u << 14);
+        d.liq_cap = getenv("FP_LIQ_CAP") ? (uint32_t)atoi(getenv("FP_LIQ_CAP")) : (1u << 15);
         d.tiles.resize((size_t)n);
         /* All envs' slots in one array and all run bits in another, env e
          * at e * cap and e * chunk_n bytes (tg_tiles.h tg_tc). */
@@ -856,22 +859,27 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         tc.b_vis = (const uint8_t *)d.base[3];
         tc.b_st = (const tr_tile_state_t *)d.base[4];
         tc.cap = d.tile_cap;
-        tc.chunk_n = (uint32_t)((tiles / 64 + 1 + 31) / 32 * 4);
+        tc.chunk_n = (uint32_t)((tiles / 64 + 1 + 15) / 16 * 4); /* 2 bits per run */
         CK(led_malloc((void **)&tc.slots, sizeof(tg_tile_slot_t) * tc.cap * (size_t)n, "tc.slots"));
         CK(led_malloc((void **)&tc.chunk, (size_t)tc.chunk_n * (size_t)n, "tc.chunk"));
+        tc.lcap = d.liq_cap;
+        CK(led_malloc((void **)&tc.lslots, sizeof(tg_liq_slot_t) * tc.lcap * (size_t)n, "tc.lslots"));
         for (int i = 0; i < n; i++) {
             tg_tiles_t &T = d.tiles[i];
             memset(&T, 0, sizeof(T));
             T.cap = d.tile_cap;
             T.slots = tc.slots + (size_t)i * tc.cap;
             T.chunk = tc.chunk + (size_t)i * tc.chunk_n;
+            T.lcap = d.liq_cap;
+            T.lslots = tc.lslots + (size_t)i * tc.lcap;
         }
         CK(led_malloc((void **)&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n, "d.d_tiles"));
         tc.tables = d.d_tiles;
         CK(cudaMemcpyToSymbol(tg_tc, &tc, sizeof(tc)));
-        printf("tiles: base world %zu MB once, %zu MB per env table (%u slots)\n",
+        printf("tiles: base world %zu MB once, %zu KB per env (%u record slots, %u liquid slots)\n",
                (bl.arr[0].size() + bl.arr[1].size() + bl.arr[2].size() + bl.arr[3].size() + bl.arr[4].size()) >> 20,
-               ((size_t)d.tile_cap * sizeof(tg_tile_slot_t) + tiles / 512) >> 20, d.tile_cap);
+               ((size_t)d.tile_cap * sizeof(tg_tile_slot_t) + (size_t)d.liq_cap * sizeof(tg_liq_slot_t) + tiles / 256) >> 10,
+               d.tile_cap, d.liq_cap);
         if (!bl.priv.empty()) {
             /* Shared tree: one arena copy, each env only its own blocks,
              * packed with their offsets mod 16 kept. */
@@ -1015,8 +1023,10 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         /* An empty tile table: the env's world is the base. */
         tg_tiles_t &T = d.tiles[i];
         T.n = 0;
+        T.ln = 0;
         CK(cudaMemset(T.slots, 0, sizeof(tg_tile_slot_t) * T.cap));
-        CK(cudaMemset(T.chunk, 0, (tiles / 64 + 1 + 31) / 32 * 4));
+        CK(cudaMemset(T.chunk, 0, (tiles / 64 + 1 + 15) / 16 * 4));
+        CK(cudaMemset(T.lslots, 0, sizeof(tg_liq_slot_t) * T.lcap));
     }
     CK(led_memcpy(d.d_tiles, d.tiles.data(), sizeof(tg_tiles_t) * (size_t)n, cudaMemcpyHostToDevice, "d.d_tiles"));
     (void)tiles;
@@ -1064,25 +1074,22 @@ static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
         a[3][id] = r.vis;
         memcpy(&a[4][id * 8], &r.st, 8);
     }
-    *used = n;
+    uint32_t nl = 0;
     {
-        /* records whose tile differs from the base only in its liquid */
-        uint32_t liq_only = 0, same = 0;
-        for (uint32_t h = 0; h < T.cap; h++) {
-            if (!slots[h].key)
+        /* liquid slots win over records (tg_tiles.h) */
+        std::vector<tg_liq_slot_t> ls(T.lcap);
+        CK(led_memcpy(ls.data(), T.lslots, sizeof(tg_liq_slot_t) * T.lcap, cudaMemcpyDeviceToHost, "T.lslots"));
+        for (uint32_t h = 0; h < T.lcap; h++) {
+            if (!ls[h].key)
                 continue;
-            size_t id = slots[h].key - 1;
-            const tg_tile_rec_t &r = slots[h].r;
-            int o = memcmp(&r.tt, &bl.arr[0][id * 2], 2) || memcmp(&r.wt, &bl.arr[1][id * 2], 2)
-                    || r.vis != bl.arr[3][id] || memcmp(&r.st, &bl.arr[4][id * 8], 8);
-            int l = memcmp(&r.liq, &bl.arr[2][id * 2], 2) != 0;
-            liq_only += !o && l;
-            same += !o && !l;
+            size_t id = ls[h].key - 1;
+            nl++;
+            memcpy(&a[2][id * 2], &ls[h].liq, 2);
         }
-        if (i == 0)
-            printf("tiles: env 0 records %u: liquid-only changes %u, unchanged (read through a pointer) %u\n", n, liq_only,
-                   same);
     }
+    *used = n + nl;
+    if (i == 0)
+        printf("tiles: env 0 records %u (table %u), liquid slots %u (table %u)\n", n, T.cap, nl, T.lcap);
     {
         std::vector<uint32_t> pg;
         for (uint32_t h = 0; h < T.cap; h++)

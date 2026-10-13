@@ -39,12 +39,23 @@ typedef struct {
     tg_tile_rec_t r;
 } tg_tile_slot_t;
 
-/* Per env: its slots and chunk flags (host bookkeeping), and its record
- * count (the device's only per-env header field). */
+/* A tile whose only change is its liquid: the key and the 2-byte liquid
+ * value, 8 bytes instead of a 20-byte record (most tiles the tick changes
+ * are liquid settling). */
 typedef struct {
-    tg_tile_slot_t *slots;   /* cap slots */
-    uint8_t *chunk;          /* a bit per 64-tile run: 1 if it has a copied tile */
-    uint32_t cap, n;         /* cap is a power of two */
+    uint32_t key;            /* 0 empty, else tile id + 1 */
+    tr_liquid_t liq;
+    uint16_t pad;
+} tg_liq_slot_t;
+
+/* Per env: its slots and run bits (host bookkeeping), and its counts (the
+ * device's only per-env header fields). */
+typedef struct {
+    tg_tile_slot_t *slots;   /* cap slots: tiles with another field changed */
+    uint8_t *chunk;          /* 2 bits per 64-tile run: has a record, has a liquid slot */
+    tg_liq_slot_t *lslots;   /* lcap slots: liquid values */
+    uint32_t cap, n;         /* caps are powers of two */
+    uint32_t lcap, ln;
 } tg_tiles_t;
 
 /* What every env's lookup needs, the same for all envs: constant memory,
@@ -58,8 +69,9 @@ typedef struct {
     const tr_tile_state_t *b_st;
     tg_tile_slot_t *slots;
     uint8_t *chunk;
+    tg_liq_slot_t *lslots;
     tg_tiles_t *tables;
-    uint32_t cap, chunk_n;
+    uint32_t cap, chunk_n, lcap;
 } tg_tiles_c_t;
 
 extern __constant__ tg_tiles_c_t tg_tc;
@@ -70,17 +82,69 @@ __device__ static inline uint32_t tg_env(void)
     return blockIdx.x * blockDim.x + threadIdx.x;
 }
 
-/* Whether env e has copied a tile of 64-tile run r. */
+/* Whether env e has a record (bit 0) / a liquid slot (bit 1) in 64-tile
+ * run r: both in one byte, so the two tests are one load. */
+__device__ static inline int tg_run_bits(size_t e, uint32_t r)
+{
+    return (tg_tc.chunk[e * tg_tc.chunk_n + (r >> 2)] >> (2u * (r & 3u))) & 3u;
+}
 __device__ static inline int tg_run_copied(size_t e, uint32_t r)
 {
-    return (tg_tc.chunk[e * tg_tc.chunk_n + (r >> 3)] >> (r & 7u)) & 1u;
+    return tg_run_bits(e, r) & 1;
+}
+__device__ static inline void tg_run_mark(size_t e, uint32_t r, unsigned bit)
+{
+    tg_tc.chunk[e * tg_tc.chunk_n + (r >> 2)] |= (uint8_t)(bit << (2u * (r & 3u)));
 }
 
-__device__ static inline tg_tile_rec_t *tg_tiles_find(uint32_t id)
+__device__ static inline int tg_run_liq(size_t e, uint32_t r)
+{
+    return (tg_run_bits(e, r) >> 1) & 1;
+}
+
+/* The env's liquid slot for tile id, or none (its run has one). */
+__device__ static inline tr_liquid_t *tg_liq_probe(size_t e, uint32_t id)
+{
+    uint32_t m = tg_tc.lcap - 1, h = (id * 2654435761u) & m;
+    tg_liq_slot_t *ls = tg_tc.lslots + e * tg_tc.lcap;
+    for (;;) {
+        uint32_t k = ls[h].key;
+        if (k == id + 1)
+            return &ls[h].liq;
+        if (!k)
+            return nullptr;
+        h = (h + 1) & m;
+    }
+}
+
+/* The env's liquid slot for tile id, or none. */
+__device__ static inline tr_liquid_t *tg_liq_find(uint32_t id)
 {
     size_t e = tg_env();
-    if (!tg_run_copied(e, id >> 6))
-        return nullptr;
+    return tg_run_liq(e, id >> 6) ? tg_liq_probe(e, id) : nullptr;
+}
+
+/* A new liquid slot for tile id (none yet, no record), from the base. */
+__device__ static inline tr_liquid_t *tg_liq_new(uint32_t id)
+{
+    size_t e = tg_env();
+    uint32_t m = tg_tc.lcap - 1, h = (id * 2654435761u) & m;
+    tg_liq_slot_t *ls = tg_tc.lslots + e * tg_tc.lcap;
+    while (ls[h].key)
+        h = (h + 1) & m;
+    tg_tiles_t *T = &tg_tc.tables[e];
+    if (2 * (T->ln + 1) > tg_tc.lcap)
+        tg_cold(6u);
+    T->ln++;
+    ls[h].key = id + 1;
+    ls[h].liq = tg_tc.b_liq[id];
+    tg_run_mark(e, id >> 6, 2u);
+    return &ls[h].liq;
+}
+
+/* The env's record of tile id, or none (its run has records). */
+__device__ static inline tg_tile_rec_t *tg_rec_probe(size_t e, uint32_t id)
+{
     uint32_t m = tg_tc.cap - 1, h = (id * 2654435761u) & m;
     tg_tile_slot_t *slots = tg_tc.slots + e * tg_tc.cap;
     for (;;) {
@@ -91,6 +155,12 @@ __device__ static inline tg_tile_rec_t *tg_tiles_find(uint32_t id)
             return nullptr;
         h = (h + 1) & m;
     }
+}
+
+__device__ static inline tg_tile_rec_t *tg_tiles_find(uint32_t id)
+{
+    size_t e = tg_env();
+    return tg_run_copied(e, id >> 6) ? tg_rec_probe(e, id) : nullptr;
 }
 
 /* The env's record of tile id, copied from the base on first use. */
@@ -119,7 +189,7 @@ __device__ static inline tg_tile_rec_t *tg_tiles_get(uint32_t id)
     r->vis = tg_tc.b_vis[id];
     r->pad = 0;
     r->st = tg_tc.b_st[id];
-    tg_tc.chunk[e * tg_tc.chunk_n + (id >> 9)] |= (uint8_t)(1u << ((id >> 6) & 7u));
+    tg_run_mark(e, id >> 6, 1u);
     return r;
 }
 
@@ -147,11 +217,21 @@ template <> struct tg_fld<4> {
     __device__ static const tr_tile_state_t *base() { return tg_tc.b_st; }
 };
 
-/* Where element i of column p is read from / written to. */
+/* Where element i of column p is read from / written to. A tile's liquid
+ * is in its liquid slot if it has one, else in its record if it has one,
+ * else in the base; a liquid write makes a liquid slot only for a tile
+ * with no record, so neither table's pointers ever go stale. */
 template <class T, int F> __device__ static inline const T *tg_rd(T *p, size_t i)
 {
     if ((const T *)p == tg_fld<F>::base()) {
-        tg_tile_rec_t *r = tg_tiles_find((uint32_t)i);
+        size_t e = tg_env();
+        int bits = tg_run_bits(e, (uint32_t)(i >> 6));
+        if (F == 2 && (bits & 2)) {
+            tr_liquid_t *l = tg_liq_probe(e, (uint32_t)i);
+            if (l)
+                return (const T *)l;
+        }
+        tg_tile_rec_t *r = (bits & 1) ? tg_rec_probe(e, (uint32_t)i) : nullptr;
         if (r)
             return tg_fld<F>::rec(r);
     }
@@ -160,44 +240,117 @@ template <class T, int F> __device__ static inline const T *tg_rd(T *p, size_t i
 
 template <class T, int F> __device__ static inline T *tg_wr(T *p, size_t i)
 {
-    if ((const T *)p == tg_fld<F>::base())
+    if ((const T *)p == tg_fld<F>::base()) {
+        if (F == 2) {
+            tr_liquid_t *l = tg_liq_find((uint32_t)i);
+            if (l)
+                return (T *)l;
+            tg_tile_rec_t *r = tg_tiles_find((uint32_t)i);
+            if (r)
+                return tg_fld<F>::rec(r);
+            return (T *)tg_liq_new((uint32_t)i);
+        }
         return tg_fld<F>::rec(tg_tiles_get((uint32_t)i));
+    }
     return p + i;
 }
 
-/* A scalar element, or member M at byte offset O of a struct element S. */
+/* Where element i of column p lives now: the env's own copy (*own = 1:
+ * a liquid slot, a record, or a plain array) or the shared base. One
+ * lookup serves both the read and the write of an update. */
+template <class T, int F> __device__ static inline T *tg_cur(T *p, size_t i, int *own)
+{
+    if ((const T *)p == tg_fld<F>::base()) {
+        size_t e = tg_env();
+        int bits = tg_run_bits(e, (uint32_t)(i >> 6));
+        if (F == 2 && (bits & 2)) {
+            tr_liquid_t *l = tg_liq_probe(e, (uint32_t)i);
+            if (l) {
+                *own = 1;
+                return (T *)l;
+            }
+        }
+        tg_tile_rec_t *r = (bits & 1) ? tg_rec_probe(e, (uint32_t)i) : nullptr;
+        if (r) {
+            *own = 1;
+            return tg_fld<F>::rec(r);
+        }
+        *own = 0;
+        return p + i;
+    }
+    *own = 1;
+    return p + i;
+}
+
+/* A scalar element, or member M at byte offset O of a struct element S.
+ * A write that leaves the value as it is copies nothing (the tick rewrites
+ * many tiles with the values they hold). */
 template <class S, int F, class M, size_t O> struct tg_ref {
     S *p;
     size_t i;
     __device__ const M *rd() const { return (const M *)((const char *)tg_rd<S, F>(p, i) + O); }
     __device__ M *wr() const { return (M *)((char *)tg_wr<S, F>(p, i) + O); }
+    /* store v given where the element is now */
+    __device__ M put(M *c, int own, M v) const
+    {
+        if (own)
+            *c = v;
+        else if (!(*c == v))
+            *wr() = v;
+        return v;
+    }
+    __device__ M *cur(int *own) const { return (M *)((char *)tg_cur<S, F>(p, i, own) + O); }
+    __device__ M set(M v) const
+    {
+        int own;
+        M *c = cur(&own);
+        return put(c, own, v);
+    }
     __device__ operator M() const { return *rd(); }
-    __device__ M operator=(M v) const { *wr() = v; return v; }
-    __device__ M operator=(const tg_ref &o) const { M v = o; *wr() = v; return v; }
+    __device__ M operator=(M v) const { return set(v); }
+    __device__ M operator=(const tg_ref &o) const { return set((M)o); }
     __device__ M *operator&() const { return wr(); }
-    template <class V> __device__ M operator+=(V v) const { M *q = wr(); return *q = (M)(*q + v); }
-    template <class V> __device__ M operator-=(V v) const { M *q = wr(); return *q = (M)(*q - v); }
-    template <class V> __device__ M operator*=(V v) const { M *q = wr(); return *q = (M)(*q * v); }
-    template <class V> __device__ M operator/=(V v) const { M *q = wr(); return *q = (M)(*q / v); }
-    template <class V> __device__ M operator%=(V v) const { M *q = wr(); return *q = (M)(*q % v); }
-    template <class V> __device__ M operator&=(V v) const { M *q = wr(); return *q = (M)(*q & v); }
-    template <class V> __device__ M operator|=(V v) const { M *q = wr(); return *q = (M)(*q | v); }
-    template <class V> __device__ M operator^=(V v) const { M *q = wr(); return *q = (M)(*q ^ v); }
-    template <class V> __device__ M operator<<=(V v) const { M *q = wr(); return *q = (M)(*q << v); }
-    template <class V> __device__ M operator>>=(V v) const { M *q = wr(); return *q = (M)(*q >> v); }
-    __device__ M operator++() const { M *q = wr(); return ++*q; }
-    __device__ M operator--() const { M *q = wr(); return --*q; }
-    __device__ M operator++(int) const { M *q = wr(); return (*q)++; }
-    __device__ M operator--(int) const { M *q = wr(); return (*q)--; }
+#define TG_UPD(op) { int own; M *c = cur(&own); return put(c, own, (M)(*c op v)); }
+    template <class V> __device__ M operator+=(V v) const TG_UPD(+)
+    template <class V> __device__ M operator-=(V v) const TG_UPD(-)
+    template <class V> __device__ M operator*=(V v) const TG_UPD(*)
+    template <class V> __device__ M operator/=(V v) const TG_UPD(/)
+    template <class V> __device__ M operator%=(V v) const TG_UPD(%)
+    template <class V> __device__ M operator&=(V v) const TG_UPD(&)
+    template <class V> __device__ M operator|=(V v) const TG_UPD(|)
+    template <class V> __device__ M operator^=(V v) const TG_UPD(^)
+    template <class V> __device__ M operator<<=(V v) const TG_UPD(<<)
+    template <class V> __device__ M operator>>=(V v) const TG_UPD(>>)
+#undef TG_UPD
+    __device__ M operator++() const { int own; M *c = cur(&own); return put(c, own, (M)(*c + 1)); }
+    __device__ M operator--() const { int own; M *c = cur(&own); return put(c, own, (M)(*c - 1)); }
+    __device__ M operator++(int) const { int own; M *c = cur(&own); M o = *c; put(c, own, (M)(o + 1)); return o; }
+    __device__ M operator--(int) const { int own; M *c = cur(&own); M o = *c; put(c, own, (M)(o - 1)); return o; }
 };
 
 /* Whole-struct element: the struct's members as tg_ref members. */
 template <class S, int F> struct tg_sref {
     S *p;
     size_t i;
+    __device__ S set(const S &v) const
+    {
+        int own;
+        S *c = tg_cur<S, F>(p, i, &own);
+        if (own) {
+            *c = v;
+            return v;
+        }
+        const unsigned char *x = (const unsigned char *)c, *y = (const unsigned char *)&v;
+        size_t k = 0;
+        while (k < sizeof(S) && x[k] == y[k])
+            k++;
+        if (k < sizeof(S))
+            *tg_wr<S, F>(p, i) = v;
+        return v;
+    }
     __device__ operator S() const { return *tg_rd<S, F>(p, i); }
-    __device__ S operator=(const S &v) const { *tg_wr<S, F>(p, i) = v; return v; }
-    __device__ S operator=(const tg_sref &o) const { S v = o; *tg_wr<S, F>(p, i) = v; return v; }
+    __device__ S operator=(const S &v) const { return set(v); }
+    __device__ S operator=(const tg_sref &o) const { S v = o; return set(v); }
     __device__ S *operator&() const { return tg_wr<S, F>(p, i); }
 };
 
@@ -242,6 +395,11 @@ template <class W, class O> __device__ static inline void tg_tile_load(const W *
         o->liq = tg_tc.b_liq[id];
         o->vis = __ldg(&tg_tc.b_vis[id]);
         o->st = tg_tc.b_st[id];
+    }
+    if ((const uint16_t *)w->tile_type.p == b_tt) {
+        const tr_liquid_t *l = tg_liq_find((uint32_t)id);
+        if (l)
+            o->liq = *l;
     } else {
         o->type = w->tile_type.p[id];
         o->wall = w->wall_type.p[id];
@@ -262,7 +420,8 @@ template <class W, class O> __device__ static inline void tg_tile_load_run(const
         return;
     if ((const uint16_t *)w->tile_type.p == b_tt) {
         size_t e = tg_env();
-        if (!tg_run_copied(e, (uint32_t)(id0 >> 6)) && !tg_run_copied(e, (uint32_t)((id0 + (size_t)n - 1) >> 6))) {
+        uint32_t r0 = (uint32_t)(id0 >> 6), r1 = (uint32_t)((id0 + (size_t)n - 1) >> 6);
+        if (!tg_run_bits(e, r0) && !tg_run_bits(e, r1)) {
             const uint16_t *b_wt = tg_tc.b_wt;
             const tr_liquid_t *b_liq = tg_tc.b_liq;
             const uint8_t *b_vis = tg_tc.b_vis;

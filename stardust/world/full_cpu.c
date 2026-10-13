@@ -16,6 +16,7 @@
 #include "fp_action.h"
 #include "terraria/item/item.h"
 #include "terraria/tables/item_defaults.h"
+#include "world_update_priv.h"
 
 extern char __executable_start, etext, edata, end;
 
@@ -418,6 +419,43 @@ static int fc_difwin(int32_t envs, int32_t ticks)
                        (int)k_fc_win[k], cnt[k], acc[k][0] / cnt[k], mx[k][0], acc[k][1] / cnt[k], mx[k][1],
                        acc[k][2] / cnt[k], mx[k][2]);
     }
+    return 0;
+}
+
+/* full_cpu census SCENARIO [TICKS]: slot use at load and the peak over
+ * TICKS scripted ticks (one env): highest active projectile, NPC, item and
+ * dust index + 1, numLiquid, numLiquidBuffer. What fitted caps must hold. */
+static void fc_census_now(const tr_tick_sim_t *s, int32_t *m)
+{
+    int32_t i;
+    for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++)
+        if (s->projectiles[i].active && i + 1 > m[0]) m[0] = i + 1;
+    for (i = 0; i < TR_TICK_SIM_NPC_CAP; i++)
+        if (s->npcs[i].active && i + 1 > m[1]) m[1] = i + 1;
+    for (i = 0; i < TR_TICK_SIM_ITEM_CAP; i++)
+        if (s->items[i].active && i + 1 > m[2]) m[2] = i + 1;
+    for (i = 0; i < TR_TICK_DUST_N; i++)
+        if (s->dust[i].active && i + 1 > m[3]) m[3] = i + 1;
+    if (wu_work_i32((tr_tick_sim_t *)s, TR_WU_FLD_NUM_LIQUID) > m[4]) m[4] = wu_work_i32((tr_tick_sim_t *)s, TR_WU_FLD_NUM_LIQUID);
+    if (wu_work_i32((tr_tick_sim_t *)s, TR_WU_FLD_NUM_LIQUID_BUFFER) > m[5])
+        m[5] = wu_work_i32((tr_tick_sim_t *)s, TR_WU_FLD_NUM_LIQUID_BUFFER);
+}
+
+static int fc_census(int32_t ticks)
+{
+    int32_t a[6] = {0}, p[6] = {0}, t;
+    fc_census_now(g_fc_sim, a);
+    memcpy(p, a, sizeof(p));
+    tr_rng_stream_seed(&g_fc_sim->main_rand, 1000);
+    g_fc_sim->main_rand.verify = 0;
+    g_fc_sim->main_rand.calls = NULL;
+    for (t = 0; t < ticks; t++) {
+        if (fc_tick(g_fc_sim, 0, t))
+            break;
+        fc_census_now(g_fc_sim, p);
+    }
+    printf("census load proj %d npc %d item %d dust %d liquid %d buffer %d | peak %d ticks proj %d npc %d item %d dust %d liquid %d buffer %d\n",
+           a[0], a[1], a[2], a[3], a[4], a[5], (int)t, p[0], p[1], p[2], p[3], p[4], p[5]);
     return 0;
 }
 
@@ -2008,7 +2046,7 @@ static int fc_label_offsets(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes")
+    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes") && strcmp(argv[1], "census")
                        && strcmp(argv[1], "hot") && strcmp(argv[1], "pdiff"))) {
         fprintf(stderr, "usage: full_cpu export SCENARIO BLOB | cmp SCENARIO RESULTS [jobs]\n");
         return 2;
@@ -2029,6 +2067,8 @@ int main(int argc, char **argv)
         return fc_cmp(argv[3], argc > 4 ? atoi(argv[4]) : 8);
     if (!strcmp(argv[1], "label"))
         return fc_label_offsets(argc, argv);
+    if (!strcmp(argv[1], "census"))
+        return fc_census(argc > 3 ? atoi(argv[3]) : 0);
     if (!strcmp(argv[1], "difwin") && argc > 4)
         return fc_difwin(atoi(argv[3]), atoi(argv[4]));
     if (!strcmp(argv[1], "simdiff") && argc > 5)
