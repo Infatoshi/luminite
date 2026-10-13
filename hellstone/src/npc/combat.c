@@ -3958,6 +3958,7 @@ static int gore_tweak(tr_tick_sim_t *sim, int32_t slot, float dvx, float dvy)
     ck_set_f32(obj, "scale", 1.0f);
     ck_get_vec2(obj, "velocity", &vx, &vy);
     ck_set_vec2(obj, "velocity", vx + dvx, vy + dvy);
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
@@ -3978,6 +3979,7 @@ static int gore_mul_add(tr_tick_sim_t *sim, int32_t slot, float mul, float dvx, 
     vx *= mul;
     vy *= mul;
     ck_set_vec2(obj, "velocity", vx + dvx, vy + dvy);
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
@@ -4091,6 +4093,7 @@ static int balloon_gore(tr_tick_sim_t *sim, float x, float y, int32_t type_base,
     ck_get_vec2(obj, "velocity", &gx, &gy);
     gy -= (float)tr_rng_next_double(&sim->main_rand, site);
     ck_set_vec2(obj, "velocity", gx * 4.0f, gy * 4.0f);
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
@@ -4808,6 +4811,7 @@ static int gore_spin(tr_tick_sim_t *sim, int32_t slot, float len, uint32_t site)
 
         ck_set_i32(obj, "alpha", 100);
         ck_set_vec2(obj, "velocity", len * c, len * sn);
+        tr_tick_gore_slot_load(sim, slot);
     }
     return TR_TICK_OK;
 }
@@ -4922,8 +4926,10 @@ static int hit_effect_dutchman(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             {
                 tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
 
-                if (f && f->value.kind == TR_CK_KIND_ARRAY && gs >= 0 && gs < f->value.n)
+                if (f && f->value.kind == TR_CK_KIND_ARRAY && gs >= 0 && gs < f->value.n) {
                     ck_set_vec2(&f->value.u.seq.items[gs], "position", px, py);
+                    tr_tick_gore_slot_load(sim, gs);
+                }
             }
         }
         /* NPC.cs 67886-67895. */
@@ -7801,8 +7807,10 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             vy = 0.0f - ((ng == 8 ? 3.0f : 2.5f)
                          + (float)tr_rng_next_max(&sim->main_rand, 4, ng == 8 ? 66424u : 66430u)
                            * 0.3f);
-            if (gf && gf->value.kind == TR_CK_KIND_ARRAY && gs >= 0 && gs < gf->value.n)
+            if (gf && gf->value.kind == TR_CK_KIND_ARRAY && gs >= 0 && gs < gf->value.n) {
                 ck_set_vec2(&gf->value.u.seq.items[gs], "velocity", vx, vy);
+                tr_tick_gore_slot_load(sim, gs);
+            }
         }
         for (i = 0; i < nd; i++) {
             int32_t ds = TR_DUST_DUMMY;
@@ -7954,9 +7962,11 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 if (left && (i == 2 || i == 3)) {
                     tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
 
-                    if (f && f->value.kind == TR_CK_KIND_ARRAY && g >= 0 && g < f->value.n)
+                    if (f && f->value.kind == TR_CK_KIND_ARRAY && g >= 0 && g < f->value.n) {
                         ck_set_f32(&f->value.u.seq.items[g], "rotation",
                                    3.14159265358979323846f);
+                        tr_tick_gore_slot_load(sim, g);
+                    }
                 }
             }
             return TR_TICK_OK;
@@ -12630,6 +12640,7 @@ int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
             v->u.vec2.y *= vel_mul;
         }
     }
+    tr_tick_gore_slot_load(sim, slot);
     return TR_TICK_OK;
 }
 
@@ -13649,6 +13660,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             int rc = gore_update_full(sim, obj);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_tick_gore_slot_load(sim, i);
             continue;
         }
         v = ck_obj_field(obj, "sticky");
@@ -13662,6 +13674,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
                 int rc = gore_update_full(sim, obj);
                 if (rc != TR_TICK_OK)
                     return rc;
+                tr_tick_gore_slot_load(sim, i);
                 continue;
             }
             goto reset_gore;
@@ -13673,6 +13686,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
 
             if (st && st->kind == TR_CK_KIND_BOOL && !st->b) {
                 gore_puff_step(obj);
+                tr_tick_gore_slot_load(sim, i);
                 continue;
             }
         }
@@ -13690,6 +13704,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
                 if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
                     || ty >= sim->world.max_tiles_y) {
                     ck_set_bool(obj, "active", 0);
+                    tr_tick_gore_slot_load(sim, i);
                     continue;
                 }
                 {
@@ -13755,6 +13770,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
         if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
             || ty >= sim->world.max_tiles_y) {
             ck_set_bool(obj, "active", 0);
+            tr_tick_gore_slot_load(sim, i);
             continue;
         }
     reset_gore:
@@ -13782,6 +13798,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             ck_set_u8(frame, "_currentColumn", 0);
             ck_set_u8(frame, "_currentRow", 0);
         }
+        tr_tick_gore_slot_load(sim, i);
     }
     return TR_TICK_OK;
 }
@@ -13898,6 +13915,7 @@ int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
             ck_get_vec2(obj, "velocity", &gx, &gy);
             ck_set_vec2(obj, "velocity", gx * 0.5f, gy * 0.5f);
         }
+        tr_tick_gore_slot_load(sim, slot);
     }
     for (i = 0; i < 10; i++) {
         int32_t ds = TR_DUST_DUMMY;
