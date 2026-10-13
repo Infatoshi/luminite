@@ -1246,6 +1246,7 @@ static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     if (tl->kind == TR_CK_KIND_I32)
                         tl->u.i32 = 1;
                 }
+                tr_tick_gore_slot_load(sim, gslot);
             }
         }
         return TR_TICK_OK;
