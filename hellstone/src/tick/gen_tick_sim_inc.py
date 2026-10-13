@@ -1203,8 +1203,17 @@ def plan_world(
     return plan
 
 
+# Main.projectileIdentity is [owner][identity]; single player uses owner 0
+# (the local player) and 255 (the world and NPCs). The sim keeps those two
+# rows (tick_sim.c proj_id_in / proj_id_out, tr_tick_proj_identity) and the
+# other 254 stay in the checkpoint tree untouched: 8 KB instead of 1 MB.
+TWO_ROW = {"projectile_identity"}
+
+
 def emit_member(m: Member) -> str:
     dims = "".join("[%d]" % d for d in m.dims)
+    if m.ident in TWO_ROW and len(m.dims) == 2:
+        dims = "[2][%d]" % m.dims[1]
     return "    %s %s%s; /* %s */" % (m.ctype, m.ident, dims, m.comment.replace("*/", "* /"))
 
 
@@ -1331,7 +1340,7 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
                     b.section,
                     b.kind,
                     b.elem_kind,
-                    b.count,
+                    2 * (b.count // 256) if b.offset_expr in TWO_ROW else b.count,
                     b.layout_index,
                     off,
                     c_escape(b.name),

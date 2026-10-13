@@ -3041,7 +3041,16 @@ static int32_t free_up_get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int3
 
     if (uuid < 0 || uuid >= 1000 || owner < 0 || owner >= 255)
         return -1;
-    num = sim->world.projectile_identity[owner][uuid];
+    {
+        /* The sim is the caller's own; the const is this reader's. */
+        const int32_t *pid = tr_tick_proj_identity((tr_tick_sim_t *)sim, owner, uuid);
+        if (!pid) {
+            (void)tr_tick_sim_fail((tr_tick_sim_t *)sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                   "UNIMPLEMENTED projectileIdentity owner %d (rows 0 and 255 kept)", owner);
+            return -1;
+        }
+        num = *pid;
+    }
     if (num >= 0 && num < TR_TICK_SIM_PROJECTILE_CAP && num < sim->projectile_count
         && sim->projectiles[num].active)
         return num;

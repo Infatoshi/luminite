@@ -605,6 +605,11 @@ typedef struct tr_tick_sim {
     tr_rng_call_t gen_draws[TR_TICK_DRAW_CAP];
 } tr_tick_sim_t;
 
+/* Main.projectileIdentity[owner][identity] for owner 0 or 255 (the rows the
+ * sim keeps); NULL for any other owner or identity, which callers fail
+ * closed on (tick_sim.c). */
+int32_t *tr_tick_proj_identity(tr_tick_sim_t *sim, int32_t owner, int32_t identity);
+
 /* Gore.NewGore / CombatText.NewText's netMode == 2 early return, which abort
  * tapes take as a dedicated server would (oracle strip 0123). */
 static inline int tr_tick_cosmetic_server(const tr_tick_sim_t *sim)

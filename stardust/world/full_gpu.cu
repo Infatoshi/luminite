@@ -436,6 +436,57 @@ __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_
 #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) { \
     fprintf(stderr, "%s:%d %s\n", __FILE__, __LINE__, cudaGetErrorString(e_)); exit(1); } } while (0)
 
+/* FP_LEDGER=1: every device allocation and host<->device copy by tag and
+ * phase, printed at exit (the memory and transfer footprint). */
+static int g_led_on = -1;
+static const char *g_phase = "setup";
+static std::map<std::string, std::pair<unsigned long long, unsigned long long>> g_led_alloc_m; /* bytes, count */
+static std::map<std::string, std::pair<unsigned long long, unsigned long long>> g_led_copy_m;
+static int led_on(void)
+{
+    if (g_led_on < 0)
+        g_led_on = getenv("FP_LEDGER") != nullptr;
+    return g_led_on;
+}
+static void led_alloc(const char *tag, size_t bytes)
+{
+    if (!led_on())
+        return;
+    auto &e = g_led_alloc_m[tag];
+    e.first += bytes;
+    e.second++;
+}
+static cudaError_t led_malloc(void **p, size_t bytes, const char *tag)
+{
+    led_alloc(tag, bytes);
+    return cudaMalloc(p, bytes);
+}
+static cudaError_t led_memcpy(void *dst, const void *src, size_t bytes, cudaMemcpyKind k, const char *tag)
+{
+    if (led_on()) {
+        std::string key = std::string(g_phase) + (k == cudaMemcpyHostToDevice ? " H->D " : k == cudaMemcpyDeviceToHost ? " D->H " : " D->D ") + tag;
+        auto &e = g_led_copy_m[key];
+        e.first += bytes;
+        e.second++;
+    }
+    return cudaMemcpy(dst, src, bytes, k);
+}
+static void led_print(int n)
+{
+    if (!led_on())
+        return;
+    unsigned long long tot = 0;
+    printf("LEDGER device memory by allocation (%d envs):\n", n);
+    for (auto &e : g_led_alloc_m) {
+        tot += e.second.first;
+        printf("LEDGER alloc %10.1f MB %6llu x  %9.1f KB/env  %s\n", e.second.first / 1048576.0, e.second.second,
+               e.second.first / 1024.0 / n, e.first.c_str());
+    }
+    printf("LEDGER alloc total %.1f MB\n", tot / 1048576.0);
+    for (auto &e : g_led_copy_m)
+        printf("LEDGER copy %10.1f MB %8llu x  %s\n", e.second.first / 1048576.0, e.second.second, e.first.c_str());
+}
+
 struct Blob {
     fp_blob_t b;
     std::vector<uint8_t> sim;
@@ -673,6 +724,7 @@ static uint8_t *vmm_arena(const Blob &bl, Dev &d, int i)
             continue;
         CUmemGenericAllocationHandle h;
         CU(cuMemCreate(&h, g_gran, &prop, 0));
+        led_alloc("tree arena VMM granules (touched)", g_gran);
         CU(cuMemMap(va + g * g_gran, g_gran, 0, h, 0));
         CU(cuMemSetAccess(va + g * g_gran, g_gran, &acc, 1));
         CU(cuMemRelease(h));
@@ -706,7 +758,7 @@ static void alloc_sims(const Blob &bl, Dev &d, int n)
     d.simp.resize((size_t)n);
     if (bl.sim_changed.empty()) {
         tr_tick_sim_t *all;
-        CK(cudaMalloc(&all, bytes * (size_t)n));
+        CK(led_malloc((void **)&all, bytes * (size_t)n, "all"));
         for (int i = 0; i < n; i++)
             d.simp[i] = all + i;
     } else {
@@ -745,6 +797,7 @@ static void alloc_sims(const Blob &bl, Dev &d, int n)
         for (size_t g = 0; g < ng; g++)
             if (!own[g]) {
                 CU(cuMemCreate(&shared[g], G, &prop, 0));
+                led_alloc("sim VMM granules shared by all envs", G);
                 nshared++;
                 size_t lo = g * G, hi = std::min(bytes, lo + G);
                 d.sim_shared.push_back({lo, hi});
@@ -754,8 +807,10 @@ static void alloc_sims(const Blob &bl, Dev &d, int n)
             CU(cuMemAddressReserve(&va, ng * G, G, 0, 0));
             for (size_t g = 0; g < ng; g++) {
                 CUmemGenericAllocationHandle h = shared[g];
-                if (own[g])
+                if (own[g]) {
                     CU(cuMemCreate(&h, G, &prop, 0));
+                    led_alloc("sim VMM granules per env", G);
+                }
                 CU(cuMemMap(va + g * G, G, 0, h, 0));
                 CU(cuMemSetAccess(va + g * G, G, &acc, 1));
                 if (own[g])
@@ -766,8 +821,8 @@ static void alloc_sims(const Blob &bl, Dev &d, int n)
         printf("sim: %zu of %zu 2 MB granules shared (%zu MB per env instead of %zu MB)\n", nshared, ng,
                (ng - nshared) * 2, ng * 2);
     }
-    CK(cudaMalloc(&d.sims, sizeof(tr_tick_sim_t *) * (size_t)n));
-    CK(cudaMemcpy(d.sims, d.simp.data(), sizeof(tr_tick_sim_t *) * (size_t)n, cudaMemcpyHostToDevice));
+    CK(led_malloc((void **)&d.sims, sizeof(tr_tick_sim_t *) * (size_t)n, "d.sims"));
+    CK(led_memcpy(d.sims, d.simp.data(), sizeof(tr_tick_sim_t *) * (size_t)n, cudaMemcpyHostToDevice, "d.sims"));
 }
 
 /* Fresh device state for n envs: the blob's sim seeded per env, each env's
@@ -780,14 +835,14 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
     tr_tick_checkpoint_t *hck = (tr_tick_checkpoint_t *)calloc(1, sizeof(tr_tick_checkpoint_t));
     if (!d.sims) {
         alloc_sims(bl, d, n);
-        CK(cudaMalloc(&d.cks, sizeof(tr_tick_checkpoint_t) * (size_t)n));
+        CK(led_malloc((void **)&d.cks, sizeof(tr_tick_checkpoint_t) * (size_t)n, "d.cks"));
         d.arenas.resize((size_t)n);
         d.relocs.resize((size_t)n);
         /* The base world once; each env a table of its changed tiles
          * (FP_TILE_CAP slots, a power of two, at most half used). */
         for (int k = 0; k < 5; k++) {
-            CK(cudaMalloc(&d.base[k], bl.arr[k].size()));
-            CK(cudaMemcpy(d.base[k], bl.arr[k].data(), bl.arr[k].size(), cudaMemcpyHostToDevice));
+            CK(led_malloc((void **)&d.base[k], bl.arr[k].size(), "d.base[k]"));
+            CK(led_memcpy(d.base[k], bl.arr[k].data(), bl.arr[k].size(), cudaMemcpyHostToDevice, "d.base[k]"));
         }
         d.tile_cap = getenv("FP_TILE_CAP") ? (uint32_t)atoi(getenv("FP_TILE_CAP")) : (1u << 17);
         d.tiles.resize((size_t)n);
@@ -802,8 +857,8 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         tc.b_st = (const tr_tile_state_t *)d.base[4];
         tc.cap = d.tile_cap;
         tc.chunk_n = (uint32_t)((tiles / 64 + 1 + 31) / 32 * 4);
-        CK(cudaMalloc(&tc.slots, sizeof(tg_tile_slot_t) * tc.cap * (size_t)n));
-        CK(cudaMalloc(&tc.chunk, (size_t)tc.chunk_n * (size_t)n));
+        CK(led_malloc((void **)&tc.slots, sizeof(tg_tile_slot_t) * tc.cap * (size_t)n, "tc.slots"));
+        CK(led_malloc((void **)&tc.chunk, (size_t)tc.chunk_n * (size_t)n, "tc.chunk"));
         for (int i = 0; i < n; i++) {
             tg_tiles_t &T = d.tiles[i];
             memset(&T, 0, sizeof(T));
@@ -811,7 +866,7 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
             T.slots = tc.slots + (size_t)i * tc.cap;
             T.chunk = tc.chunk + (size_t)i * tc.chunk_n;
         }
-        CK(cudaMalloc(&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n));
+        CK(led_malloc((void **)&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n, "d.d_tiles"));
         tc.tables = d.d_tiles;
         CK(cudaMemcpyToSymbol(tg_tc, &tc, sizeof(tc)));
         printf("tiles: base world %zu MB once, %zu MB per env table (%u slots)\n",
@@ -829,16 +884,16 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
                 at += (uint64_t)(bl.priv[2 * k + 1] - bl.priv[2 * k]);
             }
             g_priv_bytes = (at + 15) & ~(uint64_t)15;
-            CK(cudaMalloc(&g_pb_dev, sizeof(int64_t) * bl.priv.size()));
-            CK(cudaMemcpy(g_pb_dev, bl.priv.data(), sizeof(int64_t) * bl.priv.size(), cudaMemcpyHostToDevice));
-            CK(cudaMalloc(&g_pdst_dev, sizeof(int64_t) * nb));
-            CK(cudaMemcpy(g_pdst_dev, g_pdst.data(), sizeof(int64_t) * nb, cudaMemcpyHostToDevice));
-            CK(cudaMalloc(&d.shared, bl.arena.size()));
+            CK(led_malloc((void **)&g_pb_dev, sizeof(int64_t) * bl.priv.size(), "g_pb_dev"));
+            CK(led_memcpy(g_pb_dev, bl.priv.data(), sizeof(int64_t) * bl.priv.size(), cudaMemcpyHostToDevice, "g_pb_dev"));
+            CK(led_malloc((void **)&g_pdst_dev, sizeof(int64_t) * nb, "g_pdst_dev"));
+            CK(led_memcpy(g_pdst_dev, g_pdst.data(), sizeof(int64_t) * nb, cudaMemcpyHostToDevice, "g_pdst_dev"));
+            CK(led_malloc((void **)&d.shared, bl.arena.size(), "d.shared"));
             {
                 /* One allocation for every env's blocks: cudaMalloc rounds
                  * each large allocation to 2 MB. */
                 uint8_t *all;
-                CK(cudaMalloc(&all, g_priv_bytes * (size_t)n));
+                CK(led_malloc((void **)&all, g_priv_bytes * (size_t)n, "all"));
                 for (int i = 0; i < n; i++)
                     d.arenas[i] = all + g_priv_bytes * (size_t)i;
             }
@@ -847,13 +902,13 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         } else {
             for (int i = 0; i < n; i++) {
                 if (bl.touch.empty())
-                    CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
+                    CK(led_malloc((void **)&d.arenas[i], bl.arena.size(), "d.arenas[i]"));
                 else
                     d.arenas[i] = vmm_arena(bl, d, i);
             }
         }
-        CK(cudaMalloc(&d.bin, bl.bin.size()));
-        CK(cudaMemcpy(d.bin, bl.bin.data(), bl.bin.size(), cudaMemcpyHostToDevice));
+        CK(led_malloc((void **)&d.bin, bl.bin.size(), "d.bin"));
+        CK(led_memcpy(d.bin, bl.bin.data(), bl.bin.size(), cudaMemcpyHostToDevice, "d.bin"));
     }
     for (int i = 0; i < n; i++) {
         tr_tick_sim_t *s = (tr_tick_sim_t *)host.data();
@@ -894,12 +949,12 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
             if (i == 0) {
                 /* The shared copy: its pointers lead only to shared pages
                  * (full_cpu's closure), so env 0's mapping rebases it. */
-                CK(cudaMemcpy(d.shared, bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
+                CK(led_memcpy(d.shared, bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice, "d.shared"));
                 k_reloc<<<1024, 256>>>((uint64_t *)d.shared, bl.arena.size() / 8, r);
                 CK(cudaDeviceSynchronize());
                 if (d.shared_pristine.empty()) {
                     d.shared_pristine.resize(bl.arena.size());
-                    CK(cudaMemcpy(d.shared_pristine.data(), d.shared, bl.arena.size(), cudaMemcpyDeviceToHost));
+                    CK(led_memcpy(d.shared_pristine.data(), d.shared, bl.arena.size(), cudaMemcpyDeviceToHost, "d.shared"));
                 }
             }
         }
@@ -912,22 +967,22 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
             rd.pdst = g_pdst_dev;
         }
         d.relocs[i] = r;
-        CK(cudaMemcpy(&d.cks[i], bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice));
+        CK(led_memcpy(&d.cks[i], bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice, "&d.cks[i]"));
         if (d.shared) {
             /* The env's own blocks: copied and rebased with the block map. */
             std::vector<uint8_t> pp(g_priv_bytes, 0);
             for (size_t q = 0; q < g_pdst.size(); q++)
                 memcpy(pp.data() + g_pdst[q], bl.arena.data() + bl.priv[2 * q],
                        (size_t)(bl.priv[2 * q + 1] - bl.priv[2 * q]));
-            CK(cudaMemcpy(d.arenas[i], pp.data(), pp.size(), cudaMemcpyHostToDevice));
+            CK(led_memcpy(d.arenas[i], pp.data(), pp.size(), cudaMemcpyHostToDevice, "d.arenas[i]"));
             k_reloc<<<256, 256>>>((uint64_t *)d.arenas[i], pp.size() / 8, rd);
         } else if (bl.touch.empty()) {
-            CK(cudaMemcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
+            CK(led_memcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice, "d.arenas[i]"));
             k_reloc<<<1024, 256>>>((uint64_t *)d.arenas[i], bl.arena.size() / 8, r);
         } else {
             for (auto &sp : g_spans) {
                 size_t a = sp.first & ~(size_t)7, b = sp.second & ~(size_t)7;
-                CK(cudaMemcpy(d.arenas[i] + a, bl.arena.data() + a, b - a, cudaMemcpyHostToDevice));
+                CK(led_memcpy(d.arenas[i] + a, bl.arena.data() + a, b - a, cudaMemcpyHostToDevice, "d.arenas[i] + a"));
                 k_reloc<<<256, 256>>>((uint64_t *)(d.arenas[i] + a), (b - a) / 8, r);
             }
         }
@@ -936,8 +991,8 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         /* Side pools may hold tree pointers too (rebased the same way). */
         for (auto &pl : bl.pools) {
             void *dp;
-            CK(cudaMalloc(&dp, pl.second.size()));
-            CK(cudaMemcpy(dp, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice));
+            CK(led_malloc((void **)&dp, pl.second.size(), "dp"));
+            CK(led_memcpy(dp, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice, "dp"));
             k_reloc<<<64, 256>>>((uint64_t *)dp, pl.second.size() / 8, rd);
             s->pool_ptr[pl.first] = dp;
         }
@@ -956,14 +1011,14 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
                     exit(1);
                 }
         }
-        CK(cudaMemcpy(d.simp[i], host.data(), host.size(), cudaMemcpyHostToDevice));
+        CK(led_memcpy(d.simp[i], host.data(), host.size(), cudaMemcpyHostToDevice, "d.simp[i]"));
         /* An empty tile table: the env's world is the base. */
         tg_tiles_t &T = d.tiles[i];
         T.n = 0;
         CK(cudaMemset(T.slots, 0, sizeof(tg_tile_slot_t) * T.cap));
         CK(cudaMemset(T.chunk, 0, (tiles / 64 + 1 + 31) / 32 * 4));
     }
-    CK(cudaMemcpy(d.d_tiles, d.tiles.data(), sizeof(tg_tiles_t) * (size_t)n, cudaMemcpyHostToDevice));
+    CK(led_memcpy(d.d_tiles, d.tiles.data(), sizeof(tg_tiles_t) * (size_t)n, cudaMemcpyHostToDevice, "d.d_tiles"));
     (void)tiles;
     (void)seed0;
     free(hck);
@@ -992,7 +1047,7 @@ static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
 {
     const tg_tiles_t &T = d.tiles[i];
     std::vector<tg_tile_slot_t> slots(T.cap);
-    CK(cudaMemcpy(slots.data(), T.slots, sizeof(tg_tile_slot_t) * T.cap, cudaMemcpyDeviceToHost));
+    CK(led_memcpy(slots.data(), T.slots, sizeof(tg_tile_slot_t) * T.cap, cudaMemcpyDeviceToHost, "T.slots"));
     std::vector<uint8_t> a[5];
     for (int k = 0; k < 5; k++)
         a[k] = bl.arr[k];
@@ -1010,6 +1065,24 @@ static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
         memcpy(&a[4][id * 8], &r.st, 8);
     }
     *used = n;
+    {
+        /* records whose tile differs from the base only in its liquid */
+        uint32_t liq_only = 0, same = 0;
+        for (uint32_t h = 0; h < T.cap; h++) {
+            if (!slots[h].key)
+                continue;
+            size_t id = slots[h].key - 1;
+            const tg_tile_rec_t &r = slots[h].r;
+            int o = memcmp(&r.tt, &bl.arr[0][id * 2], 2) || memcmp(&r.wt, &bl.arr[1][id * 2], 2)
+                    || r.vis != bl.arr[3][id] || memcmp(&r.st, &bl.arr[4][id * 8], 8);
+            int l = memcmp(&r.liq, &bl.arr[2][id * 2], 2) != 0;
+            liq_only += !o && l;
+            same += !o && !l;
+        }
+        if (i == 0)
+            printf("tiles: env 0 records %u: liquid-only changes %u, unchanged (read through a pointer) %u\n", n, liq_only,
+                   same);
+    }
     {
         std::vector<uint32_t> pg;
         for (uint32_t h = 0; h < T.cap; h++)
@@ -1110,18 +1183,27 @@ int main(int argc, char **argv)
     /* FP_STACK_KB: the per-thread device stack (-O0 builds keep every local
      * on it). CUDA reserves it for every resident thread of the GPU. */
     size_t stack_kb = getenv("FP_STACK_KB") ? (size_t)atoi(getenv("FP_STACK_KB")) : 32;
+    size_t led_f0 = 0, led_f1 = 0, led_f2 = 0, led_tot = 0;
+    CK(cudaFree(0));
+    CK(cudaMemGetInfo(&led_f0, &led_tot));
     CK(cudaDeviceSetLimit(cudaLimitStackSize, stack_kb * 1024));
+    CK(cudaMemGetInfo(&led_f1, &led_tot));
+    led_alloc("reserved: per-thread stack (limit x every thread the card holds)", led_f0 - led_f1);
     /* FP_HEAP_MB: the device heap (tr_tick_sim_pool's pools and the tick's
      * malloc calls). A NULL from malloc changes the tick's path. */
-    size_t heap_mb = getenv("FP_HEAP_MB") ? (size_t)atoi(getenv("FP_HEAP_MB")) : 256;
+    /* The side pools a world makes come to about 130 KB: the heap is sized
+     * from the world count unless FP_HEAP_MB says otherwise. */
+    size_t heap_mb = getenv("FP_HEAP_MB") ? (size_t)atoi(getenv("FP_HEAP_MB")) : 64 + ((size_t)n * 192 >> 10);
     CK(cudaDeviceSetLimit(cudaLimitMallocHeapSize, heap_mb << 20));
+    led_alloc("reserved: device malloc heap (FP_HEAP_MB)", heap_mb << 20);
+    (void)led_f2;
     Dev d;
     int32_t *d_done, *d_rc, *d_cold, *d_fail, *d_limit;
-    CK(cudaMalloc(&d_done, sizeof(int32_t) * n));
-    CK(cudaMalloc(&d_rc, sizeof(int32_t) * n));
-    CK(cudaMalloc(&d_cold, sizeof(int32_t) * n));
-    CK(cudaMalloc(&d_fail, sizeof(int32_t) * n));
-    CK(cudaMalloc(&d_limit, sizeof(int32_t) * n));
+    CK(led_malloc((void **)&d_done, sizeof(int32_t) * n, "d_done"));
+    CK(led_malloc((void **)&d_rc, sizeof(int32_t) * n, "d_rc"));
+    CK(led_malloc((void **)&d_cold, sizeof(int32_t) * n, "d_cold"));
+    CK(led_malloc((void **)&d_fail, sizeof(int32_t) * n, "d_fail"));
+    CK(led_malloc((void **)&d_limit, sizeof(int32_t) * n, "d_limit"));
     CK(cudaMemcpyToSymbol(tg_cold_site, &d_cold, sizeof(d_cold)));
     CK(cudaMemcpyToSymbol(tg_fail_site, &d_fail, sizeof(d_fail)));
     std::vector<int32_t> done(n), rc(n), cold(n), fail(n);
@@ -1134,10 +1216,10 @@ int main(int argc, char **argv)
          * ENV_GLOBALS), one buffer for the launch. */
         size_t *d_sz, sz = 0;
         char *pool;
-        CK(cudaMalloc(&d_sz, sizeof(size_t)));
+        CK(led_malloc((void **)&d_sz, sizeof(size_t), "d_sz"));
         k_envsize<<<1, 1>>>(d_sz);
-        CK(cudaMemcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost));
-        CK(cudaMalloc(&pool, sz * (size_t)n));
+        CK(led_memcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost, "d_sz"));
+        CK(led_malloc((void **)&pool, sz * (size_t)n, "pool"));
         CK(cudaMemset(pool, 0, sz * (size_t)n));
         env_pool = pool;
         env_pool_bytes = sz * (size_t)n;
@@ -1153,12 +1235,17 @@ int main(int argc, char **argv)
             k_free_pools<<<(n + 31) / 32, 32>>>(d.sims, n, blob_mask);
             CK(cudaDeviceSynchronize());
         }
+        g_phase = pass == 1 ? "pass1 upload" : "pass2 upload";
         upload(bl, n, seed0, d);
+        g_phase = pass == 1 ? "pass1 run" : "pass2 run";
         if (pass == 1) {
             size_t fr = 0, tot = 0;
             CK(cudaMemGetInfo(&fr, &tot));
             printf("device memory after upload: %zu MB used of %zu MB (heap %zu MB, stack %zu KB per thread reserved)\n",
                    (tot - fr) >> 20, tot >> 20, heap_mb, stack_kb);
+            if (led_on())
+                printf("LEDGER context before any allocation %zu MB; used after upload %zu MB\n",
+                       (tot - led_f0) >> 20, (tot - fr) >> 20);
         }
         CK(cudaMemset(d_cold, 0, sizeof(int32_t) * n));
         CK(cudaMemset(d_fail, 0, sizeof(int32_t) * n));
@@ -1174,11 +1261,11 @@ int main(int argc, char **argv)
         for (auto &sp : d.sim_shared) {
             size_t o = sim_pristine.size();
             sim_pristine.resize(o + sp.second - sp.first);
-            CK(cudaMemcpy(sim_pristine.data() + o, (uint8_t *)d.simp[0] + sp.first, sp.second - sp.first,
-                          cudaMemcpyDeviceToHost));
+            CK(led_memcpy(sim_pristine.data() + o, (uint8_t *)d.simp[0] + sp.first, sp.second - sp.first,
+                          cudaMemcpyDeviceToHost, "shared sim pieces (pristine copy)"));
         }
         if (pass == 2)
-            CK(cudaMemcpy(d_limit, done.data(), sizeof(int32_t) * n, cudaMemcpyHostToDevice));
+            CK(led_memcpy(d_limit, done.data(), sizeof(int32_t) * n, cudaMemcpyHostToDevice, "d_limit"));
         cudaEvent_t e0, e1;
         cudaEventCreate(&e0);
         cudaEventCreate(&e1);
@@ -1194,7 +1281,7 @@ int main(int argc, char **argv)
             size_t o = 0;
             for (auto &sp : d.sim_shared) {
                 std::vector<uint8_t> now(sp.second - sp.first);
-                CK(cudaMemcpy(now.data(), (uint8_t *)d.simp[0] + sp.first, now.size(), cudaMemcpyDeviceToHost));
+                CK(led_memcpy(now.data(), (uint8_t *)d.simp[0] + sp.first, now.size(), cudaMemcpyDeviceToHost, "(uint8_t *)d.simp[0] + sp.first"));
                 if (memcmp(now.data(), sim_pristine.data() + o, now.size()) != 0) {
                     size_t k = 0;
                     while (now[k] == sim_pristine[o + k])
@@ -1209,7 +1296,7 @@ int main(int argc, char **argv)
             /* Fail closed: a write to the shared tree (a page outside the
              * exported write set) would leak between envs. */
             std::vector<uint8_t> now(bl.arena.size());
-            CK(cudaMemcpy(now.data(), d.shared, now.size(), cudaMemcpyDeviceToHost));
+            CK(led_memcpy(now.data(), d.shared, now.size(), cudaMemcpyDeviceToHost, "d.shared"));
             if (memcmp(now.data(), d.shared_pristine.data(), now.size()) != 0) {
                 size_t k = 0;
                 while (now[k] == d.shared_pristine[k])
@@ -1219,10 +1306,10 @@ int main(int argc, char **argv)
             }
         }
         if (pass == 1) {
-            CK(cudaMemcpy(done.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
-            CK(cudaMemcpy(rc.data(), d_rc, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
-            CK(cudaMemcpy(cold.data(), d_cold, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
-            CK(cudaMemcpy(fail.data(), d_fail, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
+            CK(led_memcpy(done.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_done"));
+            CK(led_memcpy(rc.data(), d_rc, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_rc"));
+            CK(led_memcpy(cold.data(), d_cold, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_cold"));
+            CK(led_memcpy(fail.data(), d_fail, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_fail"));
             long total = 0;
             for (int i = 0; i < n; i++)
                 total += done[i];
@@ -1271,13 +1358,14 @@ int main(int argc, char **argv)
         }
     }
     /* Pass 2 results: sims and world hashes. */
+    g_phase = "results";
     FILE *f = fopen(argv[2], "wb");
     int32_t hdr[4] = {n, ticks, seed0, (int32_t)sizeof(tr_tick_sim_t)};
     fwrite(hdr, sizeof(hdr), 1, f);
     std::vector<uint8_t> sim(sizeof(tr_tick_sim_t));
     std::vector<int32_t> done2(n), cold2(n);
-    CK(cudaMemcpy(done2.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
-    CK(cudaMemcpy(cold2.data(), d_cold, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
+    CK(led_memcpy(done2.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_done"));
+    CK(led_memcpy(cold2.data(), d_cold, sizeof(int32_t) * n, cudaMemcpyDeviceToHost, "d_cold"));
     int replay_bad = 0;
     std::vector<uint32_t> tiles_used(n);
     std::vector<uint64_t> heap_used(n);
@@ -1292,7 +1380,7 @@ int main(int argc, char **argv)
             replay_bad++;
         /* The env's world: the base with its changed tiles applied. */
         r.world_hash = world_hash(bl, d, i, &tiles_used[i]);
-        CK(cudaMemcpy(sim.data(), d.simp[i], sim.size(), cudaMemcpyDeviceToHost));
+        CK(led_memcpy(sim.data(), d.simp[i], sim.size(), cudaMemcpyDeviceToHost, "d.simp[i]"));
         fwrite(&r, sizeof(r), 1, f);
         fwrite(sim.data(), 1, sim.size(), f);
         /* The env's side pools (device heap memory: copied by a kernel). */
@@ -1317,9 +1405,9 @@ int main(int argc, char **argv)
             uint64_t sz = hs->pool_size[k];
             uint8_t *stage;
             std::vector<uint8_t> hp(sz);
-            CK(cudaMalloc(&stage, sz));
+            CK(led_malloc((void **)&stage, sz, "stage"));
             k_copy<<<64, 256>>>(stage, (const uint8_t *)hs->pool_ptr[k], sz);
-            CK(cudaMemcpy(hp.data(), stage, sz, cudaMemcpyDeviceToHost));
+            CK(led_memcpy(hp.data(), stage, sz, cudaMemcpyDeviceToHost, "stage"));
             CK(cudaFree(stage));
             for (size_t q = 0; q + 8 <= sz; q += 8) {
                 uint64_t v;
@@ -1347,5 +1435,6 @@ int main(int argc, char **argv)
         printf("heap: side pools per env max %llu KB\n",
                (unsigned long long)(*std::max_element(heap_used.begin(), heap_used.end()) >> 10));
     }
+    led_print(n);
     return 0;
 }

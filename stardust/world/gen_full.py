@@ -368,9 +368,8 @@ ENV_GLOBALS = {
     "s_hurt_npc", "s_hurt_proj_type",
     # collision_query.c: the query of the current call, set on entry
     "s_cq",
-    # tick_worldgen.c: the worldgen view and liquid buffers of one attach /
-    # detach bracket (built on attach, written back on detach)
-    "s_wg", "s_liquids", "s_lbuf", "s_tick", "s_attached",
+    # tick_worldgen.c: the worldgen view of one attach / detach bracket
+    "s_wg", "s_tick", "s_attached",
     # collision_tile.c: Main.tileSolid / tileSolidTop copied at sim load
     # (full_gpu's k_seed makes the same tr_collision_set_live_tables call)
     "s_live_solid", "s_live_solid_top", "s_live_set",

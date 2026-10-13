@@ -937,7 +937,7 @@ typedef struct {
     uint8_t proj_hook[1022]; /* Main.projHook */
     uint8_t proj_hostile[1022]; /* Main.projHostile */
     uint8_t proj_pet[1022]; /* Main.projPet */
-    int32_t projectile_identity[256][1001]; /* Main.projectileIdentity */
+    int32_t projectile_identity[2][1001]; /* Main.projectileIdentity */
     uint8_t pumpkin_moon; /* Main.pumpkinMoon */
     uint8_t pvp_buff[355]; /* Main.pvpBuff */
     uint8_t q_release; /* Main.qRelease */

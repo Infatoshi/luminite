@@ -20,7 +20,9 @@ enum {
     TR_LIGHT_CAP_W = 140,
     TR_LIGHT_CAP_H = 128,
     TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1),
-    TR_LIGHT_CAP_PER_FRAME = 32768
+    /* Lights added in one frame (LightingEngine._perFrameLights); past
+     * it the tick fails closed (light.c). 655 KB at 32,768. */
+    TR_LIGHT_CAP_PER_FRAME = 4096
 };
 
 /* LightMaskMode (LightMaskMode.cs). */

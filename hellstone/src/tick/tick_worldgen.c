@@ -44,9 +44,9 @@
 static tr_worldgen_sim_t s_wg;
 /* Process-wide by design: the worldgen view of one sim, rebuilt by every
  * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
- * nothing carries from one sim or call to the next. */
-static tr_worldgen_liquid_t s_liquids[TR_WG_LIQUID_CAP];
-static tr_worldgen_liquid_buffer_t s_lbuf[TR_WG_LIQUID_BUFFER_CAP];
+ * nothing carries from one sim or call to the next. Its liquid lists are
+ * the sim's own (sim->liquid_state), updated in place as Liquid.cs updates
+ * Main.liquid and Main.liquidBuffer. */
 static tr_tick_sim_t *s_tick;
 static int s_attached;
 static tr_tick_checkpoint_t *s_dirty_ck;
@@ -202,30 +202,21 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
      * 400 KB clear per attach is not needed. */
     /* Slots at or past the loaded tree length read as zeroes, as the by-name
      * tree fetch did (wu_liq_field of a missing element). */
-    for (i = 0; i < s_wg.num_liquid_buffer; i++) {
-        if (i < sim->liquid_state.buf_n)
-            s_lbuf[i] = sim->liquid_state.buf[i];
-        else {
-            s_lbuf[i].x = 0;
-            s_lbuf[i].y = 0;
-        }
+    for (i = sim->liquid_state.buf_n; i < s_wg.num_liquid_buffer; i++) {
+        sim->liquid_state.buf[i].x = 0;
+        sim->liquid_state.buf[i].y = 0;
     }
-    for (i = 0; i < n; i++) {
-        if (i < sim->liquid_state.n)
-            s_liquids[i] = sim->liquid_state.arr[i];
-        else {
-            s_liquids[i].delay = 0;
-            s_liquids[i].kill = 0;
-            s_liquids[i].x = 0;
-            s_liquids[i].y = 0;
-        }
+    for (i = sim->liquid_state.n; i < n; i++) {
+        sim->liquid_state.arr[i].delay = 0;
+        sim->liquid_state.arr[i].kill = 0;
+        sim->liquid_state.arr[i].x = 0;
+        sim->liquid_state.arr[i].y = 0;
     }
 }
 
 static int copy_liquids_out(tr_tick_sim_t *sim)
 {
     int32_t n = s_wg.liquid.num_liquid;
-    int32_t i;
     tr_ck_section_t *sec;
 
     if (n < 0)
@@ -251,22 +242,13 @@ static int copy_liquids_out(tr_tick_sim_t *sim)
     wu_set_work_bool(sim, TR_WU_FLD_PANIC_MODE, s_wg.liquid.panic_mode ? 1 : 0);
     wu_set_work_i32(sim, TR_WU_FLD_PANIC_Y, s_wg.liquid.panic_y);
     wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, s_wg.num_liquid_buffer);
-    for (i = 0; i < s_wg.num_liquid_buffer; i++) {
-        if (i >= sim->liquid_state.buf_n)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.liquidBuffer[%d] missing", i);
-        sim->liquid_state.buf[i].x = s_lbuf[i].x;
-        sim->liquid_state.buf[i].y = s_lbuf[i].y;
-    }
-    for (i = 0; i < n; i++) {
-        if (i >= sim->liquid_state.n)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.liquid[%d] missing", i);
-        sim->liquid_state.arr[i].delay = s_liquids[i].delay;
-        sim->liquid_state.arr[i].kill = s_liquids[i].kill;
-        sim->liquid_state.arr[i].x = s_liquids[i].x;
-        sim->liquid_state.arr[i].y = s_liquids[i].y;
-    }
+    /* The lists were updated in place; counts past the loaded tree arrays
+     * have no tree element to store into. */
+    if (s_wg.num_liquid_buffer > sim->liquid_state.buf_n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquidBuffer[%d] missing",
+                                sim->liquid_state.buf_n);
+    if (n > sim->liquid_state.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquid[%d] missing", sim->liquid_state.n);
     return TR_TICK_OK;
 }
 
@@ -318,9 +300,9 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.tile_lava_death_len = 699;
     s_wg.tile_water_death = sim->world.tile_water_death;
     s_wg.tile_water_death_len = 699;
-    s_wg.liquids = s_liquids;
+    s_wg.liquids = sim->liquid_state.arr;
     s_wg.liquid_cap = TR_WG_LIQUID_CAP;
-    s_wg.liquid_buffer = s_lbuf;
+    s_wg.liquid_buffer = sim->liquid_state.buf;
     s_wg.liquid_buffer_cap = TR_WG_LIQUID_BUFFER_CAP;
     copy_liquids_in(sim);
     s_tick = sim;

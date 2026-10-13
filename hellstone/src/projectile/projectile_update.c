@@ -1184,7 +1184,16 @@ static int32_t get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int32_t uuid
 
     if (uuid < 0 || uuid >= 1000 || owner < 0 || owner >= 255)
         return -1;
-    num = sim->world.projectile_identity[owner][uuid];
+    {
+        /* The sim is the caller's own; the const is this reader's. */
+        const int32_t *pid = tr_tick_proj_identity((tr_tick_sim_t *)sim, owner, uuid);
+        if (!pid) {
+            (void)tr_tick_sim_fail((tr_tick_sim_t *)sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                   "UNIMPLEMENTED projectileIdentity owner %d (rows 0 and 255 kept)", owner);
+            return -1;
+        }
+        num = *pid;
+    }
     if (num >= 0 && num < TR_PROJ_MAX && num < sim->projectile_count
         && sim->projectiles[num].active)
         return num;
@@ -4421,8 +4430,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     kill_time_left = proj->time_left; /* int num = timeLeft; Projectile.cs 50714. */
     if (proj->owner >= 0 && proj->owner < 256
-        && proj->identity >= 0 && proj->identity < 1001)
-        sim->world.projectile_identity[proj->owner][proj->identity] = -1;
+        && proj->identity >= 0 && proj->identity < 1001) {
+        int32_t *pid = tr_tick_proj_identity(sim, proj->owner, proj->identity);
+        if (!pid)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED projectileIdentity owner %d (rows 0 and 255 kept)", proj->owner);
+        *pid = -1;
+    }
     proj->time_left = 0;
     flag = 1;
     if (proj_type_ok(proj->type)

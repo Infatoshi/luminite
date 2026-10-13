@@ -201,6 +201,226 @@ static uint8_t *fc_sim_changed_granules(int32_t ticks, int32_t envs, size_t *ng_
     return flags;
 }
 
+/* full_cpu simdiff SCENARIO ENVS TICKS OUT: the sim bytes that ever differ
+ * from their value after load, over ENVS scripted envs x TICKS ticks (one
+ * byte per sim byte, OR over envs), written to OUT; the change count per
+ * 4 KB page is printed. Which state a world really owns. */
+static int fc_simdiff(int32_t envs, int32_t ticks, const char *out)
+{
+    size_t bytes = sizeof(*g_fc_sim), k;
+    uint8_t *all = calloc(bytes, 1);
+    int32_t e;
+    int rfd[256];
+    pid_t pid[256];
+    FILE *f;
+    if (envs > 256)
+        envs = 256;
+    /* Every env in its own child at once; the parent ORs their maps. */
+    for (e = 0; e < envs; e++) {
+        int fd[2];
+        if (pipe(fd))
+            return 1;
+        pid[e] = fork();
+        if (pid[e] == 0) {
+            uint8_t *start = malloc(bytes), *ch = calloc(bytes, 1);
+            int32_t t;
+            size_t off;
+            close(fd[0]);
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            memcpy(start, g_fc_sim, bytes);
+            for (t = 0; t < ticks; t++) {
+                const uint64_t *now = (const uint64_t *)g_fc_sim, *st = (const uint64_t *)start;
+                int rc = fc_tick(g_fc_sim, e, t);
+                for (k = 0; k < bytes / 8; k++)
+                    if (now[k] != st[k]) {
+                        size_t b;
+                        for (b = 0; b < 8; b++)
+                            ch[k * 8 + b] |= ((const uint8_t *)g_fc_sim)[k * 8 + b] != start[k * 8 + b];
+                    }
+                if (rc)
+                    break;
+            }
+            for (off = 0; off < bytes;) {
+                ssize_t w = write(fd[1], ch + off, bytes - off);
+                if (w <= 0)
+                    _exit(1);
+                off += (size_t)w;
+            }
+            _exit(0);
+        }
+        close(fd[1]);
+        rfd[e] = fd[0];
+    }
+    for (e = 0; e < envs; e++) {
+        uint8_t *ch = malloc(bytes);
+        size_t off = 0;
+        while (off < bytes) {
+            ssize_t r = read(rfd[e], ch + off, bytes - off);
+            if (r <= 0)
+                break;
+            off += (size_t)r;
+        }
+        for (k = 0; k < off; k++)
+            all[k] |= ch[k];
+        free(ch);
+        close(rfd[e]);
+        waitpid(pid[e], NULL, 0);
+    }
+    f = fopen(out, "wb");
+    if (!f || fwrite(all, 1, bytes, f) != bytes)
+        return 1;
+    fclose(f);
+    {
+        size_t nch = 0;
+        for (k = 0; k < bytes; k++)
+            nch += all[k];
+        printf("simdiff: %zu of %zu sim bytes change over %d envs x %d ticks\n", nch, bytes, (int)envs, (int)ticks);
+    }
+    return 0;
+}
+
+/* full_cpu difwin SCENARIO ENVS TICKS: how big a world's change set is over
+ * windows of 1, 10, 60 and 600 ticks: sim bytes (light maps apart) and
+ * tiles that differ at the window's end from its start, mean and max over
+ * windows and envs. The size of a diff log that resets every window. */
+enum { FC_NW = 4 };
+static const int32_t k_fc_win[FC_NW] = {1, 10, 60, 600};
+
+static size_t fc_count_diff(const uint8_t *a, const uint8_t *b, size_t lo, size_t hi)
+{
+    size_t k = lo, n = 0;
+    while (k < hi) {
+        size_t c = hi - k < 4096 ? hi - k : 4096;
+        if (memcmp(a + k, b + k, c)) {
+            size_t q;
+            for (q = 0; q < c; q++)
+                n += a[k + q] != b[k + q];
+        }
+        k += c;
+    }
+    return n;
+}
+
+static int fc_difwin(int32_t envs, int32_t ticks)
+{
+    size_t bytes = sizeof(*g_fc_sim);
+    const tr_world_t *w = &g_fc_ck.world;
+    size_t nt = (size_t)w->width * (size_t)w->height;
+    size_t llo = offsetof(tr_tick_sim_t, light), lhi = llo + sizeof(g_fc_sim->light);
+    int32_t e;
+    int rfd[64];
+    pid_t pid[64];
+    double acc[FC_NW][3] = {{0}}; /* sim (no light), light, tiles: sums */
+    double mx[FC_NW][3] = {{0}};
+    long cnt[FC_NW] = {0};
+    if (envs > 64)
+        envs = 64;
+    for (e = 0; e < envs; e++) {
+        int fd[2];
+        if (pipe(fd))
+            return 1;
+        pid[e] = fork();
+        if (pid[e] == 0) {
+            double a2[FC_NW][3] = {{0}}, m2[FC_NW][3] = {{0}};
+            long c2[FC_NW] = {0};
+            uint8_t *snap[FC_NW], *tsnap[FC_NW];
+            int32_t t, k;
+            close(fd[0]);
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            for (k = 0; k < FC_NW; k++) {
+                snap[k] = malloc(bytes);
+                tsnap[k] = malloc(nt * 15);
+            }
+#define FC_TSNAP(dst) do { memcpy((dst), w->tile_type, nt * 2); memcpy((dst) + nt * 2, w->wall_type, nt * 2); \
+                           memcpy((dst) + nt * 4, w->liquid, nt * 2); memcpy((dst) + nt * 6, w->visibility, nt); \
+                           memcpy((dst) + nt * 7, w->state, nt * 8); } while (0)
+            for (k = 0; k < FC_NW; k++) {
+                memcpy(snap[k], g_fc_sim, bytes);
+                FC_TSNAP(tsnap[k]);
+            }
+            for (t = 0; t < ticks; t++) {
+                int rc = fc_tick(g_fc_sim, e, t);
+                for (k = 0; k < FC_NW; k++) {
+                    if ((t + 1) % k_fc_win[k])
+                        continue;
+                    {
+                        const uint8_t *now = (const uint8_t *)g_fc_sim;
+                        double v[3];
+                        size_t ch = 0, i;
+                        v[0] = (double)(fc_count_diff(now, snap[k], 0, llo) + fc_count_diff(now, snap[k], lhi, bytes));
+                        v[1] = (double)fc_count_diff(now, snap[k], llo, lhi);
+                        /* tiles with any field changed */
+                        for (i = 0; i < nt; i++) {
+                            if ((i & 63) == 0 && i + 64 <= nt
+                                && !memcmp(&w->state[i], tsnap[k] + nt * 7 + i * 8, 64 * 8)
+                                && !memcmp(&w->liquid[i], tsnap[k] + nt * 4 + i * 2, 64 * 2)
+                                && !memcmp(&w->tile_type[i], tsnap[k] + i * 2, 64 * 2)
+                                && !memcmp(&w->wall_type[i], tsnap[k] + nt * 2 + i * 2, 64 * 2)
+                                && !memcmp(&w->visibility[i], tsnap[k] + nt * 6 + i, 64)) {
+                                i += 63;
+                                continue;
+                            }
+                            ch += memcmp(&w->state[i], tsnap[k] + nt * 7 + i * 8, 8)
+                                  || memcmp(&w->liquid[i], tsnap[k] + nt * 4 + i * 2, 2)
+                                  || memcmp(&w->tile_type[i], tsnap[k] + i * 2, 2)
+                                  || memcmp(&w->wall_type[i], tsnap[k] + nt * 2 + i * 2, 2)
+                                  || w->visibility[i] != tsnap[k][nt * 6 + i];
+                        }
+                        v[2] = (double)ch;
+                        for (i = 0; i < 3; i++) {
+                            a2[k][i] += v[i];
+                            if (v[i] > m2[k][i])
+                                m2[k][i] = v[i];
+                        }
+                        c2[k]++;
+                        memcpy(snap[k], g_fc_sim, bytes);
+                        FC_TSNAP(tsnap[k]);
+                    }
+                }
+                if (rc)
+                    break;
+            }
+#undef FC_TSNAP
+            if (write(fd[1], a2, sizeof(a2)) < 0 || write(fd[1], m2, sizeof(m2)) < 0 || write(fd[1], c2, sizeof(c2)) < 0)
+                _exit(1);
+            _exit(0);
+        }
+        close(fd[1]);
+        rfd[e] = fd[0];
+    }
+    for (e = 0; e < envs; e++) {
+        double a2[FC_NW][3], m2[FC_NW][3];
+        long c2[FC_NW];
+        int k, i;
+        if (read(rfd[e], a2, sizeof(a2)) == sizeof(a2) && read(rfd[e], m2, sizeof(m2)) == sizeof(m2)
+            && read(rfd[e], c2, sizeof(c2)) == sizeof(c2))
+            for (k = 0; k < FC_NW; k++) {
+                for (i = 0; i < 3; i++) {
+                    acc[k][i] += a2[k][i];
+                    if (m2[k][i] > mx[k][i])
+                        mx[k][i] = m2[k][i];
+                }
+                cnt[k] += c2[k];
+            }
+        close(rfd[e]);
+        waitpid(pid[e], NULL, 0);
+    }
+    {
+        int k;
+        for (k = 0; k < FC_NW; k++)
+            if (cnt[k])
+                printf("difwin W=%d ticks (%ld windows): sim bytes mean %.0f max %.0f | light bytes mean %.0f max %.0f | "
+                       "tiles mean %.0f max %.0f\n",
+                       (int)k_fc_win[k], cnt[k], acc[k][0] / cnt[k], mx[k][0], acc[k][1] / cnt[k], mx[k][1],
+                       acc[k][2] / cnt[k], mx[k][2]);
+    }
+    return 0;
+}
+
 static int fc_export(const char *out)
 {
     tr_tick_sim_t *s = calloc(1, sizeof(*s));
@@ -1809,5 +2029,9 @@ int main(int argc, char **argv)
         return fc_cmp(argv[3], argc > 4 ? atoi(argv[4]) : 8);
     if (!strcmp(argv[1], "label"))
         return fc_label_offsets(argc, argv);
+    if (!strcmp(argv[1], "difwin") && argc > 4)
+        return fc_difwin(atoi(argv[3]), atoi(argv[4]));
+    if (!strcmp(argv[1], "simdiff") && argc > 5)
+        return fc_simdiff(atoi(argv[3]), atoi(argv[4]), argv[5]);
     return 2;
 }

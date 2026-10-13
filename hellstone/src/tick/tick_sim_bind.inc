@@ -667,7 +667,7 @@ static const tr_tick_sim_bind_row_t k_tick_sim_world_bind[] = {
     {0, TSB_ARRAY, 1, 1022, -1, TSB_OFF_WORLD(proj_hook), "Main.projHook", NULL},
     {0, TSB_ARRAY, 1, 1022, -1, TSB_OFF_WORLD(proj_hostile), "Main.projHostile", NULL},
     {0, TSB_ARRAY, 1, 1022, -1, TSB_OFF_WORLD(proj_pet), "Main.projPet", NULL},
-    {0, TSB_ARRAY, 6, 256256, -1, TSB_OFF_WORLD(projectile_identity), "Main.projectileIdentity", NULL},
+    {0, TSB_ARRAY, 6, 2002, -1, TSB_OFF_WORLD(projectile_identity), "Main.projectileIdentity", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(pumpkin_moon), "Main.pumpkinMoon", NULL},
     {0, TSB_ARRAY, 1, 355, -1, TSB_OFF_WORLD(pvp_buff), "Main.pvpBuff", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(q_release), "Main.qRelease", NULL},

@@ -779,6 +779,50 @@ static int object_array_field_out(tr_ck_value_t *v, const void *src, const char 
     return 0;
 }
 
+/* Main.projectileIdentity [256][1001] in the tree, rows 0 (the local
+ * player) and 255 (the world and NPCs) in the sim (tick_sim_layout.inc).
+ * The other rows stay in the tree as loaded; tr_tick_proj_identity fails
+ * closed for any other owner. */
+enum { PROJ_ID_W = 1001 };
+
+static int is_proj_id_row(const tr_tick_sim_t *sim, const void *base, const tr_tick_sim_bind_row_t *row)
+{
+    return base == (const void *)&sim->world
+        && row->offset == offsetof(tr_tick_world_t, projectile_identity);
+}
+
+static int proj_id_in(tr_tick_sim_t *sim, const tr_ck_value_t *v)
+{
+    int r, k;
+    if (v->kind == TR_CK_KIND_NULL) return 0;
+    if (v->kind != TR_CK_KIND_ARRAY || v->n != 256 * PROJ_ID_W) return -1;
+    for (r = 0; r < 2; r++)
+        for (k = 0; k < PROJ_ID_W; k++)
+            if (scalar_in(&sim->world.projectile_identity[r][k], &v->u.seq.items[(r ? 255 : 0) * PROJ_ID_W + k],
+                          TSB_I32, sim) != 0)
+                return -1;
+    return 0;
+}
+
+static int proj_id_out(const tr_tick_sim_t *sim, tr_ck_value_t *v)
+{
+    int r, k;
+    if (v->kind != TR_CK_KIND_ARRAY || v->n != 256 * PROJ_ID_W) return -1;
+    for (r = 0; r < 2; r++)
+        for (k = 0; k < PROJ_ID_W; k++)
+            if (scalar_out(&v->u.seq.items[(r ? 255 : 0) * PROJ_ID_W + k], &sim->world.projectile_identity[r][k],
+                           TSB_I32, sim) != 0)
+                return -1;
+    return 0;
+}
+
+int32_t *tr_tick_proj_identity(tr_tick_sim_t *sim, int32_t owner, int32_t identity)
+{
+    if (identity < 0 || identity >= PROJ_ID_W || (owner != 0 && owner != 255))
+        return NULL;
+    return &sim->world.projectile_identity[owner ? 1 : 0][identity];
+}
+
 static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t *row, tr_ck_value_t *root)
 {
     tr_ck_value_t *v = root;
@@ -790,6 +834,8 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
         if (!v) return -1;
     }
     dst = (char *)base + row->offset;
+    if (row->kind == TSB_ARRAY && is_proj_id_row(sim, base, row))
+        return proj_id_in(sim, v);
     if (row->kind == TSB_ARRAY)
         return array_in(dst, v, row->elem_kind, row->count, sim);
     if (row->kind == TSB_OBJECT_ARRAY)
@@ -1058,6 +1104,8 @@ static int bind_out(tr_tick_sim_t *sim, const void *base, const tr_tick_sim_bind
         if (!v) return -1;
     }
     src = (const char *)base + row->offset;
+    if (row->kind == TSB_ARRAY && is_proj_id_row(sim, base, row))
+        return proj_id_out(sim, v);
     if (row->kind == TSB_ARRAY)
         return array_out(v, src, row->elem_kind, row->count, sim);
     if (row->kind == TSB_OBJECT_ARRAY)

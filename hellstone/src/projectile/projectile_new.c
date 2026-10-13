@@ -996,7 +996,13 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (owner < 0 || owner >= 256)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "NewProjectile owner %d Projectile.cs 9193", owner);
-    sim->world.projectile_identity[owner][num] = num;
+    {
+        int32_t *pid = tr_tick_proj_identity(sim, owner, num);
+        if (!pid)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED projectileIdentity owner %d (rows 0 and 255 kept)", owner);
+        *pid = num;
+    }
 
     if (proj->ai_style == 1) {
         while (proj->velocity.x >= 16.0f || proj->velocity.x <= -16.0f
