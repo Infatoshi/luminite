@@ -13,6 +13,7 @@
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/rotate.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -753,6 +754,9 @@ static int ai_075_type_439(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     || dust_set_f32(slot, "scale", 1.4f) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                             "Main.dust[6000] type 439 Projectile.cs 47481");
+                rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     }
@@ -983,6 +987,9 @@ static int type_460_charge_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || dust_set_f32(slot, "scale", num24) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 460 charge Projectile.cs 47693");
+        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         /* customData is schema-skipped. Projectile.cs 47696. */
     }
     return TR_TICK_OK;
@@ -1042,6 +1049,9 @@ static int type_460_laser_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 460 laser Projectile.cs 47716");
         /* customData is schema-skipped. Projectile.cs 47719. */
+        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -1352,6 +1362,9 @@ static int melee_hold_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_add_pos(slot, -proj->velocity.x, -proj->velocity.y) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] melee hold Projectile.cs %u", dust_site);
+    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     return TR_TICK_OK;
 }
 
@@ -1775,6 +1788,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 a Projectile.cs 48256");
+    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = new_dust_real(sim, vector28, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1793,6 +1809,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 b Projectile.cs 48261");
+    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = new_dust_real(sim, vector28, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1811,6 +1830,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 c Projectile.cs 48267");
+    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (vector28.x != vector29.x || vector28.y != vector29.y) {
         /* Projectile.cs 48273-48295: three dusts at Lerp(v28, v29, 0.8 / 0.5
          * / 0.2), velocity = SafeNormalize(v28 - v29) * 2 * -1. */
@@ -1842,6 +1864,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 || dust_set_bool(slot, "noGravity", 1) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[6000] type 714 lerp Projectile.cs 48276");
+            rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -2187,6 +2212,9 @@ static int type_611_bind_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_f32(slot, "fadeIn", 1.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 611 a Projectile.cs 48488");
+        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     num79 = 18.0f;
     for (num80 = 0; (float)num80 < num79; num80++) {
@@ -2208,6 +2236,9 @@ static int type_611_bind_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_bool(slot, "noLight", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 611 b Projectile.cs 48499");
+        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

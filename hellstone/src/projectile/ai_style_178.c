@@ -11,6 +11,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
@@ -290,20 +291,21 @@ static float proj_center_y(const tr_tick_projectile_t *proj)
 }
 
 static int dust178(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t type,
-                   int32_t alpha, float scale, tr_ck_value_t **out)
+                   int32_t alpha, float scale, tr_ck_value_t **out, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
                              type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, &ds);
 
     *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    *out_ds = ds;
     return rc;
 }
 
 /* NewDust runs before the position expression's RNG. */
 #define ND178(t, a, sc)                                    \
     do {                                                   \
-        rc = dust178(sim, proj, (t), (a), (sc), &dust);    \
+        rc = dust178(sim, proj, (t), (a), (sc), &dust, &ds);\
         if (rc != TR_TICK_OK)                              \
             return rc;                                     \
     } while (0)
@@ -321,6 +323,7 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float rot;
     int i;
     int rc;
+    int32_t ds;
     int32_t gore_type;
     int32_t gore_slot;
     int32_t nx;
@@ -340,6 +343,11 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         spin = rotated_by_random(sim, 0.0f, 1.0f, k_pi, 32252u);
         nd = (float)tr_rng_next_double(&sim->main_rand, 32252u);
         dust_set_pos(dust, cx + spin.x * nd * half_w, cy + spin.y * nd * half_w);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 32255-32265. Thirty fire dust pairs. */
@@ -358,6 +366,11 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_mul_vel(dust, 2.0f);
         dust_set_no_gravity(dust);
         dust_set_fade_in(dust, 2.5f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 32267-32272. Ten fire dusts along velocity. */
@@ -369,6 +382,11 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
         dust_set_no_gravity(dust);
         dust_mul_vel(dust, 3.0f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 32274-32279. Ten smoke dusts along velocity. */
@@ -379,6 +397,11 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
         dust_set_no_gravity(dust);
         dust_mul_vel(dust, 3.0f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* Projectile.cs 32281-32287. Two smoke gores. */

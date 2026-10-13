@@ -10,6 +10,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -371,6 +372,7 @@ static int style145_storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     tr_tick_vec2_t scaled;
     tr_tick_vec2_t vector6;
     tr_ck_value_t *slot;
+    int32_t ds;
     int rc;
 
     /* Projectile.cs 50540-50561. NextFloat sites before NewDust. */
@@ -388,8 +390,7 @@ static int style145_storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     vector6.x = vector.x + scaled.x + 6.0f;
     vector6.y = vector.y + scaled.y + 10.0f;
     {
-        int32_t ds = 6000;
-
+        ds = 6000;
         rc = tr_npc_dust_new(sim, vector6.x, vector6.y, 0, 0, 274, 0.0f, 0.0f, 0, 0, 0, 0, 0,
                              1.0f, &ds);
         if (rc != TR_TICK_OK)
@@ -418,6 +419,11 @@ static int style145_storm_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return dummy_fail(sim, "velocity", 50559u);
     if (dust_set_bool(slot, "noLight", 1) != 0)
         return dummy_fail(sim, "noLight", 50560u);
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     return TR_TICK_OK;
 }
 
@@ -452,6 +458,11 @@ static int style145_ground_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return dummy_fail(sim, "fadeIn", 50567u);
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return dummy_fail(sim, "noGravity", 50568u);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

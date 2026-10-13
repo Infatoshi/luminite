@@ -14,6 +14,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -129,12 +130,13 @@ static int dust_add_vel(tr_ck_value_t *slot, float ax, float ay)
 }
 
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float scale, tr_ck_value_t **out)
+                     float scale, tr_ck_value_t **out, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, scale, &ds);
 
     *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    *out_ds = ds;
     return rc;
 }
 
@@ -199,6 +201,7 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
 {
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     tr_tick_vec2_t zero;
 
@@ -207,7 +210,7 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
     zero.y = 0.0f;
     for (i = 0; i < 10; i++) {
         tr_tick_vec2_t vel = next_vec2_circular_edge(sim, 4.0f, 4.0f, 26670u);
-        rc = dust_real(sim, center.x, center.y, 0, 0, 5, 1.5f, &slot);
+        rc = dust_real(sim, center.x, center.y, 0, 0, 5, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (!slot)
@@ -220,6 +223,11 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
         if (dust_set_nogravity(slot) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -392,6 +400,7 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 {
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     tr_tick_vec2_t center;
     tr_tick_vec2_t dir;
@@ -423,8 +432,6 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
             hy = (float)tr_f32_to_i32(op.y);
             for (k = 0; k < 5; k++) {
                 int32_t dt = k_dt[tr_rng_next_max(&sim->main_rand, 3, 51840u)];
-                int32_t ds = 6000;
-
                 rc2 = tr_npc_dust_new(sim, hx, hy, proj->width, proj->height, dt,
                                       2.5f * (float)proj->direction, -2.5f, 0, 0, 0, 0, 0, 1.0f,
                                       &ds);
@@ -466,7 +473,7 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
         pos.x += dir.x * 16.0f;
         pos.y += dir.y * 16.0f;
         for (i = 0; i < 20; i++) {
-            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 81, 1.0f, &slot);
+            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 81, 1.0f, &slot, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             if (!slot)
@@ -478,6 +485,11 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
             if (dust_set_nogravity(slot) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
             pos.x -= dir.x * 8.0f;
             pos.y -= dir.y * 8.0f;
         }
@@ -491,7 +503,7 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
         pos.x += dir.x * 8.0f;
         pos.y += dir.y * 8.0f;
         for (i = 0; i < 6; i++) {
-            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 4, 1.0f, &slot);
+            rc = dust_real(sim, pos.x, pos.y, proj->width, proj->height, 4, 1.0f, &slot, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             if (!slot)
@@ -504,6 +516,11 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
             if (dust_set_nogravity(slot) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
             pos.x -= dir.x * 4.0f;
             pos.y -= dir.y * 4.0f;
         }
@@ -513,8 +530,6 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
     if (proj->type == 614) {
         /* Projectile.cs 51855-51862. */
         for (i = 0; i < 10; i++) {
-            int32_t ds = 6000;
-
             rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                  proj->height, 229, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             if (rc == TR_TICK_OK)

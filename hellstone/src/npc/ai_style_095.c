@@ -9,6 +9,7 @@
 #include "terraria/checkpoint.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -56,11 +57,13 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
     *out = tr_npc_dust_obj(sim, ds);
+    *out_ds = ds;
     return rc;
 }
 
@@ -119,6 +122,7 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             float inv;
             float scale_v;
             tr_ck_value_t *slot;
+            int32_t ds;
 
             num1493 = 0.4f;
             if (num1491 % 2 == 1)
@@ -132,7 +136,7 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             dir_y = (float)sin((double)ang);
             vec_x = center_x + dir_x * radius;
             vec_y = center_y + dir_y * radius;
-            rc = dust_real(sim, vec_x - 12.0f, vec_y - 12.0f, 24, 24, 226, npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 1.0f, &slot);
+            rc = dust_real(sim, vec_x - 12.0f, vec_y - 12.0f, 24, 24, 226, npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 1.0f, &slot, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dx = center_x - vec_x;
@@ -143,6 +147,11 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             scale_v = 10.0f - (float)num1490 * 2.0f;
             rc = dust_mutate_style95(slot, dx * inv * 1.5f * scale_v * (1.0f / 10.0f),
                                      dy * inv * 1.5f * scale_v * (1.0f / 10.0f), num1493);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
             if (rc != TR_TICK_OK)
                 return rc;
         }

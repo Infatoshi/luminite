@@ -14,6 +14,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -296,6 +297,11 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
     }
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, s_186_ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (s_186_ds != 6000) {
         /* Dust.CloneDust; scale /= 2, fadeIn *= 0.85, white. Projectile.cs 30097-30102. */
         int32_t cl = s_186_ds;
@@ -385,6 +391,11 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
         if (dust_set_vec2(slot, "position", cur) != 0
             || dust_set_vec2(slot, "velocity", movement) != 0)
             return dummy_fail(sim, "writes", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (ds != 6000) {
             int32_t cl = ds;
             tr_ck_value_t *v;

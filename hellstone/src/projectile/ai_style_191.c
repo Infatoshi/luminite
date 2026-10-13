@@ -11,6 +11,7 @@
 #include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -271,7 +272,7 @@ static int dust_get_f32(tr_ck_value_t *slot, const char *name, float *out)
 
 static int new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type,
                             const tr_tick_vec2_t *vel, int32_t alpha, float scale,
-                            tr_ck_value_t **slot_out)
+                            tr_ck_value_t **slot_out, int32_t *out_ds)
 {
     /* Dust.NewDustPerfect. Dust.cs 98-106. Colour is default(Color) at
      * every AI_191 site. A culled dust writes the Main.dust[6000] dummy. */
@@ -289,6 +290,7 @@ static int new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
     if (!*slot_out)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing Dust.cs 100",
                                 (int)ds);
+    *out_ds = ds;
     return TR_TICK_OK;
 }
 
@@ -304,6 +306,7 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float op;
     int i;
     int rc;
+    int32_t ds;
 
     /* Projectile.cs 29509-29522. NextFloatDirection always. */
     f = proj->rotation + rng_next_float_direction(sim, 29509u)
@@ -313,7 +316,7 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     vector.x = center.x + rot.x * 84.0f * proj->scale;
     vector.y = center.y + rot.y * 84.0f * proj->scale;
     if (tr_rng_next_max(&sim->main_rand, 5, 29511u) == 0) {
-        rc = new_dust_perfect(sim, vector, 14, NULL, 150, 1.4f, &slot);
+        rc = new_dust_perfect(sim, vector, 14, NULL, 150, 1.4f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (dust_set_bool(slot, "noLightEmittence", 1) != 0)
@@ -322,6 +325,11 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (dust_set_bool(slot, "noLight", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].noLight Projectile.cs 29513");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     op = opacity_of(proj);
     nrm = vec_safe_norm_unitx(proj->velocity);
@@ -331,7 +339,7 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num11 = (rng_next_float(sim, 29518u) < op) ? 75 : 27;
         dvel.x = proj->velocity.x * 0.2f + nrm.x * 3.0f;
         dvel.y = proj->velocity.y * 0.2f + nrm.y * 3.0f;
-        rc = new_dust_perfect(sim, vector, num11, &dvel, 100, 1.4f, &slot);
+        rc = new_dust_perfect(sim, vector, num11, &dvel, 100, 1.4f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (dust_set_bool(slot, "noGravity", 1) != 0)
@@ -340,6 +348,11 @@ static int style191_dust_973(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 29521: customData = Opacity * 0.2f, outside the
          * schema; dust 75's light reads it (Dust.cs 844-845). */
         tr_world_dust_custom_set_float(sim, (int32_t)(slot - tr_npc_dust_obj(sim, 0)), op * 0.2f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -358,6 +371,7 @@ static int style191_dust_985(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     float scale;
     int j;
     int rc;
+    int32_t ds;
 
     /* Projectile.cs 29563-29577. Color.Lerp is discarded; NextFloat still
      * runs. */
@@ -386,7 +400,7 @@ static int style191_dust_985(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         (void)rng_next_float(sim, 29571u);
         dvel.x = proj->velocity.x * 0.7f;
         dvel.y = proj->velocity.y * 0.7f;
-        rc = new_dust_perfect(sim, vector3, 107, &dvel, 100, 0.8f * op, &slot);
+        rc = new_dust_perfect(sim, vector3, 107, &dvel, 100, 0.8f * op, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (dust_get_f32(slot, "scale", &scale) != 0)
@@ -411,6 +425,11 @@ static int style191_dust_985(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (dust_set_vec2(slot, "position", dpos.x, dpos.y) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].position Projectile.cs 29575");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -431,6 +450,7 @@ static int style191_dust_985_extra(tr_tick_sim_t *sim, tr_tick_projectile_t *pro
     float off;
     int k;
     int rc;
+    int32_t ds;
 
     /* Projectile.cs 29587-29596. */
     (void)from_value;
@@ -447,7 +467,7 @@ static int style191_dust_985_extra(tr_tick_sim_t *sim, tr_tick_projectile_t *pro
         off = rng_next_float(sim, 29593u);
         dvel.x = spun.x * 0.2f * off;
         dvel.y = spun.y * 0.2f * off;
-        rc = new_dust_perfect(sim, vector3, 107, &dvel, 100, 1.4f * num16, &slot);
+        rc = new_dust_perfect(sim, vector3, 107, &dvel, 100, 1.4f * num16, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (dust_get_vec2(slot, "velocity", &dvel) != 0)
@@ -467,6 +487,11 @@ static int style191_dust_985_extra(tr_tick_sim_t *sim, tr_tick_projectile_t *pro
         if (dust_set_vec2(slot, "position", dpos.x, dpos.y) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].position Projectile.cs 29595");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

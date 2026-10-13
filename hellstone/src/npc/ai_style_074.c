@@ -9,6 +9,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -183,11 +184,13 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
     *out = tr_npc_dust_obj(sim, ds);
+    *out_ds = ds;
     return rc;
 }
 
@@ -382,6 +385,7 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float cx;
     float cy;
     tr_ck_value_t *dust;
+    int32_t ds;
 
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_074 has no sim");
@@ -470,7 +474,7 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * write Main.dust[6000]. Dust.cs 164. */
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
-        rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust);
+        rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_bool(dust, "noGravity", 1u);
@@ -485,6 +489,11 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_position(dust,
                           entity_center_x(npc->position.x, npc->width) + px,
                           entity_center_y(npc->position.y, npc->height) + py);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
     }
@@ -506,12 +515,17 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     - (float)num1095;
                 dust_y = entity_center_y(npc->position.y, npc->height)
                     - (float)num1095;
-                rc = dust_real(sim, dust_x, dust_y, num1095 * 2, num1095 * 2, 6, npc->velocity.x * 0.5f, npc->velocity.y * 0.5f, 90, 1.5f, &dust);
+                rc = dust_real(sim, dust_x, dust_y, num1095 * 2, num1095 * 2, 6, npc->velocity.x * 0.5f, npc->velocity.y * 0.5f, 90, 1.5f, &dust, &ds);
                 if (rc != TR_TICK_OK)
                     return rc;
                 dust_set_bool(dust, "noGravity", 1u);
                 dust_mul_velocity(dust, 0.2f);
                 dust_set_f32(dust, "fadeIn", 1.0f);
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                rc = tr_world_dust_typed_sync_slot(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
             }
@@ -645,7 +659,7 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
             npc->position.x += npc->net_offset.x;
             npc->position.y += npc->net_offset.y;
-            rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust);
+            rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_bool(dust, "noGravity", 1u);
@@ -657,6 +671,11 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             vec2_normalize(px - ccx, py - ccy, &nx, &ny);
             dust_set_velocity(dust, vx * (1.0f / 2.0f) + nx,
                               vy * (1.0f / 2.0f) + ny);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
         }
@@ -777,16 +796,19 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc2 != TR_TICK_OK)
             return rc2;
         for (i = 0; i < 10; i++) {
-            rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 31, 0.0f, 0.0f, 100, 1.5f, &dust);
+            rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 31, 0.0f, 0.0f, 100, 1.5f, &dust, &ds);
             if (rc2 != TR_TICK_OK)
                 return rc2;
             dust_mul_velocity(dust, 1.4f);
             rc2 = explode_dust_ring(sim, dust, cx, cy, 25768u);
             if (rc2 != TR_TICK_OK)
                 return rc2;
+            rc2 = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
         }
         for (i = 0; i < 40; i++) {
-            rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust);
+            rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.5f, &dust, &ds);
             if (rc2 != TR_TICK_OK)
                 return rc2;
             dust_set_bool(dust, "noGravity", 1u);
@@ -794,8 +816,11 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             rc2 = explode_dust_steer(sim, dust, cx, cy, 25776u);
             if (rc2 != TR_TICK_OK)
                 return rc2;
+            rc2 = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc2 != TR_TICK_OK)
+                return rc2;
             if (tr_rng_next_max(&sim->main_rand, 2, 25778u) == 0) {
-                rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.9f, &dust);
+                rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.9f, &dust, &ds);
                 if (rc2 != TR_TICK_OK)
                     return rc2;
                 dust_set_bool(dust, "noGravity", 1u);
@@ -803,13 +828,19 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 rc2 = explode_dust_steer(sim, dust, cx, cy, 25783u);
                 if (rc2 != TR_TICK_OK)
                     return rc2;
+                rc2 = tr_world_dust_typed_sync_slot(sim, ds);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
             }
             if (tr_rng_next_max(&sim->main_rand, 4, 25787u) == 0) {
-                rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.7f, &dust);
+                rc2 = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, 0.0f, 0.0f, 100, 0.7f, &dust, &ds);
                 if (rc2 != TR_TICK_OK)
                     return rc2;
                 dust_mul_velocity(dust, 1.2f);
                 rc2 = explode_dust_steer(sim, dust, cx, cy, 25791u);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                rc2 = tr_world_dust_typed_sync_slot(sim, ds);
                 if (rc2 != TR_TICK_OK)
                     return rc2;
             }

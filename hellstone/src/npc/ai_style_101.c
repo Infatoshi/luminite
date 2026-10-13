@@ -9,6 +9,7 @@
 
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -150,11 +151,13 @@ static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float 
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
     *out = tr_npc_dust_obj(sim, ds);
+    *out_ds = ds;
     return rc;
 }
 
@@ -167,6 +170,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float cy;
     float scale;
     tr_ck_value_t *slot;
+    int32_t ds;
     int rc;
 
     cx = npc_center_x(npc);
@@ -186,7 +190,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int32_t dist;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31193u, &vx, &vy);
-        rc = dust_real(sim, cx - vx * 20.0f, cy - vy * 20.0f, 0, 0, 27, 0.0f, 0.0f, 0, 1.0f, &slot);
+        rc = dust_real(sim, cx - vx * 20.0f, cy - vy * 20.0f, 0, 0, 27, 0.0f, 0.0f, 0, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_bool(slot, "noGravity", 1u);
@@ -199,6 +203,11 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_f32(slot, "scale",
                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 31198u));
         dust_set_f32(slot, "fadeIn", 0.5f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (tr_rng_next_max(&sim->main_rand, 6, 31202u) == 0) {
@@ -208,7 +217,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float ry;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31203u, &vx, &vy);
-        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot);
+        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_bool(slot, "noGravity", 1u);
@@ -219,6 +228,11 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_f32(slot, "scale",
                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 31208u));
         dust_set_f32(slot, "fadeIn", 0.5f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (tr_rng_next_max(&sim->main_rand, 6, 31212u) == 0) {
@@ -226,7 +240,7 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float vy;
 
         rot_by_random(sim, 0.0f, 1.0f, 6.2831854820251465, 31213u, &vx, &vy);
-        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot);
+        rc = dust_real(sim, cx - vx * 30.0f, cy - vy * 30.0f, 0, 0, 240, 0.0f, 0.0f, 0, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_vec2(slot, "position", cx - vx * 20.0f * scale,
@@ -236,6 +250,11 @@ static int style101_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 31217u));
         dust_set_f32(slot, "fadeIn", 0.5f);
         dust_set_bool(slot, "noLight", 1u);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

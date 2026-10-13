@@ -10,6 +10,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -175,7 +176,7 @@ static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
 
 /* Dust.NewDust; *slot is Main.dust[result] (the 6000 dummy when culled). */
 static int nd(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type, float sx,
-              float sy, float scale, tr_ck_value_t **slot)
+              float sy, float scale, tr_ck_value_t **slot, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, 100, 0, 0, 0, 0, scale, &ds);
@@ -185,6 +186,7 @@ static int nd(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_
     *slot = tr_npc_dust_obj(sim, ds);
     if (!*slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] missing", (int)ds);
+    *out_ds = ds;
     return TR_TICK_OK;
 }
 
@@ -303,11 +305,12 @@ static int trail_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* slot is replaced by the new dust. Projectile.cs 20199-20232. */
     tr_tick_vec2_t pos;
     tr_tick_vec2_t c;
+    int32_t ds;
     int rc;
 
     pos = vec2(proj->position.x + 2.0f, proj->position.y + yoff);
     (void)site;
-    rc = nd(sim, pos.x, pos.y, 8, 8, 6, proj->velocity.x, proj->velocity.y, 1.2f, &slot);
+    rc = nd(sim, pos.x, pos.y, 8, 8, 6, proj->velocity.x, proj->velocity.y, 1.2f, &slot, &ds);
     if (rc != TR_TICK_OK)
         return rc;
     if (dummy_set_bool(slot, "noGravity", 1) != 0)
@@ -317,6 +320,11 @@ static int trail_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     c = proj_center(proj);
     if (dummy_rotate_pos(slot, proj->rotation, c.x, c.y) != 0)
         return dummy_fail(sim, "position");
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     return TR_TICK_OK;
 }
 
@@ -324,6 +332,7 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot;
     tr_tick_player_t *pl;
+    int32_t ds;
     int rc;
     int i;
 
@@ -357,7 +366,7 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             for (i = 0; i < 8; i++) {
                 /* Projectile.cs 20186. */
                 rc = nd(sim, proj->position.x, proj->position.y, proj->width, proj->height, 6,
-                        0.0f, 0.0f, 1.8f, &slot);
+                        0.0f, 0.0f, 1.8f, &slot, &ds);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (dummy_set_bool(slot, "noGravity", 1) != 0)
@@ -375,6 +384,11 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                   proj->velocity.y / 4.0f
                                       + pl->velocity.y * 0.1f) != 0)
                     return dummy_fail(sim, "velocity");
+                /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
             }
         }
         if (proj->ai[0] > 2.0f) {
@@ -416,15 +430,17 @@ static int kill_scale_nogravity(tr_tick_sim_t *sim, tr_ck_value_t *slot)
 
 static int kill_radial_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t dtype,
                             float speed, int scale_ng,
-                            float xmul, float ymul, float vel_mul, tr_ck_value_t **out)
+                            float xmul, float ymul, float vel_mul, tr_ck_value_t **out,
+                            int32_t *out_ds)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     /* Shared body of Kill type 167/168/170/418 dust: read dummy vel, replace
      * 0,0 with (1,0), scale to `speed`, dummy.velocity *= vel_mul, then add. */
     float vx;
     float vy;
     float len;
-    int rc = nd(sim, proj->position.x, proj->position.y, 6, 6, dtype, 0.0f, 0.0f, 1.0f, &slot);
+    int rc = nd(sim, proj->position.x, proj->position.y, 6, 6, dtype, 0.0f, 0.0f, 1.0f, &slot, &ds);
 
     if (rc != TR_TICK_OK)
         return rc;
@@ -444,8 +460,18 @@ static int kill_radial_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
         return dummy_fail(sim, "velocity");
     if (dummy_add_vel(slot, vx, vy) != 0)
         return dummy_fail(sim, "velocity");
-    if (scale_ng)
-        return kill_scale_nogravity(sim, slot);
+    if (scale_ng) {
+        rc = kill_scale_nogravity(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (out_ds)
+        *out_ds = ds;
     return TR_TICK_OK;
 }
 
@@ -464,7 +490,7 @@ static int kill_type_167(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             speed = 8.0f;
         if (i < 100)
             speed = 4.0f;
-        rc = kill_radial_dust(sim, proj, 130, speed, 1, 1.0f, 1.0f, 0.5f, NULL);
+        rc = kill_radial_dust(sim, proj, 130, speed, 1, 1.0f, 1.0f, 0.5f, NULL, NULL);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -493,7 +519,7 @@ static int kill_type_168(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             xmul = 1.25f;
             ymul = 0.75f;
         }
-        rc = kill_radial_dust(sim, proj, 131, speed, i > 100, xmul, ymul, 0.5f, NULL);
+        rc = kill_radial_dust(sim, proj, 131, speed, i > 100, xmul, ymul, 0.5f, NULL, NULL);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -505,12 +531,14 @@ static int kill_star_arm(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                          float outer, float steps, int half)
 {
     int side;
+    int rc;
     float k;
     tr_tick_vec2_t edge;
     tr_tick_vec2_t lerp;
     float mag;
     float sign;
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
 
     for (side = 0; side < 2; side++) {
         sign = (side == 0) ? 1.0f : -1.0f;
@@ -523,8 +551,8 @@ static int kill_star_arm(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                 mag *= 0.5f;
             /* Projectile.cs 55609 / 55627. */
             {
-                int rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 133, 0.0f, 0.0f, 1.3f,
-                            &slot);
+                rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 133, 0.0f, 0.0f, 1.3f,
+                        &slot, &ds);
 
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -535,6 +563,11 @@ static int kill_star_arm(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                 return dummy_fail(sim, "noGravity");
             if (dummy_add_vel(slot, lerp.x * mag, lerp.y * mag) != 0)
                 return dummy_fail(sim, "velocity");
+            /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
         }
     }
     *arm = vec_rotated_by(*arm, (double)(two_pi_f() / count), 0.0f, 0.0f);
@@ -570,7 +603,7 @@ static int kill_type_169(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             return rc;
     }
     for (i = 0; i < 100; i++) {
-        rc = kill_radial_dust(sim, proj, 132, inner, 1, 1.0f, 1.0f, 0.5f, NULL);
+        rc = kill_radial_dust(sim, proj, 132, inner, 1, 1.0f, 1.0f, 0.5f, NULL, NULL);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -580,6 +613,7 @@ static int kill_type_169(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     int i;
     int rc;
     float speed;
@@ -608,7 +642,7 @@ static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             xmul = 1.0f;
             ymul = 0.7f;
         }
-        rc = kill_radial_dust(sim, proj, (i > 100 && i <= 200) || i > 300 ? 134 : 133, speed, 0, xmul, ymul, 0.5f, &slot);
+        rc = kill_radial_dust(sim, proj, (i > 100 && i <= 200) || i > 300 ? 134 : 133, speed, 0, xmul, ymul, 0.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         /* Projectile.cs 55712. Next(3) is after the dummy velocity write. */
@@ -617,6 +651,11 @@ static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     }
     return TR_TICK_OK;
 }
@@ -624,6 +663,7 @@ static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     tr_tick_vec2_t arm;
     float count;
     float inner;
@@ -643,7 +683,7 @@ static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
         if (n % 30 == 0)
             arm = vec_rotated_by(arm, (double)(two_pi_f() / count), 0.0f, 0.0f);
         mag = math_lerp(outer, inner, (float)(n % 30) / 30.0f);
-        rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 130, 0.0f, 0.0f, 1.0f, &slot);
+        rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 130, 0.0f, 0.0f, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (dummy_mul_vel(slot, 0.1f) != 0)
@@ -654,12 +694,17 @@ static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             return dummy_fail(sim, "scale");
         if (dummy_set_bool(slot, "noGravity", 1) != 0)
             return dummy_fail(sim, "noGravity");
+        /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     }
     for (i = 0; i < 100; i++) {
         mag = inner;
         if (i < 30)
             mag = (outer + inner) / 2.0f;
-        rc = kill_radial_dust(sim, proj, 130, mag, 1, 1.0f, 1.0f, 0.5f, NULL);
+        rc = kill_radial_dust(sim, proj, 130, mag, 1, 1.0f, 1.0f, 0.5f, NULL, NULL);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -669,12 +714,14 @@ static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 static int kill_type_416(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     tr_tick_vec2_t arm;
     tr_tick_vec2_t cur;
     float count;
     float sign;
     int flag;
     int n;
+    int rc;
     int steps;
     float mag;
     float turn;
@@ -699,8 +746,8 @@ static int kill_type_416(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
         }
         mag = math_lerp(1.0f, 8.0f, (float)(n % steps) / (float)steps);
         {
-            int rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 131, 0.0f, 0.0f, 1.4f,
-                        &slot);
+            rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 131, 0.0f, 0.0f, 1.4f,
+                    &slot, &ds);
 
             if (rc != TR_TICK_OK)
                 return rc;
@@ -722,12 +769,14 @@ static int kill_type_416(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     float a;
     float b;
     float sa;
     float sb;
     float maxs;
     int i;
+    int rc;
     float speed;
     tr_tick_vec2_t v;
 
@@ -746,8 +795,8 @@ static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
         if (i > 100)
             speed = sa;
         {
-            int rc = nd(sim, proj->position.x, proj->position.y, 6, 6,
-                        (i > 50 && i <= 100) ? 133 : 132, 0.0f, 0.0f, 1.0f, &slot);
+            rc = nd(sim, proj->position.x, proj->position.y, 6, 6,
+                    (i > 50 && i <= 100) ? 133 : 132, 0.0f, 0.0f, 1.0f, &slot, &ds);
 
             if (rc != TR_TICK_OK)
                 return rc;
@@ -774,6 +823,11 @@ static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             if (dummy_set_bool(slot, "noGravity", 1) != 0)
                 return dummy_fail(sim, "noGravity");
         }
+        /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     }
     return TR_TICK_OK;
 }
@@ -781,6 +835,7 @@ static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     tr_tick_vec2_t arm;
     float count;
     float inner;
@@ -813,7 +868,7 @@ static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
                 sm = vec_smoothstep(arm, edge, k / steps);
                 mag = math_smoothstep(inner, outer, k / steps);
                 rc = nd(sim, proj->position.x, proj->position.y, 6, 6, 134, 0.0f, 0.0f, 1.3f,
-                        &slot);
+                        &slot, &ds);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (dummy_mul_vel(slot, 0.1f) != 0)
@@ -822,6 +877,11 @@ static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
                     return dummy_fail(sim, "noGravity");
                 if (dummy_add_vel(slot, sm.x * mag, sm.y * mag) != 0)
                     return dummy_fail(sim, "velocity");
+                /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
             }
         }
         arm = vec_rotated_by(arm, (double)(two_pi_f() / count), 0.0f, 0.0f);
@@ -830,7 +890,7 @@ static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
         mag = inner;
         if (i < 80)
             mag = outer - 0.5f;
-        rc = kill_radial_dust(sim, proj, i < 80 ? 133 : 131, mag, 1, 1.0f, 1.0f, 0.2f, NULL);
+        rc = kill_radial_dust(sim, proj, i < 80 ? 133 : 131, mag, 1, 1.0f, 1.0f, 0.2f, NULL, NULL);
         if (rc != TR_TICK_OK)
             return rc;
     }

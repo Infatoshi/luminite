@@ -8,6 +8,7 @@
 
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -341,11 +342,13 @@ static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
     *out = tr_npc_dust_obj(sim, ds);
+    *out_ds = ds;
     return rc;
 }
 
@@ -412,6 +415,7 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     uint8_t ca;
     int32_t num1565;
     tr_ck_value_t *slot;
+    int32_t ds;
     int rc;
 
     npc->position.x += npc->net_offset.x;
@@ -450,7 +454,7 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
         if (tr_rng_next_max(&sim->main_rand, 2, 31279u) == 0)
             continue;
-        rc = dust_real(sim, bot_x, bot_y, 0, 0, 268, 0.0f, 0.0f, 0, 1.0f, &slot);
+        rc = dust_real(sim, bot_x, bot_y, 0, 0, 268, 0.0f, 0.0f, 0, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
@@ -474,6 +478,11 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_color(slot, cr, cg, cb, ca);
         dust_set_f32(slot, "scale", 0.8f);
         dust_set_vec2(slot, "velocity", vx, vy);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     npc->position.x -= npc->net_offset.x;
@@ -491,6 +500,7 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t i;
     int32_t n;
     tr_ck_value_t *slot;
+    int32_t ds;
     int rc;
 
     if (!(npc->ai[0] < 114.0f && npc->ai[0] > 0.0f))
@@ -556,7 +566,7 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             float rx;
             float ry;
 
-            rc = dust_real(sim, vector304_x, vector304_y, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &slot);
+            rc = dust_real(sim, vector304_x, vector304_y, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &slot, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             t = num1572 / num1571;
@@ -570,6 +580,11 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             dust_set_vec2(slot, "position", px + rx, py + ry);
             dust_set_bool(slot, "noLight", 1u);
             dust_set_f32(slot, "scale", 0.3f + num1569);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;

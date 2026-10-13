@@ -15,6 +15,7 @@
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -89,7 +90,7 @@ static void dust_mul_scale(tr_ck_value_t *obj, float s)
 }
 
 static int ai28_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t type,
-                     int32_t alpha, float scale, tr_ck_value_t **out)
+                     int32_t alpha, float scale, tr_ck_value_t **out, int32_t *out_ds)
 {
     /* Dust.NewDust(position, width, height, type, velocity.X, velocity.Y,
      * alpha, default, scale); a culled dust writes Main.dust[6000]. */
@@ -99,6 +100,7 @@ static int ai28_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32
                              0, 0, 0, scale, &ds);
 
     *out = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, ds) : NULL;
+    *out_ds = ds;
     return rc;
 }
 
@@ -114,6 +116,7 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int rc;
     int n;
     tr_ck_value_t *dust;
+    int32_t ds;
     int32_t frames;
     float sarg = 1.0f;
     int32_t aarg = 0;
@@ -133,11 +136,16 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->local_ai[0] = 5.0f;
             /* Scale argument evaluates before NewDust. Projectile.cs 19555. */
             sarg = 0.35f + (float)tr_rng_next_range(&sim->main_rand, -5, 5, 19555u) * 0.01f;
-            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust);
+            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             dust_set_vel(dust, proj->velocity.x * 1.5f, proj->velocity.y * 1.5f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         proj->frame_counter += 1;
         if (proj->frame_counter > 6) {
@@ -156,44 +164,64 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 3; n++) {
             aarg = tr_rng_next_range(&sim->main_rand, 0, 101, 19570u);
             sarg = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 19570u) * 0.01f;
-            rc = ai28_dust(sim, proj, 137, aarg, sarg, &dust);
+            rc = ai28_dust(sim, proj, 137, aarg, sarg, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
     /* Projectile.cs 19577-19584. Frost Bolt. */
     if (proj->type == 118) {
         for (n = 0; n < 2; n++) {
-            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust);
+            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
     /* Projectile.cs 19586-19593. Ice Blade / Frozen Bolt / Ice Rod. */
     if (proj->type == 119 || proj->type == 128 || proj->type == 359) {
         for (n = 0; n < 3; n++) {
-            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust);
+            rc = ai28_dust(sim, proj, 92, 50, 1.2f, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
     /* Projectile.cs 19595-19602. Frost Hydra blast. */
     if (proj->type == 309) {
         for (n = 0; n < 3; n++) {
-            rc = ai28_dust(sim, proj, 185, 50, 1.2f, &dust);
+            rc = ai28_dust(sim, proj, 185, 50, 1.2f, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             dust_mul_vel(dust, 0.3f, 0.3f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
@@ -202,7 +230,7 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 6; n++) {
             int32_t nv;
             int32_t ns;
-            rc = ai28_dust(sim, proj, 106, 100, 1.0f, &dust);
+            rc = ai28_dust(sim, proj, 106, 100, 1.0f, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
@@ -211,6 +239,11 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                          0.1f + (float)nv * 0.1f);
             ns = tr_rng_next_max(&sim->main_rand, 5, 19611u);
             dust_mul_scale(dust, 1.0f + (float)ns * 0.1f);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
@@ -223,13 +256,18 @@ int tr_projectile_ai_style_028(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 10; n++) {
             tr_tick_vec2_t spun;
             sarg = 0.4f + (float)tr_rng_next_range(&sim->main_rand, -20, 40, 19621u) * 0.01f;
-            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust);
+            rc = ai28_dust(sim, proj, 219, 0, sarg, &dust, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
             dust_set_no_gravity(dust);
             spun = rotated_by_random(sim, proj->velocity.x * 0.5f,
                                      proj->velocity.y * 0.5f, 0.5, 19623u);
             dust_set_vel(dust, spun.x, spun.y);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         /* SoundEngine.PlaySound skipped under Main.dedServ. Projectile.cs 19626. */
     } else {

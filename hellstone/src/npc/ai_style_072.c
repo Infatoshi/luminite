@@ -10,6 +10,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/tick_checkpoint.h"
 
 #include <string.h>
@@ -49,11 +50,13 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
     *out = tr_npc_dust_obj(sim, ds);
+    *out_ds = ds;
     return rc;
 }
 
@@ -76,6 +79,7 @@ static int hit_effect_384(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int i;
     int rc;
     tr_ck_value_t *slot;
+    int32_t ds;
 
     if (!npc->active)
         return TR_TICK_OK;
@@ -83,10 +87,15 @@ static int hit_effect_384(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented HitEffect living type 384 NPC.cs 68433");
     for (i = 0; i < 70; i++) {
-        rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, -2.5f * (float)0, -2.5f, 0, 1.0f, &slot);
+        rc = dust_real(sim, npc->position.x, npc->position.y, npc->width, npc->height, 226, -2.5f * (float)0, -2.5f, 0, 1.0f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_f32(slot, "scale", 0.5f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

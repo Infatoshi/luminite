@@ -6,6 +6,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -211,6 +212,7 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         uint8_t cg;
         uint8_t cb;
         float hue;
+        int32_t idx;
 
         /* vector24 is unused. NextDouble then Next(24, 41) still run. */
         (void)tr_rng_next_double(&sim->main_rand, 68346u);
@@ -219,8 +221,6 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_x = cx - (float)num268;
         dust_y = cy - (float)num268;
         {
-            int32_t idx = 6000;
-
             rc = tr_npc_dust_new(sim, dust_x, dust_y, num268 * 2, num268 * 2, 212,
                                  0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &idx);
             if (rc != TR_TICK_OK)
@@ -288,6 +288,11 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         f = ck_obj_field(slot, "scale");
         if (f && f->kind == TR_CK_KIND_F32)
             f->u.f32 = 0.7f;
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

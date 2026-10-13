@@ -11,6 +11,7 @@
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -207,7 +208,7 @@ static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v
 }
 
 static int ai117_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t type,
-                      int32_t alpha, float scale, tr_ck_value_t **slot)
+                      int32_t alpha, float scale, tr_ck_value_t **slot, int32_t *out_ds)
 {
     /* Dust.NewDust(position, width, height, type, 0, 0, alpha, default,
      * scale); a culled dust is Main.dust[6000]. */
@@ -221,6 +222,7 @@ static int ai117_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t ty
     if (!*slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] Projectile.cs 26795",
                                 (int)ds);
+    *out_ds = ds;
     return TR_TICK_OK;
 }
 
@@ -230,6 +232,7 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * runs before the position expression's RNG. */
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     tr_tick_vec2_t c;
     tr_tick_vec2_t spin;
@@ -242,7 +245,7 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     c = proj_center(proj);
     half_w = (float)proj->width / 2.0f;
     for (i = 0; i < 4; i++) {
-        rc = ai117_dust(sim, proj, 31, 100, 1.5f, &slot);
+        rc = ai117_dust(sim, proj, 31, 100, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -251,9 +254,14 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         spin.y = c.y + spin.y * (float)nd * half_w;
         if (dust_set_vec2(slot, "position", spin) != 0)
             return dummy_fail(sim, "position", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     for (i = 0; i < 10; i++) {
-        rc = ai117_dust(sim, proj, 6, 200, 2.7f, &slot);
+        rc = ai117_dust(sim, proj, 6, 200, 2.7f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -268,7 +276,12 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vel.y *= 3.0f;
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
-        rc = ai117_dust(sim, proj, 6, 100, 1.5f, &slot);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = ai117_dust(sim, proj, 6, 100, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -284,10 +297,15 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_bool(slot, "noGravity", 1) != 0
             || dust_set_f32(slot, "fadeIn", 2.5f) != 0)
             return dummy_fail(sim, "second", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
     for (i = 0; i < 15; i++) {
-        rc = ai117_dust(sim, proj, i < 5 ? 6 : 31, 0, i < 5 ? 2.7f : 1.5f, &slot);
+        rc = ai117_dust(sim, proj, i < 5 ? 6 : 31, 0, i < 5 ? 2.7f : 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_x(), 3.1415927410125732, site);
@@ -302,6 +320,11 @@ static int flag55_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vel.y *= 3.0f;
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -312,6 +335,7 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * NewDust runs before each position expression's RNG. */
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     tr_tick_vec2_t c;
     tr_tick_vec2_t spin;
@@ -331,7 +355,7 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     c = proj_center(proj);
     half_w = (float)proj->width / 2.0f;
     for (i = 0; i < 20; i++) {
-        rc = ai117_dust(sim, proj, 135, 100, 1.5f, &slot);
+        rc = ai117_dust(sim, proj, 135, 100, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -347,11 +371,16 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_bool(slot, "noGravity", 1) != 0
             || dust_set_f32(slot, "fadeIn", 2.5f) != 0)
             return dummy_fail(sim, "fadeIn", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     for (i = 0; i < 15; i++) {
         float rot;
 
-        rc = ai117_dust(sim, proj, 135, 0, 2.7f, &slot);
+        rc = ai117_dust(sim, proj, 135, 0, 2.7f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
@@ -367,6 +396,11 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vel.y *= 3.0f;
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     two_pi = (float)3.14159265358979323846 * 2.0f;
     num922 = (float)tr_rng_next_double(&sim->main_rand, 26854u) * two_pi;
@@ -384,7 +418,6 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tr_tick_vec2_t vector143;
         float num931;
         float fade;
-        int32_t ds = 6000;
 
         num931 = num928;
         if (i > 50)
@@ -448,6 +481,11 @@ static int flag56_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 || dust_set_vec2(slot, "velocity", vel) != 0)
                 return dummy_fail(sim, "velocity", 26914u);
         }
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -545,6 +583,7 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
     /* Projectile.cs 51889-51935. Type 608 only. PlaySound skipped. */
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     tr_tick_vec2_t c;
     tr_tick_vec2_t spin;
@@ -561,7 +600,7 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
     half_w = (float)proj->width / 2.0f;
     /* NewDust runs before each position expression's RNG. */
     for (i = 0; i < 4; i++) {
-        rc = ai117_dust(sim, proj, 31, 100, 1.5f, &slot);
+        rc = ai117_dust(sim, proj, 31, 100, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -570,11 +609,16 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
         spin.y = c.y + spin.y * (float)nd * half_w;
         if (dust_set_vec2(slot, "position", spin) != 0)
             return dummy_fail(sim, "position", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     for (i = 0; i < 30; i++) {
         tr_tick_vec2_t vel;
 
-        rc = ai117_dust(sim, proj, 6, 200, 3.7f, &slot);
+        rc = ai117_dust(sim, proj, 6, 200, 3.7f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -591,7 +635,7 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
             return dummy_fail(sim, "velocity", site);
         /* Player.ArmorSetDye. Player.cs 8056. */
         (void)tr_rng_next_max(&sim->main_rand, 3, site);
-        rc = ai117_dust(sim, proj, 6, 100, 1.5f, &slot);
+        rc = ai117_dust(sim, proj, 6, 100, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         spin = rotated_by_random(sim, unit_y(), 3.1415927410125732, site);
@@ -607,6 +651,11 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
             || dust_set_bool(slot, "noGravity", 1) != 0
             || dust_set_f32(slot, "fadeIn", 2.5f) != 0)
             return dummy_fail(sim, "fadeIn", site);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         (void)tr_rng_next_max(&sim->main_rand, 3, site);
     }
     for (i = 0; i < 20; i++) {
@@ -614,9 +663,9 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
         float rot;
 
         if (i < 10)
-            rc = ai117_dust(sim, proj, 6, 0, 2.7f, &slot);
+            rc = ai117_dust(sim, proj, 6, 0, 2.7f, &slot, &ds);
         else
-            rc = ai117_dust(sim, proj, 31, 0, 1.5f, &slot);
+            rc = ai117_dust(sim, proj, 31, 0, 1.5f, &slot, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
