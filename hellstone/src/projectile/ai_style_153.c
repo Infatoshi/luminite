@@ -228,10 +228,12 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y) {
         ck_set_bool(obj, "active", 0);
+        tr_tick_gore_slot_load(sim, num);
         if (out_index)
             *out_index = 600;
         return TR_TICK_OK;
     }
+    tr_tick_gore_slot_load(sim, num);
     if (out_index)
         *out_index = num;
     return TR_TICK_OK;
@@ -256,6 +258,7 @@ static int gore_abs_y(tr_tick_sim_t *sim, int32_t index)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore.velocity Projectile.cs 36786");
     vel->u.vec2.y = f32_neg_abs(vel->u.vec2.y);
+    tr_tick_gore_slot_load(sim, index);
     return TR_TICK_OK;
 }
 

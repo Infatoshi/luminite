@@ -530,10 +530,12 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y) {
         ck_set_bool(obj, "active", 0);
+        tr_tick_gore_slot_load(sim, num);
         if (out_index)
             *out_index = 600;
         return TR_TICK_OK;
     }
+    tr_tick_gore_slot_load(sim, num);
     if (out_index)
         *out_index = num;
     return TR_TICK_OK;
@@ -673,6 +675,7 @@ int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
                                                    51933u) * 0.05f;
         gvel->u.vec2.y += (float)tr_rng_next_range(&sim->main_rand, -10, 11,
                                                    51934u) * 0.05f;
+        tr_tick_gore_slot_load(sim, idx);
     }
     return TR_TICK_OK;
 }

@@ -338,6 +338,7 @@ static int gore_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
             obj = &arr->u.seq.items[600];
             ck_set_vec2(obj, "position", pos.x, pos.y);
             ck_set_vec2(obj, "velocity", vel.x, vel.y);
+            tr_tick_gore_slot_load(sim, 600);
         }
         return TR_TICK_OK;
     }
@@ -372,6 +373,7 @@ static int gore_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     /* NewGorePerfect overwrites the jittered velocity. Gore.cs 1066-1067. */
     ck_set_vec2(obj, "position", pos.x, pos.y);
     ck_set_vec2(obj, "velocity", vel.x, vel.y);
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 

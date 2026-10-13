@@ -197,7 +197,8 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
 }
 
 static int gore_new_chum(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
-                         int32_t type, float scale, tr_ck_value_t **out)
+                         int32_t type, float scale, tr_ck_value_t **out,
+                         int32_t *out_index)
 {
     /* Gore.NewGore. Gore.cs 1092-1169. netMode is 0 so the dedicated-server
      * early return is skipped. ChildSafety.Disabled is true. Types 1201 and
@@ -213,6 +214,8 @@ static int gore_new_chum(tr_tick_sim_t *sim, float x, float y, float vx, float v
 
     if (out)
         *out = NULL;
+    if (out_index)
+        *out_index = 600;
     if (tr_tick_cosmetic_server(sim)) { /* Gore.cs 1094; abort tapes, oracle 0123 */
         /* NewGoreDirect then hands back the Main.gore[600] dummy. */
         f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
@@ -273,6 +276,9 @@ static int gore_new_chum(tr_tick_sim_t *sim, float x, float y, float vx, float v
     ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
     if (out)
         *out = obj;
+    tr_tick_gore_slot_load(sim, num);
+    if (out_index)
+        *out_index = num;
     return TR_TICK_OK;
 }
 
@@ -280,12 +286,13 @@ static int splash_gore_1201(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
 {
     /* Projectile.cs 37833-37837. */
     tr_ck_value_t *obj;
+    int32_t gi;
     float vx;
     float vy;
     int rc;
 
     rc = gore_new_chum(sim, proj->position.x, proj->position.y + 6.0f, 0.0f,
-                       0.0f, 1201, proj->scale * 0.7f, &obj);
+                       0.0f, 1201, proj->scale * 0.7f, &obj, &gi);
     if (rc != TR_TICK_OK)
         return rc;
     next_vector2_circular_edge(sim, 10.0f, 10.0f, 37835u, &vx, &vy);
@@ -294,6 +301,7 @@ static int splash_gore_1201(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
     if (obj && ck_set_vec2(obj, "velocity", vx, vy) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore.velocity Projectile.cs 37835");
+    tr_tick_gore_slot_load(sim, gi);
     return TR_TICK_OK;
 }
 
@@ -301,6 +309,7 @@ static int splash_gore_1208(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
 {
     /* Projectile.cs 37840-37843. NextFloat is the NewGore scale argument. */
     tr_ck_value_t *obj;
+    int32_t gi;
     float scale;
     float vx;
     float vy;
@@ -308,7 +317,7 @@ static int splash_gore_1208(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
 
     scale = proj->scale * 0.7f + rng_next_float(sim, 37840u) * 0.15f;
     rc = gore_new_chum(sim, proj->position.x, proj->position.y + 6.0f, 0.0f,
-                       0.0f, 1208, scale, &obj);
+                       0.0f, 1208, scale, &obj, &gi);
     if (rc != TR_TICK_OK)
         return rc;
     next_vector2_circular_edge(sim, 4.0f, 4.0f, 37841u, &vx, &vy);
@@ -317,6 +326,7 @@ static int splash_gore_1208(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
     if (obj && ck_set_vec2(obj, "velocity", vx, vy) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore.velocity Projectile.cs 37841");
+    tr_tick_gore_slot_load(sim, gi);
     return TR_TICK_OK;
 }
 
@@ -325,12 +335,13 @@ static int random_chum_gore(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
     /* Projectile.cs 37851-37857. */
     tr_ck_value_t *obj;
     tr_ck_value_t *vel;
+    int32_t gi;
     float vx;
     float vy;
     int rc;
 
     rc = gore_new_chum(sim, proj->position.x, proj->position.y + 6.0f, 0.0f,
-                       0.0f, 1201, proj->scale * 0.7f, &obj);
+                       0.0f, 1201, proj->scale * 0.7f, &obj, &gi);
     if (rc != TR_TICK_OK)
         return rc;
     if (proj->wet) {
@@ -339,6 +350,7 @@ static int random_chum_gore(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
         if (obj && ck_set_vec2(obj, "velocity", vx, vy) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.gore.velocity Projectile.cs 37854");
+        tr_tick_gore_slot_load(sim, gi);
         return TR_TICK_OK;
     }
     if (!obj)
@@ -349,6 +361,7 @@ static int random_chum_gore(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
                                 "Main.gore.velocity Projectile.cs 37855");
     if (vel->u.vec2.y < 0.0f)
         vel->u.vec2.y = 0.0f - vel->u.vec2.y;
+    tr_tick_gore_slot_load(sim, gi);
     return TR_TICK_OK;
 }
 

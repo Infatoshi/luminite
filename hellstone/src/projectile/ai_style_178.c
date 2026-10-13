@@ -405,6 +405,7 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             dx = tr_rng_next_range(&sim->main_rand, -10, 11, 32285u);
             dy = tr_rng_next_range(&sim->main_rand, -10, 11, 32286u);
             gore_add_vel(gore, (float)dx * 0.05f, (float)dy * 0.05f);
+            tr_tick_gore_slot_load(sim, gore_slot);
         }
     }
     return TR_TICK_OK;

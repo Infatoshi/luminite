@@ -1753,6 +1753,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         ck_set_bool(obj, "sticky", 1);
         ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
     }
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
@@ -2982,6 +2983,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     vel->u.vec2.y += k_gd[n][1];
                 }
             }
+            tr_tick_gore_slot_load(sim, slot);
         }
         if (proj->type == 102) {
             /* Prime's bomb blast. Projectile.cs 56792-56806 (critters lane):

@@ -289,6 +289,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         ck_set_bool(obj, "sticky", 1);
         ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
     }
+    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 
