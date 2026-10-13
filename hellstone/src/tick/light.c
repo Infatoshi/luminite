@@ -88,17 +88,18 @@ typedef struct {
     tr_tick_world_t *g;
     int draw_invisible_walls;
     const char *unimp;
+    wu_tile_t t;  /* the cell being scanned, read once (wu_load) */
 } lt_scan_t;
 
 #define MW (s->g)
-#define LT_TYPE ((int32_t)s->w->tile_type[id])
-#define LT_WALL ((int32_t)s->w->wall_type[id])
-#define LT_FX ((int32_t)s->w->state[id].frame_x)
-#define LT_FY ((int32_t)s->w->state[id].frame_y)
+#define LT_TYPE ((int32_t)s->t.type)
+#define LT_WALL ((int32_t)s->t.wall)
+#define LT_FX ((int32_t)s->t.st.frame_x)
+#define LT_FY ((int32_t)s->t.st.frame_y)
 #define LT_FY_AT(tx, ty) ((int32_t)s->w->state[tr_tile_id(s->w, (tx), (ty))].frame_y)
-#define LT_ACTIVE ((s->w->state[id].bits & TR_STATE_ACTIVE) != 0)
-#define LT_INVIS_BLOCK ((s->w->visibility[id] & TR_VIS_TILE_INVISIBLE) != 0)
-#define LT_TCOLOR ((int32_t)((s->w->state[id].bits >> 3) & 31u))
+#define LT_ACTIVE ((s->t.st.bits & TR_STATE_ACTIVE) != 0)
+#define LT_INVIS_BLOCK ((s->t.vis & TR_VIS_TILE_INVISIBLE) != 0)
+#define LT_TCOLOR ((int32_t)((s->t.st.bits >> 3) & 31u))
 #define LT_UNIMP(msg) do { if (!s->unimp) s->unimp = (msg); return; } while (0)
 
 static int lt_light_blocked(const lt_scan_t *s, size_t id)
@@ -162,12 +163,12 @@ static void apply_surface_light(lt_scan_t *s, size_t id, int32_t x, int32_t y, l
     int active = LT_ACTIVE;
     int32_t type = LT_TYPE;
     int32_t wall = LT_WALL;
-    uint32_t bits = w->state[id].bits;
+    uint32_t bits = s->t.st.bits;
     int half = (bits & TR_STATE_HALF_BLOCK) != 0;
     int slope = (int)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
     int inv_block = LT_INVIS_BLOCK;
-    int inv_wall = (w->visibility[id] & TR_VIS_WALL_INVISIBLE) != 0;
-    int liquid = w->liquid[id].amount;
+    int inv_wall = (s->t.vis & TR_VIS_WALL_INVISIBLE) != 0;
+    int liquid = s->t.liq.amount;
     int wall_lit = tr_wall_sets_main_wall_light(wall) || wall == 73 || wall == 227
         || (inv_wall && !s->draw_invisible_walls);
     if (active && tr_tile_sets_allow_light_in_water(type)) {
@@ -243,11 +244,11 @@ static void apply_hell_light(lt_scan_t *s, size_t id, int32_t x, int32_t y, lt_v
     int active = LT_ACTIVE;
     int32_t type = LT_TYPE;
     int32_t wall = LT_WALL;
-    uint32_t bits = w->state[id].bits;
+    uint32_t bits = s->t.st.bits;
     int half = (bits & TR_STATE_HALF_BLOCK) != 0;
     int slope = (int)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
-    int inv_wall = (w->visibility[id] & TR_VIS_WALL_INVISIBLE) != 0;
-    int liquid = w->liquid[id].amount;
+    int inv_wall = (s->t.vis & TR_VIS_WALL_INVISIBLE) != 0;
+    int liquid = s->t.liq.amount;
     if ((!active || !tr_tile_sets_main_tile_no_sun_light(type)
          || ((slope != 0 || half) && tile_liquid(w, x, y - 1) == 0 && tile_liquid(w, x, y + 1) == 0
              && tile_liquid(w, x - 1, y) == 0 && tile_liquid(w, x + 1, y) == 0))
@@ -287,10 +288,9 @@ static void apply_hell_light(lt_scan_t *s, size_t id, int32_t x, int32_t y, lt_v
 static void apply_liquid_light(lt_scan_t *s, size_t id, lt_vec3 *lc)
 {
     /* TileLightScanner.ApplyLiquidLight TileLightScanner.cs:84-120. */
-    const tr_world_t *w = s->w;
     tr_tick_world_t *g = s->g;
-    int t = w->liquid[id].flags & TR_LIQUID_TYPE_MASK;
-    if (w->liquid[id].amount <= 0)
+    int t = s->t.liq.flags & TR_LIQUID_TYPE_MASK;
+    if (s->t.liq.amount <= 0)
         return;
     if (t == 1) {
         float num = 0.55f;
@@ -312,13 +312,12 @@ static void apply_liquid_light(lt_scan_t *s, size_t id, lt_vec3 *lc)
 static int tile_mask(const lt_scan_t *s, size_t id)
 {
     /* TileLightScanner.GetTileMask TileLightScanner.cs:57-69. */
-    const tr_world_t *w = s->w;
-    uint32_t bits = w->state[id].bits;
+    uint32_t bits = s->t.st.bits;
     int slope = (int)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
-    int t = w->liquid[id].flags & TR_LIQUID_TYPE_MASK;
-    if (lt_light_blocked(s, id) && w->tile_type[id] != 131 && (bits & TR_STATE_ACTUATED) == 0 && slope == 0)
+    int t = s->t.liq.flags & TR_LIQUID_TYPE_MASK;
+    if (lt_light_blocked(s, id) && s->t.type != 131 && (bits & TR_STATE_ACTUATED) == 0 && slope == 0)
         return TR_LIGHT_MASK_SOLID;
-    if (t != 1 && w->liquid[id].amount > 128) {
+    if (t != 1 && s->t.liq.amount > 128) {
         if (t != 2)
             return TR_LIGHT_MASK_WATER;
         return TR_LIGHT_MASK_HONEY;
@@ -350,6 +349,8 @@ static int draw_invisible_walls(const tr_tick_sim_t *sim)
     return sim->players[sim->world.my_player].can_see_invisible_blocks != 0;
 }
 
+enum { LT_RUN = 16 };
+
 int tr_light_scan(tr_tick_sim_t *sim, int32_t ax, int32_t ay, int32_t aw, int32_t ah)
 {
     /* LightingEngine.ProcessScan LightingEngine.cs:108-119 (area already
@@ -373,23 +374,36 @@ int tr_light_scan(tr_tick_sim_t *sim, int32_t ax, int32_t ay, int32_t aw, int32_
     s.g = &sim->world;
     s.draw_invisible_walls = draw_invisible_walls(sim);
     for (i = ax; i < ax + aw; i++) {
-        for (j = ay; j <= ay + ah; j++) {
-            size_t idx = (size_t)(i - ax) * (size_t)ah + (size_t)(j - ay);
-            lt_vec3 c;
-            if (!wu_in_world(s.w, i, j, 1)) {
-                /* IsTileNullOrTouchingNull: tiles are never null in tModLoader. */
-                m->mask[idx] = TR_LIGHT_MASK_NONE;
-                m->colors[idx].x = m->colors[idx].y = m->colors[idx].z = 0.f;
-                continue;
-            }
-            {
-                size_t id = tr_tile_id(s.w, i, j);
-                m->mask[idx] = (uint8_t)tile_mask(&s, id);
-                get_tile_light(&s, id, i, j, &c);
-                if (s.unimp)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "%s at %d,%d",
-                                            s.unimp, (int)i, (int)j);
-                m->colors[idx] = c;
+        /* The column in runs of LT_RUN cells: the in-world tiles of a run
+         * (rows 1 .. height - 2 of an in-world column) are read first. */
+        int col_in = wu_in_world(s.w, i, 1, 1);
+        int32_t j0;
+        for (j0 = ay; j0 <= ay + ah; j0 += LT_RUN) {
+            int32_t j1 = j0 + LT_RUN <= ay + ah + 1 ? j0 + LT_RUN : ay + ah + 1;
+            int32_t lo = j0 > 1 ? j0 : 1;
+            int32_t hi = j1 < s.w->height - 1 ? j1 : s.w->height - 1;
+            wu_tile_t run[LT_RUN];
+            if (col_in && lo < hi)
+                wu_load_run(s.w, tr_tile_id(s.w, i, lo), hi - lo, run);
+            for (j = j0; j < j1; j++) {
+                size_t idx = (size_t)(i - ax) * (size_t)ah + (size_t)(j - ay);
+                lt_vec3 c;
+                if (!wu_in_world(s.w, i, j, 1)) {
+                    /* IsTileNullOrTouchingNull: tiles are never null in tModLoader. */
+                    m->mask[idx] = TR_LIGHT_MASK_NONE;
+                    m->colors[idx].x = m->colors[idx].y = m->colors[idx].z = 0.f;
+                    continue;
+                }
+                {
+                    size_t id = tr_tile_id(s.w, i, j);
+                    s.t = run[j - lo];
+                    m->mask[idx] = (uint8_t)tile_mask(&s, id);
+                    get_tile_light(&s, id, i, j, &c);
+                    if (s.unimp)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "%s at %d,%d",
+                                                s.unimp, (int)i, (int)j);
+                    m->colors[idx] = c;
+                }
             }
         }
     }

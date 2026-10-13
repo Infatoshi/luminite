@@ -295,6 +295,37 @@ static int rect_diff(const scene_rect_t *a, const scene_rect_t *b,
 
 /* Add sign times each tile's contribution in r. Returns 0, or -1 when the
  * rectangle holds a banner tile or a tile the full scan fails on. */
+/* A scanned tile's fields, read once (as light.c lt_load): the device
+ * build reads all five through one lookup in the env's changed tiles
+ * (stardust/world/tg_tiles.h). A world without a liquid column reads
+ * liquid as none. */
+typedef struct {
+    uint16_t type, wall;
+    tr_liquid_t liq;
+    uint8_t vis;
+    tr_tile_state_t st;
+} sc_tile_t;
+
+static void sc_load(const tr_world_t *w, size_t id, sc_tile_t *t)
+{
+#ifdef TG_TILE_LOAD
+    if (w->liquid && w->visibility) {
+        TG_TILE_LOAD(w, id, t);
+        return;
+    }
+#endif
+    t->type = w->tile_type[id];
+    t->wall = w->wall_type[id];
+    t->st = w->state[id];
+    t->vis = w->visibility ? w->visibility[id] : (uint8_t)0;
+    if (w->liquid) {
+        t->liq = w->liquid[id];
+    } else {
+        t->liq.amount = 0;
+        t->liq.flags = 0;
+    }
+}
+
 static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
                           const scene_rect_t *r, int32_t sign, scene_acc_t *acc)
 {
@@ -311,9 +342,11 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
             uint16_t type;
             int16_t frame_x;
             int16_t frame_y;
-            if (!(w->state[id].bits & TR_STATE_ACTIVE)) {
-                if (w->liquid && w->liquid[id].amount > 0) {
-                    uint8_t lt = (uint8_t)(w->liquid[id].flags
+            sc_tile_t tl;
+            sc_load(w, id, &tl);
+            if (!(tl.st.bits & TR_STATE_ACTIVE)) {
+                if (tl.liq.amount > 0) {
+                    uint8_t lt = (uint8_t)(tl.liq.flags
                                            & TR_LIQUID_TYPE_MASK);
                     if (lt >= liquid_cap)
                         return -1;
@@ -321,7 +354,7 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
                 }
                 continue;
             }
-            type = w->tile_type[id];
+            type = tl.type;
             if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type)
                   && tr_tick_ocean_depths(sim, i, j))) {
                 if ((int32_t)type < tile_cap)
@@ -330,8 +363,8 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
             if (type != 49 && type != 372 && type != 646 && type != 91
                 && type != 215 && type != 405 && type != 506 && type != 42)
                 continue;
-            frame_x = w->state[id].frame_x;
-            frame_y = w->state[id].frame_y;
+            frame_x = tl.st.frame_x;
+            frame_y = tl.st.frame_y;
             /* Flag tiles set booleans, not counts: full scan. */
             if (scene_flag_tile(type, frame_x, frame_y))
                 return -1;
@@ -505,9 +538,6 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     int32_t banner_cap;
     tr_tick_scene_metrics_t *sm;
     const tr_world_t *w;
-    const tr_tile_state_t *t_state;
-    const uint16_t *t_type;
-    const tr_liquid_t *t_liquid;
     scene_rect_t rect;
     int32_t banner_tiles = 0;
 
@@ -544,7 +574,7 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
 
     /* tile_read per tile, hoisted: the same tiles in the same order, with
      * the world pointers checked once and out-of-world tiles skipped by
-     * the loop bounds. */
+     * the loop bounds; each tile read once (sc_load). */
     w = &sim->ck->world;
     if (!w->tile_type || !w->wall_type || !w->state)
         right = left;
@@ -552,9 +582,6 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         right = w->width;
     if (bottom > w->height)
         bottom = w->height;
-    t_state = w->state;
-    t_type = w->tile_type;
-    t_liquid = w->liquid;
     rect.x0 = left;
     rect.y0 = top;
     rect.x1 = right;
@@ -575,14 +602,12 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
             uint16_t type;
             int16_t frame_x;
             int16_t frame_y;
+            sc_tile_t tl;
 
-            if (!(t_state[id].bits & TR_STATE_ACTIVE)) {
-                uint8_t liq_amt = 0;
-                uint8_t liq_type = 0;
-                if (t_liquid) {
-                    liq_amt = t_liquid[id].amount;
-                    liq_type = (uint8_t)(t_liquid[id].flags & TR_LIQUID_TYPE_MASK);
-                }
+            sc_load(w, id, &tl);
+            if (!(tl.st.bits & TR_STATE_ACTIVE)) {
+                uint8_t liq_amt = tl.liq.amount;
+                uint8_t liq_type = (uint8_t)(tl.liq.flags & TR_LIQUID_TYPE_MASK);
                 if (liq_amt > 0) {
                     if (liq_type >= liquid_cap) {
                         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -595,7 +620,7 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 }
                 continue;
             }
-            type = t_type[id];
+            type = tl.type;
             if ((int32_t)type != last_type) {
                 last_type = (int32_t)type;
                 last_desert = tr_tile_sets_is_desert_biome_sand(last_type);
@@ -610,8 +635,8 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
             if (type != 49 && type != 372 && type != 646 && type != 91
                 && type != 215 && type != 405 && type != 506 && type != 42)
                 continue;
-            frame_x = t_state[id].frame_x;
-            frame_y = t_state[id].frame_y;
+            frame_x = tl.st.frame_x;
+            frame_y = tl.st.frame_y;
             {
                 int f = scene_flag_tile(type, frame_x, frame_y);
                 if (f) {
@@ -872,13 +897,15 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
             size_t id = col + (size_t)m;
             uint16_t type;
             int16_t fx, fy;
-            if (!(w->state[id].bits & TR_STATE_ACTIVE))
+            sc_tile_t tl;
+            sc_load(w, id, &tl);
+            if (!(tl.st.bits & TR_STATE_ACTIVE))
                 continue;
-            type = w->tile_type[id];
+            type = tl.type;
             if (tr_tile_sets_clock((int32_t)type))
                 sc->has_clock = 1;
-            fx = w->state[id].frame_x;
-            fy = w->state[id].frame_y;
+            fx = tl.st.frame_x;
+            fy = tl.st.frame_y;
             /* SceneMetrics.cs 224-262. ActiveMusicBox only feeds music. */
             switch (type) {
             case 207:

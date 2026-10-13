@@ -200,7 +200,7 @@ int tr_tick_player_switch_tiles(tr_tick_sim_t *sim, int32_t slot)
  * checkpoint dictionary after each change. PlayerLastPosition is a static
  * outside the checkpoint: Zero at a tape's start, kept per sim after. */
 
-enum { PP_CAP = 64, PP_POOL = 60, PP_PLAYERS = 255 };
+enum { PP_CAP = 64, PP_POOL = 60, PP_LAST_POOL = 61, PP_PLAYERS = 255 };
 
 typedef struct {
     int32_t x, y;
@@ -220,10 +220,15 @@ typedef struct {
     tr_ck_value_t bools[PP_CAP][PP_PLAYERS];
     int32_t lens[PP_CAP];
     char val_type[256];
+} pp_pool_t;
+
+/* PlayerLastPosition (pool id 61): every tick writes it, so it stays apart
+ * from the 650 KB dictionary mirror above, which only plates need. */
+typedef struct {
     int last_ready;
     float last_x[PP_PLAYERS];
     float last_y[PP_PLAYERS];
-} pp_pool_t;
+} pp_last_t;
 
 static tr_ck_value_t *pp_dict(tr_tick_sim_t *sim)
 {
@@ -298,11 +303,6 @@ static pp_pool_t *pp_load(tr_tick_sim_t *sim, tr_ck_value_t **dict_out)
         /* The tick schema does not carry the static: a tape's oracle
          * process starts with it empty. */
         p->loaded = 1;
-        if (!p->last_ready) {
-            memset(p->last_x, 0, sizeof(p->last_x));
-            memset(p->last_y, 0, sizeof(p->last_y));
-            p->last_ready = 1;
-        }
         return p;
     }
     /* First touch since load: entries in dictionary order, no holes. */
@@ -330,11 +330,6 @@ static pp_pool_t *pp_load(tr_tick_sim_t *sim, tr_ck_value_t **dict_out)
         p->count++;
     }
     p->loaded = 1;
-    if (!p->last_ready) {
-        memset(p->last_x, 0, sizeof(p->last_x));
-        memset(p->last_y, 0, sizeof(p->last_y));
-        p->last_ready = 1;
-    }
     return p;
 }
 
@@ -485,7 +480,7 @@ int tr_world_pplate_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y)
 /* PlayerLastPosition[who] (PressurePlateHelper.cs 14): Zero at load. */
 int tr_world_pplate_last_position(tr_tick_sim_t *sim, int32_t who, float *x, float *y)
 {
-    pp_pool_t *p = (pp_pool_t *)sim->pool_ptr[PP_POOL];
+    pp_last_t *p = (pp_last_t *)sim->pool_ptr[PP_LAST_POOL];
 
     *x = 0.0f;
     *y = 0.0f;
@@ -498,10 +493,10 @@ int tr_world_pplate_last_position(tr_tick_sim_t *sim, int32_t who, float *x, flo
 
 int tr_world_pplate_set_last_position(tr_tick_sim_t *sim, int32_t who, float x, float y)
 {
-    pp_pool_t *p = (pp_pool_t *)sim->pool_ptr[PP_POOL];
+    pp_last_t *p = (pp_last_t *)sim->pool_ptr[PP_LAST_POOL];
 
     if (!p)
-        p = (pp_pool_t *)tr_tick_sim_pool(sim, PP_POOL, sizeof(pp_pool_t));
+        p = (pp_last_t *)tr_tick_sim_pool(sim, PP_LAST_POOL, sizeof(pp_last_t));
     if (!p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "pressure plate pool");
     if (who < 0 || who >= PP_PLAYERS)
@@ -519,8 +514,9 @@ int tr_world_pplate_set_last_position(tr_tick_sim_t *sim, int32_t who, float x, 
 void tr_world_pplate_sim_reset(tr_tick_sim_t *sim)
 {
     pp_pool_t *p = sim ? (pp_pool_t *)sim->pool_ptr[PP_POOL] : NULL;
-    if (p) {
+    pp_last_t *l = sim ? (pp_last_t *)sim->pool_ptr[PP_LAST_POOL] : NULL;
+    if (p)
         p->loaded = 0;
-        p->last_ready = 0;
-    }
+    if (l)
+        l->last_ready = 0;
 }

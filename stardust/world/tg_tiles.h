@@ -204,6 +204,69 @@ struct tg_state_el : tg_sref<tr_tile_state_t, 4> {
     }
 };
 
+/* All five fields of tile id of world w into o (a struct with type, wall,
+ * liq, vis, st): one table lookup, then independent loads. */
+template <class W, class O> __device__ static inline void tg_tile_load(const W *w, size_t id, O *o)
+{
+    const tg_tiles_t *T = tg_tiles_env();
+    const tg_tile_rec_t *r = nullptr;
+    const uint16_t *b_tt = tg_ro(&T->b_tt);
+    if ((const uint16_t *)w->tile_type.p == b_tt)
+        r = tg_tiles_find(T, (uint32_t)id);
+    if (r) {
+        o->type = r->tt;
+        o->wall = r->wt;
+        o->liq = r->liq;
+        o->vis = r->vis;
+        o->st = r->st;
+    } else if ((const uint16_t *)w->tile_type.p == b_tt) {
+        o->type = __ldg(&b_tt[id]);
+        o->wall = __ldg(&tg_ro(&T->b_wt)[id]);
+        o->liq = tg_ro(&T->b_liq)[id];
+        o->vis = __ldg(&tg_ro(&T->b_vis)[id]);
+        o->st = tg_ro(&T->b_st)[id];
+    } else {
+        o->type = w->tile_type.p[id];
+        o->wall = w->wall_type.p[id];
+        o->liq = w->liquid.p[id];
+        o->vis = w->visibility.p[id];
+        o->st = w->state.p[id];
+    }
+}
+#define TG_TILE_LOAD(w, id, o) tg_tile_load((w), (id), (o))
+
+/* Tiles id0 .. id0 + n - 1 (n <= 64, so at most two chunk runs) into o[0 ..
+ * n - 1]. With no copied tile in their runs, straight from the base with
+ * every load issued before any is used. */
+template <class W, class O> __device__ static inline void tg_tile_load_run(const W *w, size_t id0, int n, O *o)
+{
+    const tg_tiles_t *T = tg_tiles_env();
+    const uint16_t *b_tt = tg_ro(&T->b_tt);
+    if (n <= 0)
+        return;
+    if ((const uint16_t *)w->tile_type.p == b_tt) {
+        const uint8_t *ch = tg_ro(&T->chunk);
+        if (!ch[id0 >> 6] && !ch[(id0 + (size_t)n - 1) >> 6]) {
+            const uint16_t *b_wt = tg_ro(&T->b_wt);
+            const tr_liquid_t *b_liq = tg_ro(&T->b_liq);
+            const uint8_t *b_vis = tg_ro(&T->b_vis);
+            const tr_tile_state_t *b_st = tg_ro(&T->b_st);
+#pragma unroll 4
+            for (int k = 0; k < n; k++) {
+                o[k].type = __ldg(&b_tt[id0 + k]);
+                o[k].wall = __ldg(&b_wt[id0 + k]);
+                o[k].liq = b_liq[id0 + k];
+                o[k].vis = __ldg(&b_vis[id0 + k]);
+                o[k].st = b_st[id0 + k];
+            }
+            return;
+        }
+    }
+    for (int k = 0; k < n; k++)
+        tg_tile_load(w, id0 + k, &o[k]);
+}
+#define TG_TILE_LOAD_RUN(w, id0, n, o) tg_tile_load_run((w), (id0), (n), (o))
+
 template <class T, int F> struct tg_el_of { typedef tg_ref<T, F, T, 0> type; };
 template <> struct tg_el_of<tr_liquid_t, 2> { typedef tg_liq_el type; };
 template <> struct tg_el_of<tr_tile_state_t, 4> { typedef tg_state_el type; };

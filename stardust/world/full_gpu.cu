@@ -848,7 +848,7 @@ __global__ void k_envbind(char *p, int n)
     tg_envbind_all(p, n);
 }
 
-__global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0)
+__global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0, int scene_cache)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -861,6 +861,11 @@ __global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0)
     tr_rng_stream_seed(&sims[i]->main_rand, seed0 + i);
     sims[i]->main_rand.verify = 0;
     sims[i]->main_rand.calls = nullptr;
+    /* The biome scan updates its counts by the rows and columns the scan
+     * area moved (biomes.c scene_cache_serve), as the CPU tape runs do;
+     * FP_SCENE_CACHE=0 scans in full. Not compared state (full_cpu
+     * fc_mask). */
+    sims[i]->scene_scan_cache = scene_cache;
 }
 
 static std::map<int, std::string> cold_names(const char *path)
@@ -954,8 +959,10 @@ int main(int argc, char **argv)
         }
         CK(cudaMemset(d_cold, 0, sizeof(int32_t) * n));
         CK(cudaMemset(d_fail, 0, sizeof(int32_t) * n));
-        int bs = 32;
-        k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0);
+        /* Envs per block (one warp): fewer than 32 spreads the envs over more
+         * SMs and leaves fewer divergent envs per warp. */
+        int bs = getenv("FP_BS") ? atoi(getenv("FP_BS")) : 8;
+        k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
         CK(cudaGetLastError());
         std::vector<uint8_t> sim_pristine;
         for (auto &sp : d.sim_shared) {
@@ -1089,6 +1096,13 @@ int main(int argc, char **argv)
             np += hs->pool_ptr[k] != nullptr;
             if (hs->pool_ptr[k] && !((blob_mask >> k) & 1ull))
                 heap_used[i] += hs->pool_size[k];
+        }
+        if (i == 0) {
+            printf("heap: env 0 pools made on the device (id:KB):");
+            for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++)
+                if (hs->pool_ptr[k] && !((blob_mask >> k) & 1ull))
+                    printf(" %d:%llu", k, (unsigned long long)(hs->pool_size[k] >> 10));
+            printf("\n");
         }
         fwrite(&np, sizeof(np), 1, f);
         for (int32_t k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {

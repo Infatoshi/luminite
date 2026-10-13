@@ -85,9 +85,13 @@ static int find_waterfalls(tr_tick_sim_t *sim)
     for (i = num; i < num2; i++) {
         for (j = num3; j < num4; j++) {
             int n = sim->waterfall.count;
-            if (!wu_active(w, i, j))
+            wu_tile_t t;
+            if (!wu_in_array(w, i, j))
                 continue;
-            if (wf_half(w, i, j)) {
+            wu_load(w, wu_id(w, i, j), &t);
+            if (!(t.st.bits & TR_STATE_ACTIVE))
+                continue;
+            if (t.st.bits & TR_STATE_HALF_BLOCK) {
                 if (!wf_in(w, i, j - 1) || !wf_in(w, i - 1, j) || !wf_in(w, i + 1, j))
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "UNIMPLEMENTED FindWaterfalls at the world edge %d,%d", (int)i, (int)j);
@@ -111,12 +115,12 @@ static int find_waterfalls(tr_tick_sim_t *sim)
                     }
                 }
             }
-            if (wu_type(w, i, j) == 196 || wu_type(w, i, j) == 460) {
+            if (t.type == 196 || t.type == 460) {
                 if (!wf_in(w, i, j + 1))
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "UNIMPLEMENTED FindWaterfalls at the world edge %d,%d", (int)i, (int)j);
                 if (!wf_solid_tile(sim, w, i, j + 1, 0) && wf_slope(w, i, j + 1) == 0 && n < quality_max) {
-                    sim->waterfall.type[n] = wu_type(w, i, j) == 196 ? 11 : 22;
+                    sim->waterfall.type[n] = t.type == 196 ? 11 : 22;
                     sim->waterfall.x[n] = i;
                     sim->waterfall.y[n] = j + 1;
                     sim->waterfall.count = n + 1;

@@ -125,6 +125,33 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
     return NULL;
 }
 
+/* The three MoonlordDeathDrama lists, looked up every tick: where each was
+ * last found in the statics section (index + 1, per sim in pool 52; a
+ * device function-local static would not persist), checked by one compare
+ * before the scan. */
+enum { TR_PF_POOL_DRAMA_AT = 52, DRAMA_AT_PIECES = 0, DRAMA_AT_EXPLOSIONS = 1, DRAMA_AT_LIGHTS = 2 };
+
+static tr_ck_value_t *ck_named_at(tr_tick_sim_t *sim, const char *name, int slot)
+{
+    tr_ck_section_t *sec = &sim->ck->bin_section[0];
+    int32_t *at = (int32_t *)tr_tick_sim_pool(sim, TR_PF_POOL_DRAMA_AT, 4 * sizeof(int32_t));
+    int32_t i;
+    if (at) {
+        i = at[slot] - 1;
+        if (i >= 0 && i < sec->field_count && sec->fields[i].name
+            && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0) {
+            if (at)
+                at[slot] = i + 1;
+            return &sec->fields[i].value;
+        }
+    }
+    return NULL;
+}
+
 /* MoonlordDeathDrama._explosions and _pieces: five-field objects in the
  * schema layout order. tr_moonlord_death_drama_update advances and removes
  * them (critters lane). */
@@ -235,9 +262,9 @@ static tr_ck_value_t *obj_field(tr_ck_value_t *o, const char *name)
     return NULL;
 }
 
-static int drama_list(tr_tick_sim_t *sim, const char *name, tr_ck_value_t **out)
+static int drama_list(tr_tick_sim_t *sim, const char *name, int slot, tr_ck_value_t **out)
 {
-    tr_ck_value_t *list = ck_named(&sim->ck->bin_section[0], name);
+    tr_ck_value_t *list = ck_named_at(sim, name, slot);
     *out = NULL;
     if (!list)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing %s Main.cs 14750", name);
@@ -258,7 +285,7 @@ int tr_moonlord_death_drama_update(tr_tick_sim_t *sim)
     int32_t i, n;
     int rc, flag = 0;
 
-    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._pieces", &list);
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._pieces", DRAMA_AT_PIECES, &list);
     if (rc != TR_TICK_OK)
         return rc;
     for (i = 0, n = list ? list->n : 0; i < n; i++) {
@@ -293,7 +320,7 @@ int tr_moonlord_death_drama_update(tr_tick_sim_t *sim)
         sim->world.moonlord_death_drama_pieces = n;
     }
 
-    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._explosions", &list);
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._explosions", DRAMA_AT_EXPLOSIONS, &list);
     if (rc != TR_TICK_OK)
         return rc;
     for (i = 0, n = list ? list->n : 0; i < n; i++) {
@@ -330,7 +357,7 @@ int tr_moonlord_death_drama_update(tr_tick_sim_t *sim)
         sim->world.moonlord_death_drama_explosions = n;
     }
 
-    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources", &list);
+    rc = drama_list(sim, "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources", DRAMA_AT_LIGHTS, &list);
     if (rc != TR_TICK_OK)
         return rc;
     if (list) {

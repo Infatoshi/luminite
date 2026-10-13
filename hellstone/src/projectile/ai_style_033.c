@@ -237,7 +237,9 @@ int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim)
     if (sim->spelunker_helper.frame_counter >= 10) {
         sim->spelunker_helper.frame_counter = 0;
         sim->spelunker_helper.positions_n = 0;
-        if (sim->world.max_tiles_x > 0 && sim->world.max_tiles_y > 0) {
+        /* The bitmap exists once a projectile checked tiles (CheckSpot
+         * above); until then there is nothing to clear. */
+        if (sim->world.max_tiles_x > 0 && sim->world.max_tiles_y > 0 && sim->pool_ptr[32]) {
             size_t bytes = ((size_t)sim->world.max_tiles_x * (size_t)sim->world.max_tiles_y + 7) / 8;
             uint8_t *bits = tr_tick_sim_pool(sim, 32, bytes);
 

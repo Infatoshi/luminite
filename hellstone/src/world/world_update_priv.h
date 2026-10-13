@@ -116,6 +116,42 @@ static inline size_t wu_id(const tr_world_t *w, int32_t x, int32_t y)
     return tr_tile_id(w, x, y);
 }
 
+/* One tile's five fields, read once for a scan (light, waterfalls). The
+ * device build reads them through one lookup in the env's changed tiles
+ * (stardust/world/tg_tiles.h) instead of one per field. */
+typedef struct {
+    uint16_t type, wall;
+    tr_liquid_t liq;
+    uint8_t vis;
+    tr_tile_state_t st;
+} wu_tile_t;
+
+static inline void wu_load(const tr_world_t *w, size_t id, wu_tile_t *t)
+{
+#ifdef TG_TILE_LOAD
+    TG_TILE_LOAD(w, id, t);
+#else
+    t->type = w->tile_type[id];
+    t->wall = w->wall_type[id];
+    t->liq = w->liquid[id];
+    t->vis = w->visibility[id];
+    t->st = w->state[id];
+#endif
+}
+
+/* Tiles id0 .. id0 + n - 1 (n <= 64) into o: a scan reads a run of a
+ * column ahead of use, so the device has all its loads in flight at once. */
+static inline void wu_load_run(const tr_world_t *w, size_t id0, int32_t n, wu_tile_t *o)
+{
+#ifdef TG_TILE_LOAD_RUN
+    TG_TILE_LOAD_RUN(w, id0, n, o);
+#else
+    int32_t k;
+    for (k = 0; k < n; k++)
+        wu_load(w, id0 + (size_t)k, &o[k]);
+#endif
+}
+
 static inline int wu_active(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!wu_in_array(w, x, y)) return 0;

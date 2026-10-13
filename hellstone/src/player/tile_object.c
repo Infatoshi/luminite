@@ -193,13 +193,19 @@ typedef struct {
     tr_ck_value_t bypos_keys[TE_CAP];
     tr_ck_value_t bypos_vals[TE_CAP];
     tr_ck_value_t te_fields[2 * TE_CAP][6];
+    tr_ck_value_t pv_items[PV_CAP];
+    int32_t pv_lengths[2];
+} tobj_pool_t;
+
+/* The doll players (pool id 51, 2.6 MB): made by the first display doll or
+ * hat rack, so a sim without one does not carry it. */
+enum { TR_PF_POOL_DOLLS = 51 };
+typedef struct {
     tr_ck_value_t doll_obj[DOLL_CAP];
     tr_ck_value_t doll_fields[DOLL_CAP][DOLL_FIELDS_CAP];
     tr_ck_value_t doll_wrap[DOLL_CAP];
     int32_t doll_used;
-    tr_ck_value_t pv_items[PV_CAP];
-    int32_t pv_lengths[2];
-} tobj_pool_t;
+} doll_pool_t;
 
 static tobj_pool_t *tobj_pool(tr_tick_sim_t *sim)
 {
@@ -967,10 +973,10 @@ static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
     int32_t c;
     int32_t i;
 
-    tobj_pool_t *tpool = tobj_pool(sim);
+    doll_pool_t *tpool = (doll_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_DOLLS, sizeof(doll_pool_t));
 
     if (!tpool)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "tile object pool");
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "doll pool");
     if (pool->count < 256 || !pool->objects)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] missing for new Player()");
     /* Main.player[255] loads as a raw byte range (tr_tick_player_pool_t);
@@ -2268,4 +2274,6 @@ void tr_player_tile_object_sim_reset(tr_tick_sim_t *sim)
      * to the previous load. The block stays with the sim. */
     if (sim && sim->pool_ptr[TR_PF_POOL_TILE_OBJECT])
         memset(sim->pool_ptr[TR_PF_POOL_TILE_OBJECT], 0, sizeof(tobj_pool_t));
+    if (sim && sim->pool_ptr[TR_PF_POOL_DOLLS])
+        memset(sim->pool_ptr[TR_PF_POOL_DOLLS], 0, sizeof(doll_pool_t));
 }
