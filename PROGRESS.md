@@ -86,18 +86,6 @@ rule-10 sample sweep (JOBS=4) 72 clean lines, FAIL 0, no new UNIMPLEMENTED;
 full_cpu attribution (1000x8) fk-golem s3 Main.chest 2 pages (unchanged),
 Main.sign unchanged (11 pages).
 <!-- /ai -->
-collections field from the tree, including Main.chest, and the pack is
-retained after that (Main.chest is not in collections_field_always_repack
-and no writer makes it sticky). Next: stop that first-store encode touching
-the tree — either pre-build the Main.chest retained pack at load time
-(before the attribution window, bytes identical) or add a typed pre encoder
-(col_pre_fn hook, tick_checkpoint.c ~6749/7044). Writers that make the field
-sticky still re-encode from the tree; converting them is the step after.
-Committed 614924bb on glm/chest. Evidence: make -j8 test 462 PASS / 0 FAIL;
-rule-10 sample sweep (JOBS=4) 72 clean lines, FAIL 0, no new UNIMPLEMENTED;
-full_cpu attribution (1000x8) fk-golem s3 Main.chest 2 pages (unchanged),
-Main.sign unchanged (11 pages).
-<!-- /ai -->
 <!-- ai: GLM-5.3 -->
 Round 5 (2026-10-12): the remaining 2 Main.chest pages are page-sharing
 artifacts of the dust path, not chest access. Built an instrumented
@@ -120,3 +108,41 @@ the lane: Main.sign 11 pages (fk-golem/wl-bloodmoon) has real tick-time
 readers: ai_style_017.c ReadSign (collections_field "Main.sign"),
 chest.c sign helpers (find_field "Main.sign" x2), player_update_full.c
 6434. Next: typed Main.sign in tr_tick_sim_t (text inline, cap the
+occupied slots), load/store, convert those three sites.
+Evidence: make -j8 test 462 PASS / 0 FAIL (tick-env objects rebuilt);
+instrumented traces in scratch/chest/trace5.log; uninstrumented
+attribution fk-golem unchanged (s3 Main.chest 2 pages). No repo source
+modified, nothing to commit beyond PROGRESS.
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 6 (2026-10-12): typed Main.sign; both chest and sign are off the
+tree during a tick. Merged glm-base first (liquid lane changes came in).
+sim->sign (tick_sim.h next to chest): sparse table of the occupied slots,
+per sign index/x/y/has_pos/text (inline 256 B, text longer fails closed),
+plus a null-slot bitmap and the loaded array's first-object template names.
+tr_tick_sim_sign_load runs at the end of tr_tick_sim_load;
+tr_tick_sim_sign_store runs at the top of tr_tick_sim_store: refreshes the
+text leaf of touched slots in place and builds the tree object of slots the
+tick claimed (ReadSign CreateIfMissing Sign.cs 46-56, same pool-27 field
+blocks as before), so encoded bytes are unchanged. Converted: chest.c
+sign_read (Sign.cs 27-60) + sign_chat_text (Player.cs 26458),
+ai_style_017.c sign_read_and_text (Sign.cs 27-71) via new
+tr_tick_sim_sign_claim/tr_tick_sim_sign_at, player_update_full.c sign-close
+check (Player.cs 22856-22877). k_sign_type/k_sign_names/collections_field
+left chest.c and ai_style_017.c. Attribution fk-golem (1000x8): s3
+Main.sign 11 -> 0 pages; wl-bloodmoon/base-v2/arena-eow-day 11 -> 1
+("(packed bytes)", the retained pack, same as baseline); Main.chest
+unchanged at 2 pages. Block-exact instrumented trace (scratch/chest/
+full_cpu_instr.c now marks Main.chest AND Main.sign blocks; FC_TRACE_CHEST=1,
+1000 ticks, all four scenarios): exactly 2 touches, both real=0, owners
+"s3 fields" and "s3 Main.dust" (dust page-sharing, round 5). So during a
+tick no code reads or writes Main.chest or Main.sign through the
+checkpoint tree; the residual attribution line is 4 KB page granularity
+shared with Main.dust (1206 pages) and clears when the dust lane flattens
+Main.dust or the measure labels by containing block instead of page.
+Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample sweep (JOBS=4)
+72 clean, FAIL 0, no new UNIMPLEMENTED; tape-replay fk-golem PASS
+(ticks=1500) and wl-bloodmoon PASS (ticks=9000); committed 8ce2499f on
+glm/chest.
+LANE-DONE
+<!-- /ai -->
