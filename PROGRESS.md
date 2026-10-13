@@ -146,3 +146,41 @@ Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample sweep (JOBS=4)
 glm/chest.
 LANE-DONE
 <!-- /ai -->
+
+<!-- ai: GLM-5.3 -->
+## 2026-10-12 (glm-chest, round 7): gate divergence fixed
+
+The coordinator's full gate on the chest merge (2c2c5fc2) diverged on
+pf-chest-open, pf-chest2-open and pf-dresser-open at the tick-160 digest
+(all clean before the merge; sample set unaffected).
+
+Root cause: Player.PurgeDD2EnergyCrystals (purge_dd2_energy_crystals,
+player_update.c) fires every tick while a chest is open. It read
+Main.chest[p->chest] straight from the checkpoint tree, wrote purged item
+objects back through the tree, then called tr_tick_sim_chest_recapture,
+which re-captured the typed slot from the tree. In a plain replay (no
+per-tick typed store) the tree's frameCounter/frame are still 0 at that
+point, so the recapture wiped the typed UpdateChestFrames accumulation
+every tick; at tick 160 the store flushed frameCounter=1/frame=1 against
+the oracle's 10/2 and the spliced Main.chest pack bytes diverged. State-log
+runs passed because their per-tick stores kept the tree fresh before each
+recapture (129 recaptures traced via CHEST_TRACE).
+
+Fix (c48c8ced): new tr_tick_sim_chest_purge_dd2 (tick_sim.c) decides on the
+typed copy via tr_tick_sim_chest_at (no per-tick tree read, no recapture);
+on an actual Etherian Mana (3822) hit it mirrors Item.TurnToAir
+(Item.cs:50735) through the tree item object with
+tr_tick_sim_store_item_object (same bytes as the old purge_container
+write), zeroes the typed slot and marks sim->chest.dirty so the next store
+agrees. Fails closed on missing typed slot/items like the old path.
+Banks 1-3 keep the player-pool tree path. Citations: Player.cs:25343-25395,
+loop 25360-25393. All round-7 TEMP instrumentation removed (tick_tape.c
+DIGEST_FIELDS/TICK_DIGEST_CHECK_FINAL, CHEST_TRACE tags, bin dumps).
+
+Evidence: tape-replay PASS pf-chest-open / pf-chest2-open /
+pf-dresser-open (ticks=160 each); 3-run sweep (JOBS=4) 3 clean, 0
+incomplete; rule-10 sample sweep (JOBS=4, foreground) all clean; make -j8
+test 0 FAIL. Full_cpu attribution not rerun (purge path now touches the
+tree less than round 6's measured state).
+LANE-DONE
+<!-- /ai -->
