@@ -40,8 +40,12 @@ typedef struct tr_tick_chest {
     int32_t index; /* slot in Main.chest */
     int32_t x;     /* Chest.x (tile of the chest's top-left) */
     int32_t y;     /* Chest.y */
+    int32_t frame_counter; /* Chest.frameCounter (UpdateChestFrames Chest.cs:3418) */
+    int32_t eating_animation_time; /* Chest.eatingAnimationTime */
+    int32_t frame; /* Chest.frame */
     uint8_t has_name;             /* name is a non-null string */
     uint8_t name_len;             /* bytes in name[] when has_name */
+    uint8_t has_items;            /* the chest has an Item[] array (Chest.cs 16) */
     char name[TR_TICK_SIM_CHEST_NAME_MAX];
     tr_tick_chest_item_t item[TR_TICK_SIM_CHEST_SLOTS];
 } tr_tick_chest_t;
@@ -520,6 +524,9 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
  * leaves back in place before any pack or digest (only when dirty). */
 int tr_tick_sim_chest_load(tr_tick_sim_t *sim);
 int tr_tick_sim_chest_store(tr_tick_sim_t *sim);
+/* Re-capture one Main.chest slot into the typed copy after a tree-side
+ * write (chest lane: tree writers keep the typed copy coherent). */
+int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
  * active players, NPCs, projectiles and items with sentinels (ints
  * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the

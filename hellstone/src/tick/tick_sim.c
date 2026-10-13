@@ -1641,11 +1641,76 @@ static int chest_capture_item(tr_tick_chest_item_t *dst, tr_ck_value_t *obj)
     return TR_TICK_OK;
 }
 
+/* Capture one occupied Main.chest slot (x, y, name, the item leaves the tick
+ * reads) into a typed entry. Shared by load and recapture. */
+static int chest_capture_slot(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t i,
+                              tr_tick_chest_t *c)
+{
+    tr_ck_value_t *v;
+    int32_t j;
+
+    memset(c, 0, sizeof(*c));
+    c->index = i;
+    v = obj_field_mut(obj, "x");
+    if (!v || v->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d].x missing (chest load)", (int)i);
+    c->x = v->u.i32;
+    v = obj_field_mut(obj, "y");
+    if (!v || v->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d].y missing (chest load)", (int)i);
+    c->y = v->u.i32;
+    v = obj_field_mut(obj, "frameCounter");
+    if (!v || v->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] frame fields (chest load)", (int)i);
+    c->frame_counter = v->u.i32;
+    v = obj_field_mut(obj, "eatingAnimationTime");
+    if (!v || v->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] frame fields (chest load)", (int)i);
+    c->eating_animation_time = v->u.i32;
+    v = obj_field_mut(obj, "frame");
+    if (!v || v->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] frame fields (chest load)", (int)i);
+    c->frame = v->u.i32;
+    v = obj_field_mut(obj, "name");
+    if (v && v->kind == TR_CK_KIND_STRING && v->u.str.len > 0) {
+        if (v->u.str.len > TR_TICK_SIM_CHEST_NAME_MAX)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest name too long (chest load)");
+        c->has_name = 1;
+        c->name_len = (uint8_t)v->u.str.len;
+        memcpy(c->name, v->u.str.ptr, (size_t)v->u.str.len);
+    }
+    v = obj_field_mut(obj, "item");
+    if (v && v->kind == TR_CK_KIND_NULLABLE) v = v->u.inner;
+    if (!v || v->kind == TR_CK_KIND_NULL) return TR_TICK_OK;
+    if (v->kind != TR_CK_KIND_ARRAY && v->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d].item is not an array (chest load)",
+                                (int)i);
+    c->has_items = 1;
+    for (j = 0; j < v->n && j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+        tr_ck_value_t *it = chest_slot_obj(v, j);
+
+        if (!it) continue;
+        if (chest_capture_item(&c->item[j], it) != TR_TICK_OK)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest[%d].item[%d] capture (chest load)",
+                                    (int)i, (int)j);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_tick_sim_chest_load(tr_tick_sim_t *sim)
 {
     tr_ck_field_t *f;
     tr_ck_value_t *arr;
     int32_t i, n;
+    int rc;
 
     if (!sim) return TR_TICK_ERR_ARG;
     memset(&sim->chest, 0, sizeof(sim->chest));
@@ -1661,47 +1726,71 @@ int tr_tick_sim_chest_load(tr_tick_sim_t *sim)
     sim->chest.n = n;
     for (i = 0; i < n; i++) {
         tr_ck_value_t *obj = chest_slot_obj(arr, i);
-        tr_ck_value_t *v;
         tr_tick_chest_t *c;
-        int32_t j;
 
         if (!obj) continue;
         if (sim->chest.used >= TR_TICK_SIM_CHEST_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.chest exceeds the typed cap (chest load)");
         c = &sim->chest.slot[sim->chest.used++];
-        memset(c, 0, sizeof(*c));
-        c->index = i;
-        v = obj_field_mut(obj, "x");
-        if (v && v->kind == TR_CK_KIND_I32) c->x = v->u.i32;
-        v = obj_field_mut(obj, "y");
-        if (v && v->kind == TR_CK_KIND_I32) c->y = v->u.i32;
-        v = obj_field_mut(obj, "name");
-        if (v && v->kind == TR_CK_KIND_STRING && v->u.str.len > 0) {
-            if (v->u.str.len > TR_TICK_SIM_CHEST_NAME_MAX)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.chest name too long (chest load)");
-            c->has_name = 1;
-            c->name_len = (uint8_t)v->u.str.len;
-            memcpy(c->name, v->u.str.ptr, (size_t)v->u.str.len);
-        }
-        v = obj_field_mut(obj, "item");
-        if (v && v->kind == TR_CK_KIND_NULLABLE) v = v->u.inner;
-        if (!v || v->kind == TR_CK_KIND_NULL) continue;
-        if (v->kind != TR_CK_KIND_ARRAY && v->kind != TR_CK_KIND_LIST)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.chest[%d].item is not an array (chest load)",
-                                    (int)i);
-        for (j = 0; j < v->n && j < TR_TICK_SIM_CHEST_SLOTS; j++) {
-            tr_ck_value_t *it = chest_slot_obj(v, j);
+        rc = chest_capture_slot(sim, obj, i, c);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    return TR_TICK_OK;
+}
 
-            if (!it) continue;
-            if (chest_capture_item(&c->item[j], it) != TR_TICK_OK)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.chest[%d].item[%d] capture (chest load)",
-                                        (int)i, (int)j);
+/* Re-capture one Main.chest slot from the tree after a tree-side write
+ * (chest lane, intermediate step: writers still store through the tree while
+ * the readers read the typed copy). A slot the write turned null
+ * (Chest.DestroyChest Chest.cs 922) drops the typed entry; a slot the write
+ * filled (Chest.AfterPlacement_Hook Chest.cs:797) inserts it in index
+ * order. */
+int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr, *obj;
+    tr_tick_chest_t *c = NULL;
+    int32_t pos, k = 0;
+    int rc;
+
+    if (!sim) return TR_TICK_ERR_ARG;
+    if (!sim->ck) return TR_TICK_OK;
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest missing (chest recapture)");
+    arr = &f->value;
+    if (index < 0 || index >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] out of range (chest recapture)",
+                                (int)index);
+    for (k = 0; k < sim->chest.used; k++) {
+        if (sim->chest.slot[k].index == index) {
+            c = &sim->chest.slot[k];
+            break;
         }
     }
+    obj = chest_slot_obj(arr, index);
+    if (!obj) {
+        if (c) {
+            memmove(c, c + 1, (size_t)(sim->chest.used - k - 1) * sizeof(*c));
+            sim->chest.used--;
+        }
+        return TR_TICK_OK;
+    }
+    if (!c) {
+        if (sim->chest.used >= TR_TICK_SIM_CHEST_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest exceeds the typed cap (chest recapture)");
+        for (pos = 0; pos < sim->chest.used && sim->chest.slot[pos].index < index; pos++)
+            ;
+        memmove(&sim->chest.slot[pos + 1], &sim->chest.slot[pos],
+                (size_t)(sim->chest.used - pos) * sizeof(sim->chest.slot[0]));
+        sim->chest.used++;
+        c = &sim->chest.slot[pos];
+    }
+    rc = chest_capture_slot(sim, obj, index, c);
+    if (rc != TR_TICK_OK) return rc;
     return TR_TICK_OK;
 }
 
@@ -1742,6 +1831,24 @@ int tr_tick_sim_chest_store(tr_tick_sim_t *sim)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.chest[%d].y leaf (chest store)", (int)c->index);
         v->u.i32 = c->y;
+        /* Frame leaves (UpdateChestFrames Chest.cs:3418). */
+        v = obj_field_mut(obj, "frameCounter");
+        if (!v || v->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest[%d].frameCounter leaf (chest store)",
+                                    (int)c->index);
+        v->u.i32 = c->frame_counter;
+        v = obj_field_mut(obj, "eatingAnimationTime");
+        if (!v || v->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest[%d].eatingAnimationTime leaf (chest store)",
+                                    (int)c->index);
+        v->u.i32 = c->eating_animation_time;
+        v = obj_field_mut(obj, "frame");
+        if (!v || v->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest[%d].frame leaf (chest store)", (int)c->index);
+        v->u.i32 = c->frame;
         /* Name write-back is length-preserving for now: a rename (probe
          * chest_name is the only writer) still stores through the tree. */
         v = obj_field_mut(obj, "name");
@@ -1776,6 +1883,8 @@ int tr_tick_sim_chest_store(tr_tick_sim_t *sim)
             if (leaf && leaf->kind == TR_CK_KIND_I32) leaf->u.i32 = ti->net_id;
         }
     }
+    /* The tree now matches the typed copy again. */
+    sim->chest.dirty = 0;
     return TR_TICK_OK;
 }
 

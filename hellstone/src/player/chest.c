@@ -128,43 +128,31 @@ static const tr_ck_value_t *unwrap_obj(const tr_ck_value_t *v)
 }
 
 /* Chest.FindChest Chest.cs:711. */
+/* Typed-copy lookup: the occupied slot with the given index, or NULL. The
+ * table keeps Main.chest index order (chest_find returns the first match). */
+static tr_tick_chest_t *chest_typed(tr_tick_sim_t *sim, int32_t index)
+{
+    int32_t k;
+
+    for (k = 0; k < sim->chest.used; k++)
+        if (sim->chest.slot[k].index == index)
+            return &sim->chest.slot[k];
+    return NULL;
+}
+
 static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
 {
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *arr;
-    int32_t i;
-    int32_t n;
+    int32_t k;
 
     if (!sim || !sim->ck || !out)
         return TR_TICK_ERR_ARG;
     *out = -1;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    if (!f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "missing Main.chest collections");
-    arr = &f->value;
-    if (arr->kind == TR_CK_KIND_NULL)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.chest is not an array");
-    n = arr->n;
-    if (n > 8000)
-        n = 8000;
-    for (i = 0; i < n; i++) {
-        const tr_ck_value_t *obj;
-        const tr_ck_value_t *fx;
-        const tr_ck_value_t *fy;
-
-        obj = unwrap_obj(&arr->u.seq.items[i]);
-        if (!obj)
-            continue;
-        fx = obj_field(obj, "x");
-        fy = obj_field(obj, "y");
-        if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
-            continue;
-        if (fx->u.i32 == x && fy->u.i32 == y) {
-            *out = i;
+    /* Chest.FindChest: first occupied Main.chest slot at (x, y). Reads the
+     * typed copy (chest lane); tree writers mirror through
+     * tr_tick_sim_chest_recapture. */
+    for (k = 0; k < sim->chest.used; k++) {
+        if (sim->chest.slot[k].x == x && sim->chest.slot[k].y == y) {
+            *out = sim->chest.slot[k].index;
             return TR_TICK_OK;
         }
     }
@@ -172,35 +160,28 @@ static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
 }
 
 /* Chest.CanDestroyChest Chest.cs 886-902 (world lane): false when the chest
- * at (x, y) holds any item. */
+ * at (x, y) holds any item. Reads the typed copy (chest lane). */
 int tr_player_chest_can_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
     int32_t num = -1, j;
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *obj, *items;
+    tr_tick_chest_t *c;
     int rc;
 
     *ok = 1;
     rc = chest_find(sim, x, y, &num);
     if (rc != TR_TICK_OK || num < 0)
         return rc;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    obj = unwrap_obj(&f->value.u.seq.items[num]);
-    items = obj ? obj_field(obj, "item") : NULL;
-    if (items && items->kind == TR_CK_KIND_NULLABLE)
-        items = items->u.inner;
-    if (!items || (items->kind != TR_CK_KIND_ARRAY && items->kind != TR_CK_KIND_LIST))
+    c = chest_typed(sim, num);
+    if (!c)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Chest.cs:893",
                                 (int)num);
-    for (j = 0; j < items->n && j < 40; j++) {
-        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[j]);
-        const tr_ck_value_t *t, *st;
-        if (!it)
-            continue;
-        t = obj_field(it, "type");
-        st = obj_field(it, "stack");
-        if (t && st && t->kind == TR_CK_KIND_I32 && st->kind == TR_CK_KIND_I32
-            && t->u.i32 > 0 && st->u.i32 > 0) {
+    if (!c->has_items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d].item Chest.cs:893",
+                                (int)num);
+    for (j = 0; j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+        const tr_tick_chest_item_t *it = &c->item[j];
+
+        if (it->present && it->type > 0 && it->stack > 0) {
             *ok = 0;
             return TR_TICK_OK;
         }
@@ -245,6 +226,11 @@ int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survi
                                     "Main.chest has no null slot Chest.cs 922");
         arr->u.seq.items[num] = arr->u.seq.items[j];
         tr_tick_collections_touch(sim->ck, "Main.chest");
+        /* Tree write mirrors into the typed copy (chest lane): the slot is
+         * null now, so the recapture drops the entry. */
+        rc = tr_tick_sim_chest_recapture(sim, num);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (sim->players[sim->world.my_player].chest == num)
             sim->players[sim->world.my_player].chest = -1;
         return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
@@ -423,37 +409,20 @@ int tr_player_sign_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int chest_name_empty(tr_tick_sim_t *sim, int32_t index, int *empty,
                             int32_t *name_slot)
 {
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *arr;
-    const tr_ck_value_t *obj;
-    const tr_ck_value_t *name;
+    const tr_tick_chest_t *c;
 
     *empty = 1;
     if (!sim || !sim->ck || index < 0)
         return TR_TICK_OK;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+    /* Main.chest[index].name from the typed copy (chest lane). */
+    c = chest_typed(sim, index);
+    if (!c || !c->has_name || c->name_len <= 0)
         return TR_TICK_OK;
-    arr = &f->value;
-    if (index >= arr->n)
-        return TR_TICK_OK;
-    obj = unwrap_obj(&arr->u.seq.items[index]);
-    if (!obj)
-        return TR_TICK_OK;
-    name = obj_field(obj, "name");
-    if (!name)
-        return TR_TICK_OK;
-    if (name->kind == TR_CK_KIND_NULL) {
-        *empty = 1;
-        return TR_TICK_OK;
-    }
-    if (name->kind != TR_CK_KIND_STRING)
-        return TR_TICK_OK;
-    *empty = (name->u.str.len <= 0);
+    *empty = 0;
     /* cursorItemIconText = Main.chest[num3].name Player.cs:28631 /
      * Player.cs:25939 (dresser). */
-    if (!*empty && name_slot) {
-        if (tr_tick_sim_intern(sim, name->u.str.ptr, name->u.str.len,
+    if (name_slot) {
+        if (tr_tick_sim_intern(sim, c->name, c->name_len,
                                name_slot) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "string intern failed for chest UI text");
@@ -1588,6 +1557,11 @@ static int big_mimic_summon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t nu
                 return rc;
         }
         tr_tick_collections_touch(sim->ck, "Main.chest");
+        /* Tree write mirrors into the typed copy (chest lane): all 40 items
+         * are new Item() now. */
+        rc = tr_tick_sim_chest_recapture(sim, num);
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = tr_player_chest_destroy(sim, x, y, &survive);
         if (rc != TR_TICK_OK)
             return rc;
@@ -1648,10 +1622,8 @@ static int big_mimic_summon(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t nu
  * nothing else, and the summon runs (big_mimic_summon, world lane). */
 int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon)
 {
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *obj;
-    const tr_ck_value_t *items;
     const tr_world_t *w;
+    tr_tick_chest_t *c;
     int32_t num;
     int32_t cx, cy;
     int32_t num2 = 0, num3 = 0, num4 = 0;
@@ -1664,34 +1636,28 @@ int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *sum
     rc = chest_find(sim, x, y, &num);
     if (rc != TR_TICK_OK || num < 0)
         return rc;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    obj = unwrap_obj(&f->value.u.seq.items[num]);
-    if (!obj)
+    /* Item scan from the typed copy (chest lane). */
+    c = chest_typed(sim, num);
+    if (!c)
         return TR_TICK_OK;
     if (!tr_player_chest_xy(sim, num, &cx, &cy))
         return TR_TICK_OK;
-    items = obj_field(obj, "item");
-    if (!items || items->kind != TR_CK_KIND_ARRAY)
+    if (!c->has_items)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array NPC.cs 58820");
     w = &sim->ck->world;
-    for (i = 0; i < 40 && i < items->n; i++) {
-        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[i]);
-        const tr_ck_value_t *tv;
-        const tr_ck_value_t *sv;
+    for (i = 0; i < TR_TICK_SIM_CHEST_SLOTS; i++) {
+        const tr_tick_chest_item_t *it = &c->item[i];
         uint16_t ct = tile_type_at(w, cx, cy);
         int32_t fx36 = (int32_t)tile_frame_x(w, cx, cy) / 36;
-        if (!it)
-            continue;
-        tv = obj_field(it, "type");
-        sv = obj_field(it, "stack");
-        if (!tv || tv->kind != TR_CK_KIND_I32 || tv->u.i32 <= 0)
+
+        if (!it->present || it->type <= 0)
             continue;
         if (!tr_tile_sets_basic_chest((int32_t)ct) || (ct == 21 && fx36 >= 5 && fx36 <= 6))
             continue;
-        if (tv->u.i32 == 3092)
-            num2 += (sv && sv->kind == TR_CK_KIND_I32) ? sv->u.i32 : 0;
-        else if (tv->u.i32 == 3091)
-            num3 += (sv && sv->kind == TR_CK_KIND_I32) ? sv->u.i32 : 0;
+        if (it->type == 3092)
+            num2 += it->stack;
+        else if (it->type == 3091)
+            num3 += it->stack;
         else
             num4++;
     }
@@ -1831,6 +1797,10 @@ int tr_player_chest_set_item(tr_tick_sim_t *sim, int32_t chest, int32_t slot, in
     if (rc != TR_TICK_OK)
         return rc;
     tr_tick_collections_touch(sim->ck, "Main.chest");
+    /* Tree write mirrors into the typed copy (chest lane). */
+    rc = tr_tick_sim_chest_recapture(sim, chest);
+    if (rc != TR_TICK_OK)
+        return rc;
     return TR_TICK_OK;
 }
 
@@ -1897,6 +1867,10 @@ int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
         rc = use_gas_trap_in_chest(sim, (tr_ck_value_t *)items, chest_x, chest_y, j, num2, num3);
         if (rc != TR_TICK_OK)
             return rc;
+        /* Tree write mirrors into the typed copy (chest lane). */
+        rc = tr_tick_sim_chest_recapture(sim, num);
+        if (rc != TR_TICK_OK)
+            return rc;
         {
             int32_t ps = -1;
 
@@ -1917,26 +1891,9 @@ typedef struct {
     tr_ck_value_t items[TR_TICK_SIM_PLAYER_CAP];
 } chest_in_use_pool_t;
 
-static int ck_i32_get(const tr_ck_value_t *obj, const char *name, int32_t *out)
-{
-    const tr_ck_value_t *f = obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return 0;
-    *out = f->u.i32;
-    return 1;
-}
-
-static void ck_i32_set(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = tr_ck_obj_field_fast(obj, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
-}
-
 int tr_world_update_chest_frames(tr_tick_sim_t *sim)
 {
     tr_ck_field_t *fu = NULL;
-    tr_ck_field_t *fc;
     tr_ck_value_t *set;
     chest_in_use_pool_t *pool;
     int32_t used[TR_TICK_SIM_PLAYER_CAP];
@@ -1977,20 +1934,15 @@ int tr_world_update_chest_frames(tr_tick_sim_t *sim)
             set->u.seq.lengths[0] = n;
     }
     sim->world.chest_chest_in_use = n;
-    fc = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
-    if (!fc || fc->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing Chest.cs:3418");
-    for (j = 0; j < 8000 && j < fc->value.n; j++) {
-        tr_ck_value_t *c = (tr_ck_value_t *)unwrap_obj(&fc->value.u.seq.items[j]);
-        int32_t fcnt = 0, eat = 0, frame = 0;
+    /* Frame step over the typed copy (chest lane); the write-back happens in
+     * tr_tick_sim_chest_store when the sim is next stored. */
+    for (j = 0; j < sim->chest.used; j++) {
+        tr_tick_chest_t *c = &sim->chest.slot[j];
+        int32_t fcnt = c->frame_counter, eat = c->eating_animation_time, frame = c->frame;
         int in_use = 0;
-        if (!c)
-            continue;
-        if (!ck_i32_get(c, "frameCounter", &fcnt) || !ck_i32_get(c, "eatingAnimationTime", &eat)
-            || !ck_i32_get(c, "frame", &frame))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d] frame fields", (int)j);
+
         for (k = 0; k < n; k++)
-            if (used[k] == j)
+            if (used[k] == c->index)
                 in_use = 1;
         if (!in_use && fcnt == 0 && eat == 0 && frame == 0)
             continue; /* every step below keeps a closed, idle chest as is */
@@ -2007,34 +1959,27 @@ int tr_world_update_chest_frames(tr_tick_sim_t *sim)
         if (fcnt > 10)
             fcnt = 10;
         frame = fcnt == 0 ? 0 : fcnt == 10 ? 2 : 1;
-        ck_i32_set(c, "frameCounter", fcnt);
-        ck_i32_set(c, "eatingAnimationTime", eat);
-        ck_i32_set(c, "frame", frame);
+        c->frame_counter = fcnt;
+        c->eating_animation_time = eat;
+        c->frame = frame;
+        sim->chest.dirty = 1;
     }
     return TR_TICK_OK;
 }
 
-/* Main.chest[index] != null; *x, *y get its position. */
+/* Main.chest[index] != null; *x, *y get its position (typed copy, chest
+ * lane). */
 int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *obj;
-    const tr_ck_value_t *fx;
-    const tr_ck_value_t *fy;
+    const tr_tick_chest_t *c;
+
     if (!sim || !sim->ck || index < 0)
         return 0;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY || index >= f->value.n)
+    c = chest_typed(sim, index);
+    if (!c)
         return 0;
-    obj = unwrap_obj(&f->value.u.seq.items[index]);
-    if (!obj)
-        return 0;
-    fx = obj_field(obj, "x");
-    fy = obj_field(obj, "y");
-    if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
-        return 0;
-    *x = fx->u.i32;
-    *y = fy->u.i32;
+    *x = c->x;
+    *y = c->y;
     return 1;
 }
 
@@ -2057,24 +2002,19 @@ typedef struct {
 
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
 {
-    /* Chest.FindEmptyChest Chest.cs:748. */
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *arr;
+    /* Chest.FindEmptyChest Chest.cs:748 (typed copy, chest lane): an
+     * occupied slot at (x, y) returns -1, else the first null slot. */
     int32_t i;
     int32_t num = -1;
+    int32_t used_i = 0;
 
     *out = -1;
-    f = find_field(&sim->ck->bin_section[3], "Main.chest");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing FindEmptyChest");
-    arr = &f->value;
-    for (i = 0; i < 8000 && i < arr->n; i++) {
-        const tr_ck_value_t *obj = unwrap_obj(&arr->u.seq.items[i]);
-        if (obj) {
-            const tr_ck_value_t *fx = obj_field(obj, "x");
-            const tr_ck_value_t *fy = obj_field(obj, "y");
-            if (fx && fy && fx->kind == TR_CK_KIND_I32 && fy->kind == TR_CK_KIND_I32
-                && fx->u.i32 == x && fy->u.i32 == y)
+    for (i = 0; i < 8000 && i < sim->chest.n; i++) {
+        const tr_tick_chest_t *c = (used_i < sim->chest.used
+                                        ? &sim->chest.slot[used_i] : NULL);
+        if (c && c->index == i) {
+            used_i++;
+            if (c->x == x && c->y == y)
                 return TR_TICK_OK;
         } else if (num == -1) {
             num = i;
@@ -2220,6 +2160,10 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
         arr->u.seq.items[num] = *obj;
     }
     tr_tick_collections_touch(sim->ck, "Main.chest");
+    /* Tree write mirrors into the typed copy (chest lane). */
+    rc = tr_tick_sim_chest_recapture(sim, num);
+    if (rc != TR_TICK_OK)
+        return rc;
     return TR_TICK_OK;
 }
 
