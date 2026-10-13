@@ -86,3 +86,37 @@ rule-10 sample sweep (JOBS=4) 72 clean lines, FAIL 0, no new UNIMPLEMENTED;
 full_cpu attribution (1000x8) fk-golem s3 Main.chest 2 pages (unchanged),
 Main.sign unchanged (11 pages).
 <!-- /ai -->
+collections field from the tree, including Main.chest, and the pack is
+retained after that (Main.chest is not in collections_field_always_repack
+and no writer makes it sticky). Next: stop that first-store encode touching
+the tree — either pre-build the Main.chest retained pack at load time
+(before the attribution window, bytes identical) or add a typed pre encoder
+(col_pre_fn hook, tick_checkpoint.c ~6749/7044). Writers that make the field
+sticky still re-encode from the tree; converting them is the step after.
+Committed 614924bb on glm/chest. Evidence: make -j8 test 462 PASS / 0 FAIL;
+rule-10 sample sweep (JOBS=4) 72 clean lines, FAIL 0, no new UNIMPLEMENTED;
+full_cpu attribution (1000x8) fk-golem s3 Main.chest 2 pages (unchanged),
+Main.sign unchanged (11 pages).
+<!-- /ai -->
+<!-- ai: GLM-5.3 -->
+Round 5 (2026-10-12): the remaining 2 Main.chest pages are page-sharing
+artifacts of the dust path, not chest access. Built an instrumented
+full_cpu (scratch/chest/full_cpu_instr.c, private copy of
+stardust/world/full_cpu.c) that marks every block of the Main.chest tree
+value and prints a backtrace + owner for each fault on a page hosting a
+Main.chest block (FC_TRACE_CHEST=1). Result, 1000 ticks, all four
+scenarios (fk-golem, base-v2, arena-eow-day, wl-bloodmoon): exactly 2
+touches, both real=0 (fault address inside NO Main.chest block); owners
+are "s3 fields" (touched by tr_world_draw_dust_kill in the client frame)
+and "s3 Main.dust" (touched by tr_npc_dust_new). So during a tick no code
+reads or writes Main.chest through the checkpoint tree; the attribution
+line persists only because fc_attrib attributes at 4 KB page granularity
+and Main.chest's tree blocks share those pages with dust blocks. The line
+disappears when the dust lane flattens Main.dust (1206 pages), or if the
+measure moves to exact-access attribution (the SIGSEGV fault address is
+already exact; fc_attrib could label by containing block, not page).
+No code change this round; chest conversion is complete. Remaining for
+the lane: Main.sign 11 pages (fk-golem/wl-bloodmoon) has real tick-time
+readers: ai_style_017.c ReadSign (collections_field "Main.sign"),
+chest.c sign helpers (find_field "Main.sign" x2), player_update_full.c
+6434. Next: typed Main.sign in tr_tick_sim_t (text inline, cap the
