@@ -10786,3 +10786,49 @@ thin over 8,547 64-tile strips, so paged copy-on-write would cost about
 s_ammo_prop_fresh site: at 512 worlds, 8,633 world-ticks/s over 300
 ticks, 6,519 over 2,000, with 258 of 512 worlds stopped there by 2,000.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: the item-setup cold site, three silent GPU bugs, liquid +10%
+
+Commit 709b0a56 (stardust/world, hellstone liquid.c).
+
+The cold site that stopped half the scripted worlds within 2,000 ticks
+(tr_item_apply_defaults writing the process-wide s_ammo_prop_fresh) is now
+a per-env scratch global, reset in k_seed as tr_tick_sim_load resets it on
+the CPU. Running past it exposed three GPU-only faults, each found by the
+512-world x 2,000-tick compare:
+
+- snprintf was `#define snprintf(...) 0` in device code. Death texts came
+  out empty and deduplicated into an existing empty string, so the GPU
+  interned one string fewer (38 worlds differed). Now a device snprintf
+  (variadic template, no C varargs) prints the integer, character and
+  string conversions as glibc does; floating conversions end the env (cold
+  site 5).
+- The per-env scratch buffer was zeroed once per process. A world that
+  went cold inside a worldgen attach left it attached, and the replay pass
+  reused the stale view (12 worlds' gen_rand differed). It is now zeroed
+  before every pass.
+- The tick's store wrote a changed field of Main.player[0] into the shared
+  tree (caught fail-closed: SHARED TREE WRITTEN). The export now keeps the
+  local player's whole tree object per env: about 350 item objects
+  (inventory, armor, dyes, four banks, three loadouts), 2.3 MB per world.
+  The store rewrites every bound field, and gameplay can change any of
+  them, so the scripted run's write set is not a safe guide. Every env's
+  private blocks are now one allocation (separate 2.3 MB cudaMallocs were
+  rounded to 4 MB).
+
+Making fflush a device no-op un-colded seven functions and one called
+through a missing device body (the kernel jumped to address 0); reverted.
+The KillTile path those 12 worlds reach is unimplemented in the C port.
+
+Liquid: AddWater's early-out tests are inline (most calls hit a tile that
+is queued or dry), AddNeighbors reads each neighbour once, and the spread
+step reads cells x - 3 .. x + 3 of its row once before its first write.
+1,024 worlds x 100 ticks: 14,210 to 15,671 world-ticks/s.
+
+Gates: base-v2 32 x 300 and ten scenarios match both the CPU and a CPU
+built at 97fca367; base-v2 512 worlds x 2,000 ticks match the CPU
+(1,021,734 ticks; the 12 worlds that reach KillTile stop there). Per world
+now about 12.3 MB; the 3090 holds 1,600 worlds at 22,521 world-ticks/s
+(1,920 fit before the player copy, at 23,431).
+<!-- /ai -->

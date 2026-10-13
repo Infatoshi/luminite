@@ -132,3 +132,10 @@ tick's cost is half world-wide liquid; the next levers are the cold
 s_ammo_prop_fresh site (half the scripted worlds reach it within 2,000
 ticks) and fewer instructions per liquid entry.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Status 2026-10-13, evening: scripted worlds now run 2,000 ticks on the GPU
+byte-identical to the CPU (512 worlds); the local player's tree object is
+per world, so a policy's deaths and item moves cannot void a batch. 1,600
+worlds on the 3090 at 22,521 world-ticks/s.
+<!-- /ai -->
