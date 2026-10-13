@@ -1863,16 +1863,26 @@ int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     return gore_new_slot(sim, x, y, vx, vy, type, scale, out_slot);
 }
 
-/* Main.gore[slot] vec2 field get/set; slot 600 is the spare entry. */
+/* Main.gore[slot] vec2 field get/set; slot 600 is the spare entry. The get
+ * reads the typed sim->gores pool (kept identical to the tree after every
+ * tree write); callers only ever ask for "position" or "velocity". */
 int tr_npc_gore_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float *x,
                          float *y)
 {
-    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    const float *v;
 
     *x = 0.0f;
     *y = 0.0f;
-    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n)
-        ck_get_vec2(&f->value.u.seq.items[slot], name, x, y);
+    if (slot < 0 || slot > TR_TICK_CS_MAX_GORE)
+        return TR_TICK_OK;
+    if (strcmp(name, "position") == 0)
+        v = sim->gores[slot].position;
+    else if (strcmp(name, "velocity") == 0)
+        v = sim->gores[slot].velocity;
+    else
+        return TR_TICK_OK;
+    *x = v[0];
+    *y = v[1];
     return TR_TICK_OK;
 }
 
