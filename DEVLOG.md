@@ -10651,3 +10651,33 @@ keeping tree and typed copies in sync and finished with one atomic flip, as
 gore did.
 <!-- /ai -->
 
+
+<!-- ai: Claude -->
+## 2026-10-12: the tick's working set, and one shared world
+
+`full_cpu hot SCEN TICKS ENVS` (stardust/world/full_cpu.c) records what the
+tick touches: 4 KB page protection on the sim, the five tile arrays and the
+tree arena, reset every tick; `FC_HOT_EXACT=1` also records every tile array
+access at tile grain (fault, single step, protect again); `FC_HOT_PC` names
+the code. base-v2, fk-golem and wl-bloodmoon, 4 worlds x 300 ticks each,
+agree within a few percent. base-v2:
+
+- Of 585 MB per world (sim 26.4, tiles 72, tree 487), the run touched
+  50.5 MB at page grain; the tree 0.36 MB, the sim 6.9 MB.
+- Tiles at tile grain: 12,100 touched and 1,133 written per tick (0.24% of
+  5.04M), 111,180 touched (2.2%) and 22,362 written over the run. Only
+  24,314 of the touched tiles lie within 100x60 of the player. The rest is
+  Liquid.UpdateLiquid working its list across the whole map (no RNG in
+  liquid.c); lighting is the other big reader, near the player.
+- Page grain hides this: the same scattered tiles touch 65% of the state
+  array's pages, and the sim reads 6.6 MB a tick because loops visit every
+  slot (portal_try walks 1,000 projectiles, the players array is 17 MB for
+  256 slots of which the game uses one).
+- All 2,042 scenario checkpoints are the same 4200x1200 world: the 64x64
+  tile chunk store holds 2,126 distinct chunks against 1,254 per world; the
+  median checkpoint's tiles equal the per-position majority, p90 differs in
+  4 chunks, the worst in 156.
+
+So tiles need one shared read-only base per GPU plus a small per-world
+delta, not 72 MB per world.
+<!-- /ai -->

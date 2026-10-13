@@ -711,6 +711,500 @@ static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages)
     }
 }
 
+/* full_cpu hot SCENARIO TICKS ENVS: the working set of the tick. The sim
+ * struct, the five tile arrays, the side pools and the tree arena start
+ * with no access; the first touch of a 4 KB page faults and is recorded as
+ * a read (then the page is read-only), a write fault upgrades it to
+ * written. After every tick all pages go back to no access, so the counts
+ * are per tick as well as over the run. */
+#define FH_MAXR 80
+typedef struct {
+    const char *name;
+    const uint8_t *base; /* the array itself (lo is its first whole page) */
+    uint8_t *lo;
+    size_t pages;
+    uint8_t *now;    /* this tick: 0, 1 read, 2 written */
+    uint8_t *ever;   /* over the run, max of now */
+    double sum_r, sum_w;
+    size_t max_r, max_w;
+} fh_region_t;
+static fh_region_t g_fh[FH_MAXR];
+static int g_nfh;
+/* First touches per (code address, region group 0 sim, 1 tiles, 2 other). */
+#define FH_NPC 8192
+static struct { uintptr_t pc; int grp; long n; } g_fh_pc[FH_NPC];
+#include <execinfo.h>
+#include <ucontext.h>
+#ifdef REG_RIP
+#define FH_RIP(u) ((u)->uc_mcontext.gregs[REG_RIP])
+#else
+#define FH_RIP(u) ((u)->uc_mcontext.__gregs[16]) /* REG_RIP without _GNU_SOURCE */
+#endif
+#define FH_EFL(u) ((u)->uc_mcontext.__gregs[17]) /* REG_EFL */
+
+static void fh_tally(uintptr_t pc, int grp)
+{
+    size_t h = (pc * 0x9e3779b97f4a7c15ull + (size_t)grp) >> 51, k;
+    for (k = 0; k < FH_NPC; k++) {
+        size_t j = (h + k) % FH_NPC;
+        if (g_fh_pc[j].n == 0) {
+            g_fh_pc[j].pc = pc;
+            g_fh_pc[j].grp = grp;
+        }
+        if (g_fh_pc[j].pc == pc && g_fh_pc[j].grp == grp) {
+            g_fh_pc[j].n++;
+            return;
+        }
+    }
+}
+
+/* FC_HOT_EXACT=1: every access to a tile array is recorded at tile grain
+ * (fault, unprotect, single-step, protect again). */
+static int g_fh_exact;
+static uint8_t *g_fh_tile_now, *g_fh_tile_ever; /* bit 1 read, bit 2 written */
+static size_t g_fh_ntiles;
+static uint32_t *g_fh_list;
+static double g_fh_tsum[3];
+static size_t g_fh_tmax[3];
+static size_t g_fh_nlist, g_fh_caplist;
+static uint8_t *g_fh_pend[4];
+static int g_fh_npend;
+static const size_t g_fh_el[6] = {0, 2, 2, 2, 1, 8};
+
+static void fh_add(const char *name, const void *p, size_t bytes)
+{
+    uintptr_t lo = ((uintptr_t)p + 4095) & ~(uintptr_t)4095;
+    uintptr_t hi = ((uintptr_t)p + bytes) & ~(uintptr_t)4095;
+    fh_region_t *r;
+    if (hi <= lo || g_nfh == FH_MAXR)
+        return;
+    r = &g_fh[g_nfh++];
+    memset(r, 0, sizeof(*r));
+    r->name = name;
+    r->base = p;
+    r->lo = (uint8_t *)lo;
+    r->pages = (hi - lo) / 4096;
+    r->now = calloc(r->pages, 1);
+    r->ever = calloc(r->pages, 1);
+}
+
+static void fh_fault(int sig, siginfo_t *si, void *ctx)
+{
+    uintptr_t a = (uintptr_t)si->si_addr;
+    int i;
+    for (i = 0; i < g_nfh; i++) {
+        fh_region_t *r = &g_fh[i];
+        if (a >= (uintptr_t)r->lo && a < (uintptr_t)r->lo + r->pages * 4096) {
+            size_t pg = (a - (uintptr_t)r->lo) / 4096;
+            uintptr_t pc = (uintptr_t)((ucontext_t *)ctx)->uc_mcontext.__gregs[16];
+            if (pc < (uintptr_t)&__executable_start || pc >= (uintptr_t)&etext) {
+                /* In libc (memcpy, memset): the first caller in the binary. */
+                void *bt[8];
+                int nb = backtrace(bt, 8), q;
+                for (q = 1; q < nb; q++)
+                    if ((uintptr_t)bt[q] >= (uintptr_t)&__executable_start && (uintptr_t)bt[q] < (uintptr_t)&etext) {
+                        pc = (uintptr_t)bt[q] - 1;
+                        break;
+                    }
+            }
+            fh_tally(pc, i == 0 ? 0 : i <= 5 ? 1 : 2);
+            if (g_fh_exact && i >= 1 && i <= 5) {
+                /* The array start is the region start rounded down: the
+                 * arrays are page aligned (mmap). */
+                size_t tile = (a - (uintptr_t)r->base) / g_fh_el[i];
+                int wr = (((ucontext_t *)ctx)->uc_mcontext.__gregs[19] & 2) != 0; /* REG_ERR bit 1: write */
+                if (tile < g_fh_ntiles) {
+                    if (!g_fh_tile_now[tile] && g_fh_nlist < g_fh_caplist)
+                        g_fh_list[g_fh_nlist++] = (uint32_t)tile;
+                    g_fh_tile_now[tile] |= wr ? 3 : 1;
+                }
+                r->now[pg] = r->now[pg] == 2 || wr ? 2 : 1;
+                mprotect(r->lo + pg * 4096, 4096, PROT_READ | PROT_WRITE);
+                if (g_fh_npend < 4)
+                    g_fh_pend[g_fh_npend++] = r->lo + pg * 4096;
+                FH_EFL((ucontext_t *)ctx) |= 0x100; /* trap flag: step one instruction */
+                return;
+            }
+            if (r->now[pg] == 0) {
+                r->now[pg] = 1;
+                mprotect(r->lo + pg * 4096, 4096, PROT_READ);
+            } else {
+                r->now[pg] = 2;
+                mprotect(r->lo + pg * 4096, 4096, PROT_READ | PROT_WRITE);
+            }
+            return;
+        }
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void fh_trap(int sig, siginfo_t *si, void *ctx)
+{
+    int k;
+    (void)sig;
+    (void)si;
+    for (k = 0; k < g_fh_npend; k++)
+        mprotect(g_fh_pend[k], 4096, PROT_NONE);
+    g_fh_npend = 0;
+    FH_EFL((ucontext_t *)ctx) &= ~0x100;
+}
+
+static void fh_protect(void)
+{
+    int i;
+    for (i = 0; i < g_nfh; i++)
+        mprotect(g_fh[i].lo, g_fh[i].pages * 4096, PROT_NONE);
+}
+
+static void fh_unprotect(void)
+{
+    int i;
+    for (i = 0; i < g_nfh; i++)
+        mprotect(g_fh[i].lo, g_fh[i].pages * 4096, PROT_READ | PROT_WRITE);
+}
+
+/* Sim members for attribution of sim pages. */
+#define FH_M(m) {#m, offsetof(tr_tick_sim_t, m), sizeof(((tr_tick_sim_t *)0)->m)}
+static const struct { const char *name; size_t off, size; } g_fh_members[] = {
+    FH_M(world), FH_M(players), FH_M(npcs), FH_M(projectiles), FH_M(items), FH_M(gores),
+    FH_M(main_draws), FH_M(gen_draws), FH_M(str_buf), FH_M(bestiary), FH_M(chest), FH_M(sign),
+    FH_M(light), FH_M(dust_custom), FH_M(dust), FH_M(liquid_state), FH_M(client), FH_M(scene_cache),
+    FH_M(skies), FH_M(waterfall), FH_M(pack_fp_player), FH_M(pack_fp_npc), FH_M(pack_fp_proj),
+    FH_M(pack_fp_item), FH_M(mount_drill), FH_M(player_damage), FH_M(player_knockback),
+};
+#undef FH_M
+
+static int fc_hot(int32_t ticks, int32_t envs)
+{
+    const tr_world_t *w = &g_fc_ck.world;
+    size_t n = (size_t)w->width * (size_t)w->height;
+    struct sigaction sa;
+    int32_t e, i;
+    size_t k;
+    long total_ticks = 0;
+    int px_min = 1 << 30, px_max = -1, py_min = 1 << 30, py_max = -1;
+
+    fh_add("sim", g_fc_sim, sizeof(*g_fc_sim));
+    fh_add("tile_type", w->tile_type, n * sizeof(*w->tile_type));
+    fh_add("wall_type", w->wall_type, n * sizeof(*w->wall_type));
+    fh_add("liquid", w->liquid, n * sizeof(*w->liquid));
+    fh_add("visibility", w->visibility, n * sizeof(*w->visibility));
+    fh_add("state", w->state, n * sizeof(*w->state));
+    for (i = 0; i < TR_TICK_SIM_POOL_IDS; i++)
+        if (g_fc_sim->pool_ptr[i] && g_fc_sim->pool_size[i] >= 4096) {
+            static char nm[64][16];
+            snprintf(nm[i], sizeof(nm[i]), "pool %d", i);
+            fh_add(nm[i], g_fc_sim->pool_ptr[i], g_fc_sim->pool_size[i]);
+        }
+    fh_add("tree arena", g_fc_arena.base, g_fc_arena.used);
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = fh_fault;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    g_fh_exact = getenv("FC_HOT_EXACT") != NULL;
+    if (g_fh_exact) {
+        sa.sa_sigaction = fh_trap;
+        sigaction(SIGTRAP, &sa, NULL);
+        g_fh_ntiles = n;
+        g_fh_tile_now = calloc(n, 1);
+        g_fh_tile_ever = calloc(n, 1);
+        g_fh_caplist = 1u << 24;
+        g_fh_list = malloc(g_fh_caplist * sizeof(uint32_t));
+    }
+    for (e = 0; e < envs; e++) {
+        pid_t c = fork();
+        if (c == 0) {
+            int32_t t;
+            memset(g_fh_pc, 0, sizeof(g_fh_pc));
+            memset(g_fh_tsum, 0, sizeof(g_fh_tsum));
+            memset(g_fh_tmax, 0, sizeof(g_fh_tmax));
+            for (i = 0; i < g_nfh; i++) {
+                g_fh[i].sum_r = g_fh[i].sum_w = 0;
+                g_fh[i].max_r = g_fh[i].max_w = 0;
+            }
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            for (t = 0; t < ticks; t++) {
+                int rc;
+                fh_protect();
+                rc = fc_tick(g_fc_sim, e, t);
+                fh_unprotect();
+                if (g_fh_exact) {
+                    /* Tiles and 16x16 chunks this tick. */
+                    static uint8_t *ch;
+                    size_t q, nt = 0, nw = 0, nc = 0;
+                    int H = w->height, cw = (w->width + 15) / 16, chh = (H + 15) / 16;
+                    if (!ch)
+                        ch = calloc((size_t)cw * chh, 1);
+                    for (q = 0; q < g_fh_nlist; q++) {
+                        uint32_t id = g_fh_list[q];
+                        size_t c = (size_t)(id / H / 16) * chh + (id % H) / 16;
+                        nt++;
+                        nw += (g_fh_tile_now[id] & 2) != 0;
+                        if (!ch[c]) {
+                            ch[c] = 1;
+                            nc++;
+                        }
+                        g_fh_tile_ever[id] |= g_fh_tile_now[id];
+                    }
+                    for (q = 0; q < g_fh_nlist; q++) {
+                        uint32_t id = g_fh_list[q];
+                        g_fh_tile_now[id] = 0;
+                        ch[(size_t)(id / H / 16) * chh + (id % H) / 16] = 0;
+                    }
+                    g_fh_nlist = 0;
+                    g_fh_tsum[0] += nt;
+                    g_fh_tsum[1] += nw;
+                    g_fh_tsum[2] += nc;
+                    if (nt > g_fh_tmax[0]) g_fh_tmax[0] = nt;
+                    if (nw > g_fh_tmax[1]) g_fh_tmax[1] = nw;
+                    if (nc > g_fh_tmax[2]) g_fh_tmax[2] = nc;
+                }
+                for (i = 0; i < g_nfh; i++) {
+                    fh_region_t *r = &g_fh[i];
+                    size_t nr = 0, nw = 0;
+                    for (k = 0; k < r->pages; k++) {
+                        nr += r->now[k] != 0;
+                        nw += r->now[k] == 2;
+                        if (r->now[k] > r->ever[k])
+                            r->ever[k] = r->now[k];
+                        r->now[k] = 0;
+                    }
+                    r->sum_r += (double)nr;
+                    r->sum_w += (double)nw;
+                    if (nr > r->max_r)
+                        r->max_r = nr;
+                    if (nw > r->max_w)
+                        r->max_w = nw;
+                }
+                {
+                    /* Player tile position, for where the hot tiles sit. */
+                    int px = (int)(g_fc_sim->players[0].position.x / 16.0f);
+                    int py = (int)(g_fc_sim->players[0].position.y / 16.0f);
+                    if (px < px_min) px_min = px;
+                    if (px > px_max) px_max = px;
+                    if (py < py_min) py_min = py;
+                    if (py > py_max) py_max = py;
+                }
+                if (rc)
+                    break;
+            }
+            {
+                char path[64];
+                FILE *f;
+                snprintf(path, sizeof(path), "/dev/shm/fc_hot_%d", (int)getpid());
+                f = fopen(path, "wb");
+                fwrite(&t, sizeof(t), 1, f);
+                fwrite(&px_min, sizeof(int), 1, f);
+                fwrite(&px_max, sizeof(int), 1, f);
+                fwrite(&py_min, sizeof(int), 1, f);
+                fwrite(&py_max, sizeof(int), 1, f);
+                for (i = 0; i < g_nfh; i++) {
+                    fwrite(&g_fh[i].sum_r, sizeof(double), 2, f);
+                    fwrite(&g_fh[i].max_r, sizeof(size_t), 2, f);
+                    fwrite(g_fh[i].ever, 1, g_fh[i].pages, f);
+                }
+                fwrite(g_fh_pc, sizeof(g_fh_pc), 1, f);
+                if (g_fh_exact) {
+                    fwrite(g_fh_tsum, sizeof(g_fh_tsum), 1, f);
+                    fwrite(g_fh_tmax, sizeof(g_fh_tmax), 1, f);
+                    fwrite(g_fh_tile_ever, 1, n, f);
+                }
+                fclose(f);
+            }
+            _exit(0);
+        }
+        waitpid(c, NULL, 0);
+        {
+            char path[64];
+            FILE *f;
+            int32_t t;
+            int b[4];
+            snprintf(path, sizeof(path), "/dev/shm/fc_hot_%d", (int)c);
+            f = fopen(path, "rb");
+            if (!f || fread(&t, sizeof(t), 1, f) != 1 || fread(b, sizeof(int), 4, f) != 4) {
+                fprintf(stderr, "env %d: no result\n", e);
+                return 1;
+            }
+            total_ticks += t;
+            if (b[0] < px_min) px_min = b[0];
+            if (b[1] > px_max) px_max = b[1];
+            if (b[2] < py_min) py_min = b[2];
+            if (b[3] > py_max) py_max = b[3];
+            for (i = 0; i < g_nfh; i++) {
+                fh_region_t *r = &g_fh[i];
+                double s2[2];
+                size_t m2[2];
+                uint8_t *ev = malloc(r->pages);
+                if (fread(s2, sizeof(double), 2, f) != 2 || fread(m2, sizeof(size_t), 2, f) != 2
+                    || fread(ev, 1, r->pages, f) != r->pages)
+                    return 1;
+                r->sum_r += s2[0];
+                r->sum_w += s2[1];
+                if (m2[0] > r->max_r) r->max_r = m2[0];
+                if (m2[1] > r->max_w) r->max_w = m2[1];
+                for (k = 0; k < r->pages; k++)
+                    if (ev[k] > r->ever[k])
+                        r->ever[k] = ev[k];
+                free(ev);
+            }
+            {
+                static __typeof__(g_fh_pc) tmp;
+                size_t j;
+                if (fread(tmp, sizeof(tmp), 1, f) == 1)
+                    for (j = 0; j < FH_NPC; j++)
+                        if (tmp[j].n) {
+                            long m = tmp[j].n;
+                            while (m--)
+                                fh_tally(tmp[j].pc, tmp[j].grp);
+                        }
+            }
+            if (g_fh_exact) {
+                double ts[3];
+                size_t tm[3], q;
+                uint8_t *ev = malloc(n);
+                if (fread(ts, sizeof(ts), 1, f) == 1 && fread(tm, sizeof(tm), 1, f) == 1 && fread(ev, 1, n, f) == n) {
+                    for (q = 0; q < 3; q++) {
+                        g_fh_tsum[q] += ts[q];
+                        if (tm[q] > g_fh_tmax[q]) g_fh_tmax[q] = tm[q];
+                    }
+                    for (q = 0; q < n; q++)
+                        g_fh_tile_ever[q] |= ev[q];
+                }
+                free(ev);
+            }
+            fclose(f);
+            unlink(path);
+        }
+    }
+    printf("%d envs, %ld ticks; player tiles x %d..%d, y %d..%d; world %dx%d\n", envs, total_ticks,
+           px_min, px_max, py_min, py_max, w->width, w->height);
+    printf("%-12s %9s | %10s %10s %8s %8s | %10s %10s\n", "region", "MB", "rd/tick KB", "wr/tick KB",
+           "max rd", "max wr", "run rd MB", "run wr MB");
+    {
+        double tot = 0, tr = 0, tw = 0, trun = 0, twrun = 0;
+        for (i = 0; i < g_nfh; i++) {
+            fh_region_t *r = &g_fh[i];
+            size_t er = 0, ew = 0;
+            for (k = 0; k < r->pages; k++) {
+                er += r->ever[k] != 0;
+                ew += r->ever[k] == 2;
+            }
+            printf("%-12s %9.1f | %10.1f %10.1f %8zu %8zu | %10.2f %10.2f\n", r->name,
+                   r->pages * 4096.0 / (1 << 20), r->sum_r * 4.0 / total_ticks, r->sum_w * 4.0 / total_ticks,
+                   r->max_r, r->max_w, er * 4096.0 / (1 << 20), ew * 4096.0 / (1 << 20));
+            tot += r->pages * 4096.0 / (1 << 20);
+            tr += r->sum_r * 4.0 / total_ticks;
+            tw += r->sum_w * 4.0 / total_ticks;
+            trun += er * 4096.0 / (1 << 20);
+            twrun += ew * 4096.0 / (1 << 20);
+        }
+        printf("%-12s %9.1f | %10.1f %10.1f %8s %8s | %10.2f %10.2f\n", "total", tot, tr, tw, "", "", trun, twrun);
+        printf("(pages are 4 KB; rd counts any touch, wr the written subset; max in pages per tick)\n");
+    }
+    if (g_fh_exact) {
+        size_t q, er = 0, ew = 0, cr = 0, cwn = 0, near = 0;
+        int H = w->height, cw = (w->width + 15) / 16, chh = (H + 15) / 16;
+        uint8_t *ch = calloc((size_t)cw * chh, 1);
+        int pcx = (px_min + px_max) / 2, pcy = (py_min + py_max) / 2;
+        for (q = 0; q < n; q++)
+            if (g_fh_tile_ever[q]) {
+                size_t c = (size_t)(q / H / 16) * chh + (q % H) / 16;
+                int x = (int)(q / H), y = (int)(q % H);
+                er++;
+                ew += (g_fh_tile_ever[q] & 2) != 0;
+                ch[c] |= g_fh_tile_ever[q];
+                near += abs(x - pcx) <= 100 && abs(y - pcy) <= 60;
+            }
+        for (q = 0; q < (size_t)cw * chh; q++) {
+            cr += ch[q] != 0;
+            cwn += (ch[q] & 2) != 0;
+        }
+        printf("tiles (exact): per tick %.0f touched, %.0f written, %.0f 16x16 chunks (max %zu, %zu, %zu)\n",
+               g_fh_tsum[0] / total_ticks, g_fh_tsum[1] / total_ticks, g_fh_tsum[2] / total_ticks,
+               g_fh_tmax[0], g_fh_tmax[1], g_fh_tmax[2]);
+        printf("tiles (exact): over the run %zu touched (%.3f%% of %zu), %zu written; %zu of %zu chunks touched, %zu written; "
+               "%zu touched tiles within 100x60 of the player\n",
+               er, 100.0 * er / n, n, ew, cr, (size_t)cw * chh, cwn, near);
+        free(ch);
+    }
+    {
+        /* Page first-touches per code address, for addr2line (FC_HOT_PC). */
+        FILE *pf = getenv("FC_HOT_PC") ? fopen(getenv("FC_HOT_PC"), "w") : NULL;
+        size_t j;
+        for (j = 0; pf && j < FH_NPC; j++)
+            if (g_fh_pc[j].n)
+                fprintf(pf, "%d %ld %#lx\n", g_fh_pc[j].grp, g_fh_pc[j].n,
+                        (unsigned long)(g_fh_pc[j].pc - (uintptr_t)&__executable_start));
+        if (pf)
+            fclose(pf);
+    }
+    {
+        /* Tile columns any array touched over the run. */
+        uint8_t *col = calloc((size_t)w->width, 1);
+        int ncol = 0, xlo = 1 << 30, xhi = -1, r;
+        size_t blk_tiles = 0;
+        for (r = 1; r <= 5; r++) {
+            fh_region_t *g = &g_fh[r];
+            size_t el = r == 1 || r == 2 ? 2 : r == 3 ? 2 : r == 4 ? 1 : 8;
+            for (k = 0; k < g->pages; k++)
+                if (g->ever[k]) {
+                    size_t t0 = ((uintptr_t)g->lo + k * 4096 - (uintptr_t)(r == 1 ? (void *)w->tile_type
+                                 : r == 2 ? (void *)w->wall_type : r == 3 ? (void *)w->liquid
+                                 : r == 4 ? (void *)w->visibility : (void *)w->state)) / el;
+                    size_t t1 = t0 + 4096 / el, t;
+                    for (t = t0; t < t1 && t < n; t += (size_t)w->height)
+                        col[t / (size_t)w->height] = 1;
+                    if (t1 - 1 < n)
+                        col[(t1 - 1) / (size_t)w->height] = 1;
+                }
+        }
+        for (k = 0; k < (size_t)w->width; k++)
+            if (col[k]) {
+                ncol++;
+                if ((int)k < xlo) xlo = (int)k;
+                if ((int)k > xhi) xhi = (int)k;
+            }
+        (void)blk_tiles;
+        printf("tile columns touched over the run: %d of %d (x %d..%d)\n", ncol, w->width, xlo, xhi);
+        {
+            /* State array (8 B per tile, 512 tiles per page): touched tile
+             * runs per column, the finest view of hot tiles. */
+            fh_region_t *g = &g_fh[5];
+            size_t tiles = 0;
+            for (k = 0; k < g->pages; k++)
+                tiles += g->ever[k] ? 512 : 0;
+            printf("state pages touched over the run: %zu tiles (%.2f%% of the world)\n", tiles,
+                   100.0 * tiles / n);
+        }
+        free(col);
+    }
+    {
+        /* Sim pages by member. */
+        fh_region_t *g = &g_fh[0];
+        size_t m;
+        printf("sim pages touched over the run by member (pages, of member pages):\n");
+        for (m = 0; m < sizeof(g_fh_members) / sizeof(g_fh_members[0]); m++) {
+            uintptr_t mlo = (uintptr_t)g_fc_sim + g_fh_members[m].off;
+            uintptr_t mhi = mlo + g_fh_members[m].size;
+            size_t hit = 0, all = 0;
+            for (k = 0; k < g->pages; k++) {
+                uintptr_t plo = (uintptr_t)g->lo + k * 4096;
+                if (plo + 4096 <= mlo || plo >= mhi)
+                    continue;
+                all++;
+                hit += g->ever[k] != 0;
+            }
+            if (all)
+                printf("  %-18s %6zu / %6zu  (%.2f MB)\n", g_fh_members[m].name, hit, all,
+                       g_fh_members[m].size / 1048576.0);
+        }
+    }
+    return 0;
+}
+
 /* full_cpu scan SCENARIO: how the checkpoint arena's 8-byte words point
  * (into the arena, the binary's data, the heap, nowhere). */
 static int fc_scan(void)
@@ -775,7 +1269,8 @@ static int fc_scan(void)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes"))) {
+    if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes")
+                       && strcmp(argv[1], "hot"))) {
         fprintf(stderr, "usage: full_cpu export SCENARIO BLOB | cmp SCENARIO RESULTS [jobs]\n");
         return 2;
     }
@@ -785,6 +1280,8 @@ int main(int argc, char **argv)
         return fc_scan();
     if (!strcmp(argv[1], "writes"))
         return fc_writes(argc > 3 ? atoi(argv[3]) : 200, argc > 4 ? atoi(argv[4]) : 4);
+    if (!strcmp(argv[1], "hot"))
+        return fc_hot(argc > 3 ? atoi(argv[3]) : 200, argc > 4 ? atoi(argv[4]) : 4);
     if (!strcmp(argv[1], "export"))
         return fc_export(argv[3]);
     if (!strcmp(argv[1], "cmp"))
