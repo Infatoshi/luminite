@@ -3458,3 +3458,37 @@ wherever sim is stored/packed/hashed/logged (tr_tick_sim_store and
 tr_tick_sim_poison paths in tick_sim.c; collections splice encodes
 tree values, so the store must run before checkpoint packing).
 <!-- /ai -->
+(JOBS=4, 71 runs) 71 clean, 0 FAIL, no new UNIMPLEMENTED; full_cpu
+attribution fk-golem unchanged: s3 Main.chest 324 pages (1.27 MB).
+Next: convert the tick-time readers to sim->chest in batches, starting
+with the read-only ones (chest_find, chest_name_empty, can_destroy,
+gas trap check, big-mimic scan, CollectItems), then the writers
+(destroy null-slot shuffle, NPC.cs 58845 new Item, SetDefaults-with-stack)
+which set dirty and need the length-preserving name rule checked.
+<!-- /ai -->
+
+Coordinator note (6:00 pm): glm-base now has 5686a13d (hair-dye switch moved to item_new.c; full gate 2102 clean). Merge glm-base at your next round start, then run plain make -j16 test (no UV_PYTHON=true: that breaks the generator self-checks). The regenerated item_defaults.c is then identical to the committed one.
+<!-- ai: GLM-5.3 -->
+Round 3 (2026-10-12): tick-time readers moved to sim->chest; attribution
+324 -> 2 pages. Converted in chest.c: chest_find, can_destroy,
+chest_name_empty, chest_xy, find_empty_chest, big_mimic_check item scan,
+UpdateChestFrames (typed frameCounter/eatingAnimationTime/frame; writes set
+dirty, tr_tick_sim_chest_store writes the leaves back and clears dirty).
+Tree writers mirror into the copy via new tr_tick_sim_chest_recapture
+(one call after each write): destroy null-shuffle, big_mimic_summon,
+set_item, gas trap, chest_create, DD2 ClearAllDD2EnergyCrystalsInChests,
+PurgeDD2EnergyCrystals. Load now fails closed on missing x/y/frame leaves.
+Remaining tree readers of Main.chest (2 pages / 0.01 MB on all four
+scenarios, appear at tick 1): CollectItems collect_world_chest (find_recipes.c),
+empty_item_template, and the writer-path helpers inside destroy/summon/create.
+Next: identify the 2-page reader (full_cpu shows it at tick 1, load phase is
+clean), convert CollectItems to the typed item leaves, then convert the
+writers to typed-only + dirty (store needs null-slot and new-object
+write-back for destroy/create). Note: merged nothing yet; glm-base 5686a13d
+merge is round 4's first step. Committed b782be1f on glm/chest.
+Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample sweep (JOBS=4)
+71/71 clean, 0 FAIL, no new UNIMPLEMENTED; full_cpu attribution (1000x8):
+s3 Main.chest fk-golem 324 -> 2 pages, base-v2 272 -> 2, arena-eow-day
+271 -> 2, wl-bloodmoon 272 -> 2. Main.sign unchanged (11 pages
+fk-golem/wl-bloodmoon, 1 packed bytes elsewhere).
+<!-- /ai -->
