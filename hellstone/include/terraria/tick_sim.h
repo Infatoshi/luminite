@@ -566,6 +566,10 @@ int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src,
  * this after tree writes while the tree is still the live copy). */
 void tr_tick_gore_slot_load(tr_tick_sim_t *sim, int32_t slot);
 
+/* Typed sim->gores[slot] (NULL out of range); tick-time gore reads and
+ * writes go through this pool, the tree only sees store_gore_state. */
+tr_tick_gore_t *tr_tick_gore_slot(tr_tick_sim_t *sim, int32_t slot);
+
 int tr_tick_phase_time(tr_tick_sim_t *sim);
 int tr_tick_phase_weather(tr_tick_sim_t *sim);
 

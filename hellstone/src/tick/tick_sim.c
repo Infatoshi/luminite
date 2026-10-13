@@ -1666,6 +1666,13 @@ static void store_gore_state(tr_tick_sim_t *sim)
     }
 }
 
+tr_tick_gore_t *tr_tick_gore_slot(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim || slot < 0 || slot > TR_TICK_CS_MAX_GORE)
+        return NULL;
+    return &sim->gores[slot];
+}
+
 /* Main.gore (Terraria.Gore[601]) into typed sim->gores. The tree keeps the
  * live copy until every tick-time user reads the typed fields. */
 static void load_gore_pool(tr_tick_sim_t *sim)
