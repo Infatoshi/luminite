@@ -18,6 +18,8 @@
 extern char __executable_start, etext, edata, end;
 
 static int fc_writes(int32_t ticks, int32_t envs);
+static int64_t *fc_private_blocks(const uint8_t *changed, size_t *n_out);
+static uint8_t *g_wr_changed; /* FC_DIFF: arena words whose value changed (1 byte per word) */
 static uint8_t *g_wr_lo;
 static size_t g_wr_pages;
 static uint8_t *g_wr_hit;
@@ -28,7 +30,8 @@ static tr_tick_sim_t *g_fc_sim;
 
 static int fc_load(const char *input)
 {
-    void *mem = malloc(TE_ARENA);
+    /* Page aligned: the shared-tree export works in 4 KB pages of the arena. */
+    void *mem = aligned_alloc(4096, TE_ARENA);
     char err[256];
 
     g_fc_sim = calloc(1, sizeof(*g_fc_sim));
@@ -136,6 +139,61 @@ static uint64_t fc_world_hash(const tr_world_t *w)
     h = fp_fnv(h, w->visibility, n * sizeof(*w->visibility));
     h = fp_fnv(h, w->state, n * sizeof(*w->state));
     return h;
+}
+
+/* The 2 MB granules of the sim (offsets from its start) whose bytes change
+ * between ticks in any of ENVS scripted envs over TICKS ticks. full_gpu
+ * maps every other granule to one physical copy shared by all envs (a
+ * write of the same value is harmless; full_gpu checks the shared copy is
+ * unchanged after every run). Returns flags, one per granule. */
+static uint8_t *fc_sim_changed_granules(int32_t ticks, int32_t envs, size_t *ng_out)
+{
+    size_t G = (size_t)2 << 20, bytes = sizeof(*g_fc_sim), ng = (bytes + G - 1) / G, g;
+    uint8_t *flags = calloc(ng, 1);
+    int32_t e;
+    for (e = 0; e < envs; e++) {
+        int fd[2];
+        pid_t c;
+        if (pipe(fd))
+            return NULL;
+        c = fork();
+        if (c == 0) {
+            uint8_t *prev = malloc(bytes), *fl = calloc(ng, 1);
+            int32_t t;
+            close(fd[0]);
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            memcpy(prev, g_fc_sim, bytes);
+            for (t = 0; t < ticks; t++) {
+                int rc = fc_tick(g_fc_sim, e, t);
+                for (g = 0; g < ng; g++) {
+                    size_t a = g * G, n = a + G > bytes ? bytes - a : G;
+                    if (fl[g])
+                        continue;
+                    if (memcmp((uint8_t *)g_fc_sim + a, prev + a, n) != 0)
+                        fl[g] = 1;
+                }
+                if (rc)
+                    break;
+            }
+            if (write(fd[1], fl, ng) != (ssize_t)ng)
+                _exit(1);
+            _exit(0);
+        }
+        close(fd[1]);
+        {
+            uint8_t *fl = malloc(ng);
+            if (read(fd[0], fl, ng) == (ssize_t)ng)
+                for (g = 0; g < ng; g++)
+                    flags[g] |= fl[g];
+            free(fl);
+        }
+        close(fd[0]);
+        waitpid(c, NULL, 0);
+    }
+    *ng_out = ng;
+    return flags;
 }
 
 static int fc_export(const char *out)
@@ -253,6 +311,49 @@ static int fc_export(const char *out)
                 printf("export: touch set %zu of %zu arena pages (%d envs x %d ticks)\n", nt, g_wr_pages,
                        te, tt);
             }
+            /* FP_TREE_SHARED=1: the words the tick changes over the same
+             * envs and ticks, and the tree blocks each env must own
+             * (fc_private_blocks): full_gpu keeps one shared tree and only
+             * these blocks per env. */
+            if (getenv("FP_TREE_SHARED")) {
+                uint32_t m2 = 0x4b4c4250u; /* "PBLK" */
+                size_t nblk = 0;
+                uint64_t n64;
+                int64_t *pb;
+                unsetenv("FC_TOUCH");
+                memset(g_wr_hit, 0, g_wr_pages);
+                g_wr_changed = calloc(g_wr_pages * 512, 1);
+                fc_writes(tt, te);
+                pb = fc_private_blocks(g_wr_changed, &nblk);
+                if (!pb) {
+                    fprintf(stderr, "export: the shared tree needs every changed word inside a tree block\n");
+                    return 1;
+                }
+                n64 = nblk;
+                fwrite(&m2, sizeof(m2), 1, f);
+                fwrite(&n64, sizeof(n64), 1, f);
+                fwrite(pb, sizeof(int64_t), 2 * nblk, f);
+                free(pb);
+            }
+        }
+        /* FP_SIM_SHARED=1: the sim granules whose bytes change ("SIMG"). */
+        if (getenv("FP_SIM_SHARED")) {
+            uint32_t m3 = 0x474d4953u; /* "SIMG" */
+            int32_t te = getenv("FP_TOUCH_ENVS") ? atoi(getenv("FP_TOUCH_ENVS")) : 8;
+            int32_t tt = getenv("FP_TOUCH_TICKS") ? atoi(getenv("FP_TOUCH_TICKS")) : 1000;
+            size_t ng = 0, g, nch = 0;
+            uint64_t n64;
+            uint8_t *fl = fc_sim_changed_granules(tt, te, &ng);
+            if (!fl)
+                return 1;
+            for (g = 0; g < ng; g++)
+                nch += fl[g];
+            printf("export: sim granules changed %zu of %zu (%d envs x %d ticks)\n", nch, ng, te, tt);
+            n64 = ng;
+            fwrite(&m3, sizeof(m3), 1, f);
+            fwrite(&n64, sizeof(n64), 1, f);
+            fwrite(fl, 1, ng, f);
+            free(fl);
         }
         printf("export: tree arena %zu bytes, static data %zu bytes, checkpoint struct %zu bytes\n",
                g_fc_arena.used, (size_t)(bhi - blo), sizeof(g_fc_ck));
@@ -491,6 +592,11 @@ static int fc_writes(int32_t ticks, int32_t envs)
         if (c == 0) {
             int32_t t;
             /* FC_TOUCH=1: no access at all, so reads are recorded too. */
+            uint8_t *orig = NULL;
+            if (g_wr_changed) {
+                orig = malloc(g_wr_pages * 4096);
+                memcpy(orig, g_wr_lo, g_wr_pages * 4096);
+            }
             mprotect(g_wr_lo, g_wr_pages * 4096, getenv("FC_TOUCH") ? PROT_NONE : PROT_READ);
             tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
             g_fc_sim->main_rand.verify = 0;
@@ -504,6 +610,17 @@ static int fc_writes(int32_t ticks, int32_t envs)
                 snprintf(path, sizeof(path), "/dev/shm/fc_wr_%d", (int)getpid());
                 f = fopen(path, "wb");
                 fwrite(g_wr_hit, 1, g_wr_pages, f);
+                if (orig) {
+                    /* the words of the written pages whose value changed */
+                    size_t pg, w;
+                    mprotect(g_wr_lo, g_wr_pages * 4096, PROT_READ | PROT_WRITE);
+                    for (pg = 0; pg < g_wr_pages; pg++)
+                        if (g_wr_hit[pg])
+                            for (w = pg * 512; w < pg * 512 + 512; w++)
+                                if (memcmp(orig + w * 8, g_wr_lo + w * 8, 8) != 0)
+                                    g_wr_changed[w] = 1;
+                    fwrite(g_wr_changed, 1, g_wr_pages * 512, f);
+                }
                 fclose(f);
             }
             _exit(0);
@@ -518,6 +635,13 @@ static int fc_writes(int32_t ticks, int32_t envs)
             if (f && fread(h, 1, g_wr_pages, f) == g_wr_pages)
                 for (k = 0; k < g_wr_pages; k++)
                     g_wr_hit[k] |= h[k];
+            if (f && g_wr_changed) {
+                uint8_t *c2 = malloc(g_wr_pages * 512);
+                if (fread(c2, 1, g_wr_pages * 512, f) == g_wr_pages * 512)
+                    for (k = 0; k < g_wr_pages * 512; k++)
+                        g_wr_changed[k] |= c2[k];
+                free(c2);
+            }
             if (f)
                 fclose(f);
             unlink(path);
@@ -636,12 +760,12 @@ static int fc_blk_cmp(const void *a, const void *b)
     return x->lo < y->lo ? -1 : x->lo > y->lo;
 }
 
-static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages)
+static void fc_build_blocks(void)
 {
     int s, i, l;
-    size_t k, j;
-    long pages_of[4096];
     const tr_tick_checkpoint_t *ck = &g_fc_ck;
+    if (g_nblk)
+        return;
     for (s = 0; s < TR_TICK_BIN_SECTION_COUNT; s++) {
         const tr_ck_section_t *sec = &ck->bin_section[s];
         char tag[16];
@@ -670,6 +794,216 @@ static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages)
     FC_POOL(items, "pool items");
 #undef FC_POOL
     qsort(g_blk, g_nblk, sizeof(*g_blk), fc_blk_cmp);
+}
+
+/* The tree blocks each env keeps its own copy of when the tree is shared
+ * (full_gpu): the blocks holding a word the tick changes, closed upward:
+ * a block holding a pointer into a private block (or to the env's own
+ * checkpoint struct or sim) is private, so every shared block points only
+ * into shared blocks and one relocated shared copy serves every env.
+ * Blocks are the tree's allocations (fc_build_blocks), overlapping ones
+ * merged. changed: one byte per arena word from g_wr_lo. Returns sorted
+ * [lo, hi) arena offset pairs. */
+static int fc_i64_cmp(const void *a, const void *b)
+{
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static int64_t *fc_private_blocks(const uint8_t *changed, size_t *n_out)
+{
+    uintptr_t lo = (uintptr_t)g_fc_arena.base, wlo = (uintptr_t)g_wr_lo;
+    size_t used = g_fc_arena.used, k, nb = 0, nw = used / 8;
+    int64_t *iv;
+    uint8_t *P;
+    int32_t *blk_of_word = NULL;
+    int rounds = 0, changed_any = 1;
+    long orphan = 0, orphan_ptr = 0;
+    fc_build_blocks();
+    iv = malloc(sizeof(int64_t) * 2 * (g_nblk + 1));
+    for (k = 0; k < g_nblk; k++) {
+        int64_t a = (int64_t)g_blk[k].lo - (int64_t)lo, b = (int64_t)g_blk[k].hi - (int64_t)lo;
+        if (b <= 0 || a >= (int64_t)used)
+            continue;
+        a = a < 0 ? 0 : a & ~(int64_t)7;
+        b = b > (int64_t)used ? (int64_t)used : (b + 7) & ~(int64_t)7;
+        if (nb && a < iv[2 * nb - 1]) {
+            if (b > iv[2 * nb - 1])
+                iv[2 * nb - 1] = b;
+            continue;
+        }
+        iv[2 * nb] = a;
+        iv[2 * nb + 1] = b;
+        nb++;
+    }
+    {
+        /* Changed words outside every tree block (the checkpoint's pool
+         * arrays, reached from the checkpoint struct): the segment between
+         * the nearest boundaries around the word, a boundary being any
+         * address something points to (the arena, the checkpoint struct,
+         * the sim) or a tree block edge. */
+        size_t nbd = 0, cap = 1 << 20, q, w0 = (wlo - lo) / 8;
+        int64_t *bd = malloc(sizeof(int64_t) * cap);
+        int64_t *add = NULL;
+        size_t nadd = 0, capadd = 0;
+#define FC_BD(x) do { if (nbd == cap) { cap *= 2; bd = realloc(bd, sizeof(int64_t) * cap); } bd[nbd++] = (x); } while (0)
+#define FC_SCAN(base_, bytes_) do { size_t z_; for (z_ = 0; z_ + 8 <= (bytes_); z_ += 8) { uint64_t v_; \
+            memcpy(&v_, (const uint8_t *)(base_) + z_, 8); \
+            if (v_ >= lo && v_ < lo + used) FC_BD((int64_t)((v_ - lo) & ~(uint64_t)7)); } } while (0)
+        FC_SCAN(lo, used);
+        FC_SCAN(&g_fc_ck, sizeof(g_fc_ck));
+        FC_SCAN(g_fc_sim, sizeof(*g_fc_sim));
+        for (q = 0; q < nb; q++) {
+            FC_BD(iv[2 * q]);
+            FC_BD(iv[2 * q + 1]);
+        }
+        FC_BD(0);
+        FC_BD((int64_t)used);
+#undef FC_SCAN
+#undef FC_BD
+        qsort(bd, nbd, sizeof(int64_t), fc_i64_cmp);
+        for (q = 0; q < g_wr_pages * 512; q++) {
+            int64_t off = (int64_t)(w0 + q) * 8, a, b;
+            size_t lo_i = 0, hi_i = nbd;
+            int inside = 0;
+            if (!changed[q] || off >= (int64_t)used)
+                continue;
+            /* inside a tree block already? */
+            {
+                size_t x = 0, y = nb;
+                while (x < y) {
+                    size_t m = (x + y) / 2;
+                    if (iv[2 * m + 1] <= off)
+                        x = m + 1;
+                    else
+                        y = m;
+                }
+                inside = x < nb && iv[2 * x] <= off;
+            }
+            if (inside || (nadd && add[2 * nadd - 2] <= off && off < add[2 * nadd - 1]))
+                continue;
+            while (lo_i < hi_i) { /* first boundary > off */
+                size_t m = (lo_i + hi_i) / 2;
+                if (bd[m] <= off)
+                    lo_i = m + 1;
+                else
+                    hi_i = m;
+            }
+            a = bd[lo_i - 1];
+            b = bd[lo_i];
+            if (nadd == capadd) {
+                capadd = capadd ? capadd * 2 : 256;
+                add = realloc(add, sizeof(int64_t) * 2 * capadd);
+            }
+            add[2 * nadd] = a;
+            add[2 * nadd + 1] = b;
+            nadd++;
+        }
+        free(bd);
+        if (nadd) {
+            /* merge the segments into the block list (sorted, disjoint) */
+            int64_t *m2 = malloc(sizeof(int64_t) * 2 * (nb + nadd));
+            size_t i1 = 0, i2 = 0, n2 = 0;
+            size_t segbytes = 0;
+            for (q = 0; q < nadd; q++)
+                segbytes += (size_t)(add[2 * q + 1] - add[2 * q]);
+            while (i1 < nb || i2 < nadd) {
+                const int64_t *src = (i2 >= nadd || (i1 < nb && iv[2 * i1] < add[2 * i2])) ? &iv[2 * i1++] : &add[2 * i2++];
+                if (n2 && src[0] < m2[2 * n2 - 1]) {
+                    if (src[1] > m2[2 * n2 - 1])
+                        m2[2 * n2 - 1] = src[1];
+                    continue;
+                }
+                m2[2 * n2] = src[0];
+                m2[2 * n2 + 1] = src[1];
+                n2++;
+            }
+            printf("export: %zu segments outside tree blocks hold changed words (%zu KB)\n", nadd, segbytes >> 10);
+            free(iv);
+            iv = m2;
+            nb = n2;
+        }
+        free(add);
+    }
+    P = calloc(nb, 1);
+    blk_of_word = malloc(sizeof(int32_t) * nw);
+    for (k = 0; k < nw; k++)
+        blk_of_word[k] = -1;
+    for (k = 0; k < nb; k++) {
+        size_t w;
+        for (w = (size_t)iv[2 * k] / 8; w < (size_t)iv[2 * k + 1] / 8; w++)
+            blk_of_word[w] = (int32_t)k;
+    }
+    for (k = 0; k < g_wr_pages * 512; k++)
+        if (changed[k]) {
+            size_t w = (wlo - lo) / 8 + k;
+            if (w < nw && blk_of_word[w] >= 0)
+                P[blk_of_word[w]] = 1;
+            else {
+                if (getenv("FC_ORPHANS") && orphan < 40) {
+                    /* the nearest known block below, by label */
+                    uintptr_t addr = lo + w * 8;
+                    size_t q, best = (size_t)-1;
+                    for (q = 0; q < g_nblk; q++)
+                        if (g_blk[q].hi <= addr && (best == (size_t)-1 || g_blk[q].hi > g_blk[best].hi))
+                            best = q;
+                    printf("orphan word at arena+%zu: %zu bytes past the end of a '%s' block\n", w * 8,
+                           best == (size_t)-1 ? 0 : (size_t)(addr - g_blk[best].hi),
+                           best == (size_t)-1 ? "?" : g_labels[g_blk[best].label]);
+                }
+                orphan++;
+            }
+        }
+    while (changed_any) {
+        changed_any = 0;
+        rounds++;
+        for (k = 0; k < nw; k++) {
+            uint64_t v;
+            int32_t b = blk_of_word[k];
+            if (b >= 0 && P[b])
+                continue;
+            memcpy(&v, (const uint8_t *)lo + k * 8, 8);
+            if ((v >= lo && v < lo + used && blk_of_word[(v - lo) / 8] >= 0 && P[blk_of_word[(v - lo) / 8]])
+                || (v >= (uintptr_t)&g_fc_ck && v < (uintptr_t)&g_fc_ck + sizeof(g_fc_ck))
+                || (v >= (uintptr_t)g_fc_sim && v < (uintptr_t)g_fc_sim + sizeof(*g_fc_sim))) {
+                if (b < 0) {
+                    orphan_ptr++;
+                    continue;
+                }
+                P[b] = 1;
+                changed_any = 1;
+            }
+        }
+        if (orphan_ptr)
+            break;
+    }
+    {
+        size_t n = 0, bytes = 0, q = 0;
+        int64_t *out = malloc(sizeof(int64_t) * 2 * (nb + 1));
+        for (k = 0; k < nb; k++)
+            if (P[k]) {
+                out[2 * q] = iv[2 * k];
+                out[2 * q + 1] = iv[2 * k + 1];
+                q++;
+                n++;
+                bytes += (size_t)(iv[2 * k + 1] - iv[2 * k]);
+            }
+        printf("export: private tree blocks %zu of %zu (%zu KB), closure %d rounds; changed words outside blocks %ld, "
+               "pointers to private from outside blocks %ld\n", n, nb, bytes >> 10, rounds, orphan, orphan_ptr);
+        free(P);
+        free(iv);
+        free(blk_of_word);
+        *n_out = q;
+        return orphan || orphan_ptr ? (free(out), (int64_t *)NULL) : out;
+    }
+}
+
+static void fc_attrib(const uint8_t *hit, uintptr_t lo, size_t pages)
+{
+    int l;
+    size_t k, j;
+    long pages_of[4096];
+    fc_build_blocks();
     memset(pages_of, 0, sizeof(pages_of));
     {
         long unattributed = 0;
@@ -1182,6 +1516,26 @@ static int fc_hot(int32_t ticks, int32_t envs)
         free(col);
     }
     {
+        /* Sim pages written, by 2 MB granule of the sim (offsets from its
+         * start): the granules a device copy must keep per env. */
+        fh_region_t *g = &g_fh[0];
+        size_t ng = (sizeof(*g_fc_sim) + (2u << 20) - 1) / (2u << 20), q;
+        size_t *wr = calloc(ng, sizeof(size_t)), *rd = calloc(ng, sizeof(size_t));
+        for (k = 0; k < g->pages; k++) {
+            size_t off = (size_t)((uintptr_t)g->lo + k * 4096 - (uintptr_t)g_fc_sim);
+            if (g->ever[k] == 2)
+                wr[off >> 21]++;
+            if (g->ever[k])
+                rd[off >> 21]++;
+        }
+        printf("sim 2 MB granules (touched/written pages):");
+        for (q = 0; q < ng; q++)
+            printf(" %zu:%zu/%zu", q, rd[q], wr[q]);
+        printf("\n");
+        free(wr);
+        free(rd);
+    }
+    {
         /* Sim pages by member. */
         fh_region_t *g = &g_fh[0];
         size_t m;
@@ -1197,11 +1551,51 @@ static int fc_hot(int32_t ticks, int32_t envs)
                 all++;
                 hit += g->ever[k] != 0;
             }
-            if (all)
-                printf("  %-18s %6zu / %6zu  (%.2f MB)\n", g_fh_members[m].name, hit, all,
-                       g_fh_members[m].size / 1048576.0);
+            if (all) {
+                size_t wr = 0;
+                for (k = 0; k < g->pages; k++) {
+                    uintptr_t plo = (uintptr_t)g->lo + k * 4096;
+                    if (plo + 4096 > mlo && plo < mhi && g->ever[k] == 2)
+                        wr++;
+                }
+                printf("  %-18s %6zu / %6zu touched, %6zu written  (%.2f MB at %.2f MB)\n", g_fh_members[m].name, hit,
+                       all, wr, g_fh_members[m].size / 1048576.0, g_fh_members[m].off / 1048576.0);
+            }
         }
     }
+    return 0;
+}
+
+/* full_cpu pdiff SCENARIO TICKS: the byte offsets inside player slots
+ * other than 0 that the tick changes (single env, seed 1000). */
+static int fc_pdiff(int32_t ticks)
+{
+    size_t ps = sizeof(g_fc_sim->players[0]), k, i;
+    int32_t t;
+    uint8_t *before = malloc(sizeof(g_fc_sim->players));
+    uint8_t *hit = calloc(ps, 1);
+    memcpy(before, g_fc_sim->players, sizeof(g_fc_sim->players));
+    tr_rng_stream_seed(&g_fc_sim->main_rand, 1000);
+    g_fc_sim->main_rand.verify = 0;
+    g_fc_sim->main_rand.calls = NULL;
+    for (t = 0; t < ticks; t++) {
+        if (fc_tick(g_fc_sim, 0, t))
+            break;
+        for (i = 1; i < TR_TICK_SIM_PLAYER_CAP; i++)
+            for (k = 0; k < ps; k++)
+                if (((uint8_t *)g_fc_sim->players)[i * ps + k] != before[i * ps + k])
+                    hit[k]++;
+        memcpy(before, g_fc_sim->players, sizeof(g_fc_sim->players));
+    }
+    printf("player slot %zu bytes; changed offsets in slots 1..%d over %d ticks:\n", ps, TR_TICK_SIM_PLAYER_CAP - 1, t);
+    for (k = 0; k < ps; k++)
+        if (hit[k]) {
+            size_t e = k;
+            while (e + 1 < ps && hit[e + 1])
+                e++;
+            printf("  %zu..%zu\n", k, e);
+            k = e;
+        }
     return 0;
 }
 
@@ -1270,7 +1664,7 @@ static int fc_scan(void)
 int main(int argc, char **argv)
 {
     if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes")
-                       && strcmp(argv[1], "hot"))) {
+                       && strcmp(argv[1], "hot") && strcmp(argv[1], "pdiff"))) {
         fprintf(stderr, "usage: full_cpu export SCENARIO BLOB | cmp SCENARIO RESULTS [jobs]\n");
         return 2;
     }
@@ -1280,6 +1674,8 @@ int main(int argc, char **argv)
         return fc_scan();
     if (!strcmp(argv[1], "writes"))
         return fc_writes(argc > 3 ? atoi(argv[3]) : 200, argc > 4 ? atoi(argv[4]) : 4);
+    if (!strcmp(argv[1], "pdiff"))
+        return fc_pdiff(argc > 3 ? atoi(argv[3]) : 60);
     if (!strcmp(argv[1], "hot"))
         return fc_hot(argc > 3 ? atoi(argv[3]) : 200, argc > 4 ? atoi(argv[4]) : 4);
     if (!strcmp(argv[1], "export"))

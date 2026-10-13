@@ -3,7 +3,8 @@
  *
  *   full_gpu BLOB RESULTS [envs] [ticks] [seed0]
  *
- * Each env gets its own copy of the sim and the world tiles, seed seed0 + i
+ * Each env gets its own copy of the sim and a table of the tiles it changes
+ * over one shared base world (tg_tiles.h), seed seed0 + i
  * and fp_action.h's scripted actions. Pass 1 runs up to `ticks` ticks and
  * finds where each env stops (a cold site: code the GPU does not run, or a
  * fail-closed site). Pass 2 reruns every env from the blob for exactly its
@@ -26,6 +27,8 @@
 #include <vector>
 
 __device__ int *tg_cold_site;
+/* Per env: its changed tiles over the shared base world (tg_tiles.h). */
+__device__ tg_tiles_t *tg_tiles_dv;
 __device__ int *tg_fail_site;
 /* Census mode: hits per cold site (open addressing on the site number). */
 #define TG_CENSUS_CAP 8192
@@ -222,13 +225,13 @@ __device__ void tg_d_abort(void)
     tg_cold(2u);
 }
 
-__global__ void k_run(tr_tick_sim_t *sims, int n, int ticks, const int32_t *limit, int32_t *done,
+__global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_t *limit, int32_t *done,
                       int32_t *stop_rc)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    tr_tick_sim_t *s = &sims[i];
+    tr_tick_sim_t *s = sims[i];
     int lim = limit ? limit[i] : ticks;
     if (i == 0 && tg_census_on > 1) {
         tg_dbg[0] = s->player_count;
@@ -278,6 +281,8 @@ struct Blob {
     std::vector<uint8_t> arena;    /* the tree arena */
     uint64_t touch_lo = 0;         /* page-aligned host address of touch[0] */
     std::vector<uint8_t> touch;    /* arena pages the tick touches (empty: all) */
+    std::vector<uint8_t> sim_changed; /* per 2 MB sim granule: 1 if its bytes change (empty: no sharing) */
+    std::vector<int64_t> priv;     /* shared tree: [lo, hi) arena offsets of the blocks each env owns (empty: no sharing) */
 };
 
 static void load_blob(const char *path, Blob &bl)
@@ -328,14 +333,33 @@ static void load_blob(const char *path, Blob &bl)
         || fread(bl.bin.data(), 1, bl.bin.size(), f) != bl.bin.size()
         || fread(bl.arena.data(), 1, bl.arena.size(), f) != bl.arena.size())
         exit(1);
+    /* Optional sections: the arena touch set ("TOCH"), the shared tree's
+     * private blocks ("PBLK"), the sim granules that change ("SIMG"). */
     uint32_t magic = 0;
-    if (fread(&magic, sizeof(magic), 1, f) == 1 && magic == 0x48434f54u) {
+    while (fread(&magic, sizeof(magic), 1, f) == 1) {
         uint64_t np = 0;
-        if (fread(&bl.touch_lo, 8, 1, f) != 1 || fread(&np, 8, 1, f) != 1)
+        if (magic == 0x48434f54u) {
+            if (fread(&bl.touch_lo, 8, 1, f) != 1 || fread(&np, 8, 1, f) != 1)
+                exit(1);
+            bl.touch.resize(np);
+            if (fread(bl.touch.data(), 1, np, f) != np)
+                exit(1);
+        } else if (magic == 0x4b4c4250u) {
+            if (fread(&np, 8, 1, f) != 1)
+                exit(1);
+            bl.priv.resize(2 * np);
+            if (fread(bl.priv.data(), sizeof(int64_t), 2 * np, f) != 2 * np)
+                exit(1);
+        } else if (magic == 0x474d4953u) {
+            if (fread(&np, 8, 1, f) != 1)
+                exit(1);
+            bl.sim_changed.resize(np);
+            if (fread(bl.sim_changed.data(), 1, np, f) != np)
+                exit(1);
+        } else {
+            fprintf(stderr, "blob: unknown section %08x\n", magic);
             exit(1);
-        bl.touch.resize(np);
-        if (fread(bl.touch.data(), 1, np, f) != np)
-            exit(1);
+        }
     }
     fclose(f);
 }
@@ -346,16 +370,37 @@ struct Reloc {
     uint64_t world[5];
     uint64_t d_arena, d_bin, d_ck, d_sim;
     uint64_t d_world[5];
+    /* Shared tree: the env's own blocks, sorted [lo, hi) arena offsets
+     * and their offsets in the env's private buffer at d_priv; any other
+     * arena address is in the shared copy at d_arena. Host or device
+     * arrays, for the caller. */
+    const int64_t *pb;   /* lo0, hi0, lo1, hi1, ... */
+    const int64_t *pdst;
+    int32_t npb;
+    uint64_t d_priv;
 };
 
 struct Dev {
-    tr_tick_sim_t *sims = nullptr;
+    tr_tick_sim_t **sims = nullptr;      /* device table of the envs' sims */
+    std::vector<tr_tick_sim_t *> simp;   /* the same, on the host */
+    std::vector<std::pair<size_t, size_t>> sim_shared; /* shared [lo, hi) sim offsets */
     tr_tick_checkpoint_t *cks = nullptr;
-    std::vector<void *> arrs;
+    void *base[5] = {};            /* the shared base world's tile arrays */
+    std::vector<tg_tiles_t> tiles; /* per env tile tables (host copy of the device structs) */
+    tg_tiles_t *d_tiles = nullptr;
+    uint32_t tile_cap = 0;
     std::vector<uint8_t *> arenas; /* per env tree arena */
     std::vector<Reloc> relocs;     /* per env: host ranges to device copies */
     uint8_t *bin = nullptr;        /* the binary's static data, shared */
+    uint8_t *shared = nullptr;     /* shared tree: the one relocated arena copy */
+    std::vector<uint8_t> shared_pristine;
 };
+
+/* Shared tree: each private block's offset in an env's private buffer,
+ * the buffer size, and device copies of the block list. */
+static std::vector<int64_t> g_pdst;
+static uint64_t g_priv_bytes;
+static int64_t *g_pb_dev, *g_pdst_dev;
 
 /* The inverse: a device copy's address back to the host address it
  * stands for (a dumped pool compares with the CPU's). */
@@ -365,6 +410,11 @@ static inline uint64_t unreloc_word(const Reloc &r, uint64_t v, uint64_t arena_b
         return v - r.d_ck + r.ck_lo;
     if (v >= r.d_arena && v < r.d_arena + arena_bytes)
         return v - r.d_arena + r.arena_lo;
+    if (r.npb && v >= r.d_priv && v < r.d_priv + g_priv_bytes) {
+        int64_t o = (int64_t)(v - r.d_priv);
+        int32_t k = (int32_t)(std::upper_bound(g_pdst.begin(), g_pdst.end(), o) - g_pdst.begin()) - 1;
+        return r.arena_lo + (uint64_t)(r.pb[2 * k] + (o - g_pdst[k]));
+    }
     if (v >= r.d_bin && v < r.d_bin + bin_bytes)
         return v - r.d_bin + r.bin_lo;
     for (int k = 0; k < 5; k++)
@@ -379,8 +429,20 @@ __host__ __device__ static inline uint64_t reloc_word(const Reloc &r, uint64_t v
 {
     if (v >= r.ck_lo && v < r.ck_hi)
         return v - r.ck_lo + r.d_ck;
-    if (v >= r.arena_lo && v < r.arena_hi)
+    if (v >= r.arena_lo && v < r.arena_hi) {
+        int64_t off = (int64_t)(v - r.arena_lo);
+        int32_t a = 0, b = r.npb;
+        while (a < b) { /* the first block with hi > off */
+            int32_t m = (a + b) / 2;
+            if (r.pb[2 * m + 1] <= off)
+                a = m + 1;
+            else
+                b = m;
+        }
+        if (a < r.npb && r.pb[2 * a] <= off)
+            return r.d_priv + (uint64_t)(r.pdst[a] + (off - r.pb[2 * a]));
         return v - r.arena_lo + r.d_arena;
+    }
     if (v >= r.bin_lo && v < r.bin_hi)
         return v - r.bin_lo + r.d_bin;
     for (int k = 0; k < 5; k++)
@@ -467,6 +529,73 @@ static uint8_t *vmm_arena(const Blob &bl, Dev &d, int i)
     return (uint8_t *)(va + (lo - glo));
 }
 
+/* The envs' sims. With the blob's SIMG section each sim is a 2 MB aligned
+ * virtual range: the granules whose bytes change are the env's own, every
+ * other granule maps one physical copy shared by all envs (the tick only
+ * writes the values already there; main checks it after every run).
+ * Granules holding what upload() or k_seed set per env are kept private. */
+static void alloc_sims(const Blob &bl, Dev &d, int n)
+{
+    size_t bytes = sizeof(tr_tick_sim_t);
+    d.simp.resize((size_t)n);
+    if (bl.sim_changed.empty()) {
+        tr_tick_sim_t *all;
+        CK(cudaMalloc(&all, bytes * (size_t)n));
+        for (int i = 0; i < n; i++)
+            d.simp[i] = all + i;
+    } else {
+        size_t G = (size_t)2 << 20, ng = (bytes + G - 1) / G;
+        std::vector<uint8_t> own(bl.sim_changed);
+        if (own.size() != ng) {
+            fprintf(stderr, "blob: %zu sim granules, units need %zu\n", own.size(), ng);
+            exit(1);
+        }
+        auto keep = [&](size_t off, size_t len) {
+            for (size_t g = off / G; g <= (off + len - 1) / G; g++)
+                own[g] = 1;
+        };
+        keep(offsetof(tr_tick_sim_t, ck), sizeof(((tr_tick_sim_t *)0)->ck));
+        keep(offsetof(tr_tick_sim_t, world_bind_fp), sizeof(((tr_tick_sim_t *)0)->world_bind_fp));
+        keep(offsetof(tr_tick_sim_t, pool_ptr), sizeof(((tr_tick_sim_t *)0)->pool_ptr));
+        keep(offsetof(tr_tick_sim_t, main_rand), sizeof(((tr_tick_sim_t *)0)->main_rand));
+        keep(offsetof(tr_tick_sim_t, scene_scan_cache), sizeof(((tr_tick_sim_t *)0)->scene_scan_cache));
+        CUmemAllocationProp prop = {};
+        prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+        prop.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+        prop.location.id = 0;
+        CUmemAccessDesc acc = {};
+        acc.location = prop.location;
+        acc.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+        std::vector<CUmemGenericAllocationHandle> shared(ng);
+        size_t nshared = 0;
+        for (size_t g = 0; g < ng; g++)
+            if (!own[g]) {
+                CU(cuMemCreate(&shared[g], G, &prop, 0));
+                nshared++;
+                size_t lo = g * G, hi = std::min(bytes, lo + G);
+                d.sim_shared.push_back({lo, hi});
+            }
+        for (int i = 0; i < n; i++) {
+            CUdeviceptr va;
+            CU(cuMemAddressReserve(&va, ng * G, G, 0, 0));
+            for (size_t g = 0; g < ng; g++) {
+                CUmemGenericAllocationHandle h = shared[g];
+                if (own[g])
+                    CU(cuMemCreate(&h, G, &prop, 0));
+                CU(cuMemMap(va + g * G, G, 0, h, 0));
+                CU(cuMemSetAccess(va + g * G, G, &acc, 1));
+                if (own[g])
+                    CU(cuMemRelease(h));
+            }
+            d.simp[i] = (tr_tick_sim_t *)va;
+        }
+        printf("sim: %zu of %zu 2 MB granules shared (%zu MB per env instead of %zu MB)\n", nshared, ng,
+               (ng - nshared) * 2, ng * 2);
+    }
+    CK(cudaMalloc(&d.sims, sizeof(tr_tick_sim_t *) * (size_t)n));
+    CK(cudaMemcpy(d.sims, d.simp.data(), sizeof(tr_tick_sim_t *) * (size_t)n, cudaMemcpyHostToDevice));
+}
+
 /* Fresh device state for n envs: the blob's sim seeded per env, each env's
  * own checkpoint holding only the world (every other checkpoint member is
  * cold on the GPU) and its own tile arrays. */
@@ -476,18 +605,64 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
     std::vector<uint8_t> host(sizeof(tr_tick_sim_t));
     tr_tick_checkpoint_t *hck = (tr_tick_checkpoint_t *)calloc(1, sizeof(tr_tick_checkpoint_t));
     if (!d.sims) {
-        CK(cudaMalloc(&d.sims, sizeof(tr_tick_sim_t) * (size_t)n));
+        alloc_sims(bl, d, n);
         CK(cudaMalloc(&d.cks, sizeof(tr_tick_checkpoint_t) * (size_t)n));
-        d.arrs.resize((size_t)n * 5);
         d.arenas.resize((size_t)n);
         d.relocs.resize((size_t)n);
+        /* The base world once; each env a table of its changed tiles
+         * (FP_TILE_CAP slots, a power of two, at most half used). */
+        for (int k = 0; k < 5; k++) {
+            CK(cudaMalloc(&d.base[k], bl.arr[k].size()));
+            CK(cudaMemcpy(d.base[k], bl.arr[k].data(), bl.arr[k].size(), cudaMemcpyHostToDevice));
+        }
+        d.tile_cap = getenv("FP_TILE_CAP") ? (uint32_t)atoi(getenv("FP_TILE_CAP")) : (1u << 17);
+        d.tiles.resize((size_t)n);
         for (int i = 0; i < n; i++) {
-            for (int k = 0; k < 5; k++)
-                CK(cudaMalloc(&d.arrs[(size_t)i * 5 + k], bl.arr[k].size()));
-            if (bl.touch.empty())
-                CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
-            else
-                d.arenas[i] = vmm_arena(bl, d, i);
+            tg_tiles_t &T = d.tiles[i];
+            memset(&T, 0, sizeof(T));
+            T.b_tt = (const uint16_t *)d.base[0];
+            T.b_wt = (const uint16_t *)d.base[1];
+            T.b_liq = (const tr_liquid_t *)d.base[2];
+            T.b_vis = (const uint8_t *)d.base[3];
+            T.b_st = (const tr_tile_state_t *)d.base[4];
+            T.cap = d.tile_cap;
+            CK(cudaMalloc(&T.keys, sizeof(uint32_t) * T.cap));
+            CK(cudaMalloc(&T.recs, sizeof(tg_tile_rec_t) * T.cap));
+            CK(cudaMalloc(&T.chunk, tiles / 64 + 1));
+        }
+        CK(cudaMalloc(&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n));
+        CK(cudaMemcpyToSymbol(tg_tiles_dv, &d.d_tiles, sizeof(d.d_tiles)));
+        printf("tiles: base world %zu MB once, %zu MB per env table (%u slots)\n",
+               (bl.arr[0].size() + bl.arr[1].size() + bl.arr[2].size() + bl.arr[3].size() + bl.arr[4].size()) >> 20,
+               ((size_t)d.tile_cap * (4 + sizeof(tg_tile_rec_t)) + tiles / 64) >> 20, d.tile_cap);
+        if (!bl.priv.empty()) {
+            /* Shared tree: one arena copy, each env only its own blocks,
+             * packed with their offsets mod 16 kept. */
+            size_t nb = bl.priv.size() / 2;
+            uint64_t at = 0;
+            for (size_t k = 0; k < nb; k++) {
+                at = (at + 15) & ~(uint64_t)15;
+                at += (uint64_t)(bl.priv[2 * k] & 15);
+                g_pdst.push_back((int64_t)at);
+                at += (uint64_t)(bl.priv[2 * k + 1] - bl.priv[2 * k]);
+            }
+            g_priv_bytes = (at + 15) & ~(uint64_t)15;
+            CK(cudaMalloc(&g_pb_dev, sizeof(int64_t) * bl.priv.size()));
+            CK(cudaMemcpy(g_pb_dev, bl.priv.data(), sizeof(int64_t) * bl.priv.size(), cudaMemcpyHostToDevice));
+            CK(cudaMalloc(&g_pdst_dev, sizeof(int64_t) * nb));
+            CK(cudaMemcpy(g_pdst_dev, g_pdst.data(), sizeof(int64_t) * nb, cudaMemcpyHostToDevice));
+            CK(cudaMalloc(&d.shared, bl.arena.size()));
+            for (int i = 0; i < n; i++)
+                CK(cudaMalloc(&d.arenas[i], g_priv_bytes));
+            printf("tree: shared %zu MB once, %zu private blocks per env (%llu KB)\n", bl.arena.size() >> 20, nb,
+                   (unsigned long long)(g_priv_bytes >> 10));
+        } else {
+            for (int i = 0; i < n; i++) {
+                if (bl.touch.empty())
+                    CK(cudaMalloc(&d.arenas[i], bl.arena.size()));
+                else
+                    d.arenas[i] = vmm_arena(bl, d, i);
+            }
         }
         CK(cudaMalloc(&d.bin, bl.bin.size()));
         CK(cudaMemcpy(d.bin, bl.bin.data(), bl.bin.size(), cudaMemcpyHostToDevice));
@@ -516,15 +691,49 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         r.sim = bl.tree.sim_addr;
         for (int k = 0; k < 5; k++) {
             r.world[k] = bl.tree.world[k];
-            r.d_world[k] = (uint64_t)d.arrs[(size_t)i * 5 + k];
+            r.d_world[k] = (uint64_t)d.base[k];
         }
         r.d_arena = (uint64_t)d.arenas[i];
         r.d_bin = (uint64_t)d.bin;
         r.d_ck = (uint64_t)&d.cks[i];
-        r.d_sim = (uint64_t)&d.sims[i];
+        r.d_sim = (uint64_t)d.simp[i];
+        r.pb = r.pdst = nullptr;
+        r.npb = 0;
+        r.d_priv = 0;
+        if (d.shared) {
+            r.d_arena = (uint64_t)d.shared;
+            r.d_priv = (uint64_t)d.arenas[i];
+            if (i == 0) {
+                /* The shared copy: its pointers lead only to shared pages
+                 * (full_cpu's closure), so env 0's mapping rebases it. */
+                CK(cudaMemcpy(d.shared, bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
+                k_reloc<<<1024, 256>>>((uint64_t *)d.shared, bl.arena.size() / 8, r);
+                CK(cudaDeviceSynchronize());
+                if (d.shared_pristine.empty()) {
+                    d.shared_pristine.resize(bl.arena.size());
+                    CK(cudaMemcpy(d.shared_pristine.data(), d.shared, bl.arena.size(), cudaMemcpyDeviceToHost));
+                }
+            }
+        }
+        Reloc rd = r;
+        if (d.shared) {
+            r.npb = rd.npb = (int32_t)(bl.priv.size() / 2);
+            r.pb = bl.priv.data();
+            r.pdst = g_pdst.data();
+            rd.pb = g_pb_dev;
+            rd.pdst = g_pdst_dev;
+        }
         d.relocs[i] = r;
         CK(cudaMemcpy(&d.cks[i], bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice));
-        if (bl.touch.empty()) {
+        if (d.shared) {
+            /* The env's own blocks: copied and rebased with the block map. */
+            std::vector<uint8_t> pp(g_priv_bytes, 0);
+            for (size_t q = 0; q < g_pdst.size(); q++)
+                memcpy(pp.data() + g_pdst[q], bl.arena.data() + bl.priv[2 * q],
+                       (size_t)(bl.priv[2 * q + 1] - bl.priv[2 * q]));
+            CK(cudaMemcpy(d.arenas[i], pp.data(), pp.size(), cudaMemcpyHostToDevice));
+            k_reloc<<<256, 256>>>((uint64_t *)d.arenas[i], pp.size() / 8, rd);
+        } else if (bl.touch.empty()) {
             CK(cudaMemcpy(d.arenas[i], bl.arena.data(), bl.arena.size(), cudaMemcpyHostToDevice));
             k_reloc<<<1024, 256>>>((uint64_t *)d.arenas[i], bl.arena.size() / 8, r);
         } else {
@@ -534,25 +743,39 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
                 k_reloc<<<256, 256>>>((uint64_t *)(d.arenas[i] + a), (b - a) / 8, r);
             }
         }
-        k_reloc<<<64, 256>>>((uint64_t *)&d.cks[i], bl.ck.size() / 8, r);
+        k_reloc<<<64, 256>>>((uint64_t *)&d.cks[i], bl.ck.size() / 8, rd);
         CK(cudaGetLastError());
         /* Side pools may hold tree pointers too (rebased the same way). */
         for (auto &pl : bl.pools) {
             void *dp;
             CK(cudaMalloc(&dp, pl.second.size()));
             CK(cudaMemcpy(dp, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice));
-            k_reloc<<<64, 256>>>((uint64_t *)dp, pl.second.size() / 8, r);
+            k_reloc<<<64, 256>>>((uint64_t *)dp, pl.second.size() / 8, rd);
             s->pool_ptr[pl.first] = dp;
         }
         /* The sim's pointers into the checkpoint, rebased on the host. */
         s->ck = (tr_tick_checkpoint_t *)reloc_word(r, (uint64_t)s->ck);
         for (size_t q = 0; q < sizeof(s->world_bind_fp) / sizeof(s->world_bind_fp[0]); q++)
             s->world_bind_fp[q] = (tr_ck_field_t *)reloc_word(r, (uint64_t)s->world_bind_fp[q]);
-        CK(cudaMemcpy(&d.sims[i], host.data(), host.size(), cudaMemcpyHostToDevice));
-        for (int k = 0; k < 5; k++)
-            CK(cudaMemcpy(d.arrs[(size_t)i * 5 + k], bl.arr[k].data(), bl.arr[k].size(),
-                          cudaMemcpyHostToDevice));
+        {
+            /* Shared sim granules must get the same bytes from every env. */
+            static std::vector<uint8_t> first;
+            if (i == 0)
+                first = host;
+            for (auto &sp : d.sim_shared)
+                if (memcmp(host.data() + sp.first, first.data() + sp.first, sp.second - sp.first) != 0) {
+                    fprintf(stderr, "sim: env %d differs from env 0 in shared granule at %zu\n", i, sp.first);
+                    exit(1);
+                }
+        }
+        CK(cudaMemcpy(d.simp[i], host.data(), host.size(), cudaMemcpyHostToDevice));
+        /* An empty tile table: the env's world is the base. */
+        tg_tiles_t &T = d.tiles[i];
+        T.n = 0;
+        CK(cudaMemset(T.keys, 0, sizeof(uint32_t) * T.cap));
+        CK(cudaMemset(T.chunk, 0, tiles / 64 + 1));
     }
+    CK(cudaMemcpy(d.d_tiles, d.tiles.data(), sizeof(tg_tiles_t) * (size_t)n, cudaMemcpyHostToDevice));
     (void)tiles;
     (void)seed0;
     free(hck);
@@ -561,16 +784,48 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
 /* Free the side pools a pass made on the device heap (the heap outlives
  * kernels; a replay must start from an empty heap). blob_mask: the pools
  * uploaded from the blob (cudaMalloc, not the heap). */
-__global__ void k_free_pools(tr_tick_sim_t *sims, int n, unsigned long long blob_mask)
+__global__ void k_free_pools(tr_tick_sim_t *const *sims, int n, unsigned long long blob_mask)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
-        if (sims[i].pool_ptr[k] && !((blob_mask >> k) & 1ull))
-            free(sims[i].pool_ptr[k]);
-        sims[i].pool_ptr[k] = nullptr;
+        if (sims[i]->pool_ptr[k] && !((blob_mask >> k) & 1ull))
+            free(sims[i]->pool_ptr[k]);
+        sims[i]->pool_ptr[k] = nullptr;
     }
+}
+
+/* The world hash fp_fnv gives the CPU's five arrays, for env i: the base
+ * arrays with the env's table applied. *used: the table's record count. */
+static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
+{
+    const tg_tiles_t &T = d.tiles[i];
+    std::vector<uint32_t> keys(T.cap);
+    std::vector<tg_tile_rec_t> recs(T.cap);
+    CK(cudaMemcpy(keys.data(), T.keys, sizeof(uint32_t) * T.cap, cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(recs.data(), T.recs, sizeof(tg_tile_rec_t) * T.cap, cudaMemcpyDeviceToHost));
+    std::vector<uint8_t> a[5];
+    for (int k = 0; k < 5; k++)
+        a[k] = bl.arr[k];
+    uint32_t n = 0;
+    for (uint32_t h = 0; h < T.cap; h++) {
+        if (!keys[h])
+            continue;
+        size_t id = keys[h] - 1;
+        const tg_tile_rec_t &r = recs[h];
+        n++;
+        memcpy(&a[0][id * 2], &r.tt, 2);
+        memcpy(&a[1][id * 2], &r.wt, 2);
+        memcpy(&a[2][id * 2], &r.liq, 2);
+        a[3][id] = r.vis;
+        memcpy(&a[4][id * 8], &r.st, 8);
+    }
+    *used = n;
+    uint64_t hsh = 1469598103934665603ull;
+    for (int k = 0; k < 5; k++)
+        hsh = fp_fnv(hsh, a[k].data(), a[k].size());
+    return hsh;
 }
 
 __global__ void k_copy(uint8_t *dst, const uint8_t *src, size_t n)
@@ -580,8 +835,20 @@ __global__ void k_copy(uint8_t *dst, const uint8_t *src, size_t n)
 }
 
 __device__ void tg_envinit_all(int t);
+__device__ size_t tg_envsize_all(void);
+__device__ void tg_envbind_all(char *p, int n);
 
-__global__ void k_seed(tr_tick_sim_t *sims, int n, int seed0)
+__global__ void k_envsize(size_t *out)
+{
+    *out = tg_envsize_all();
+}
+
+__global__ void k_envbind(char *p, int n)
+{
+    tg_envbind_all(p, n);
+}
+
+__global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -590,10 +857,10 @@ __global__ void k_seed(tr_tick_sim_t *sims, int n, int seed0)
     /* What tr_tick_sim_load does to process state after binding the sim:
      * the live Main.tileSolid tables (collision_tile.c), and the per-call
      * statics it resets (0, the device copies' start). */
-    tr_collision_set_live_tables(sims[i].world.tile_solid, sims[i].world.tile_solid_top);
-    tr_rng_stream_seed(&sims[i].main_rand, seed0 + i);
-    sims[i].main_rand.verify = 0;
-    sims[i].main_rand.calls = nullptr;
+    tr_collision_set_live_tables(sims[i]->world.tile_solid, sims[i]->world.tile_solid_top);
+    tr_rng_stream_seed(&sims[i]->main_rand, seed0 + i);
+    sims[i]->main_rand.verify = 0;
+    sims[i]->main_rand.calls = nullptr;
 }
 
 static std::map<int, std::string> cold_names(const char *path)
@@ -656,6 +923,20 @@ int main(int argc, char **argv)
     std::vector<int32_t> done(n), rc(n), cold(n), fail(n);
     CK(cudaMemcpyToSymbol(tg_census_on, &census, sizeof(census)));
 
+    {
+        /* Every env's copies of the per-call scratch globals (gen_full.py
+         * ENV_GLOBALS), one buffer for the launch. */
+        size_t *d_sz, sz = 0;
+        char *pool;
+        CK(cudaMalloc(&d_sz, sizeof(size_t)));
+        k_envsize<<<1, 1>>>(d_sz);
+        CK(cudaMemcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost));
+        CK(cudaMalloc(&pool, sz * (size_t)n));
+        CK(cudaMemset(pool, 0, sz * (size_t)n));
+        k_envbind<<<1, 1>>>(pool, n);
+        CK(cudaDeviceSynchronize());
+        printf("env scratch globals: %zu KB per env\n", sz >> 10);
+    }
     unsigned long long blob_mask = 0;
     for (auto &pl : bl.pools)
         blob_mask |= 1ull << pl.first;
@@ -665,11 +946,24 @@ int main(int argc, char **argv)
             CK(cudaDeviceSynchronize());
         }
         upload(bl, n, seed0, d);
+        if (pass == 1) {
+            size_t fr = 0, tot = 0;
+            CK(cudaMemGetInfo(&fr, &tot));
+            printf("device memory after upload: %zu MB used of %zu MB (heap %zu MB, stack %zu KB per thread reserved)\n",
+                   (tot - fr) >> 20, tot >> 20, heap_mb, stack_kb);
+        }
         CK(cudaMemset(d_cold, 0, sizeof(int32_t) * n));
         CK(cudaMemset(d_fail, 0, sizeof(int32_t) * n));
         int bs = 32;
         k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0);
         CK(cudaGetLastError());
+        std::vector<uint8_t> sim_pristine;
+        for (auto &sp : d.sim_shared) {
+            size_t o = sim_pristine.size();
+            sim_pristine.resize(o + sp.second - sp.first);
+            CK(cudaMemcpy(sim_pristine.data() + o, (uint8_t *)d.simp[0] + sp.first, sp.second - sp.first,
+                          cudaMemcpyDeviceToHost));
+        }
         if (pass == 2)
             CK(cudaMemcpy(d_limit, done.data(), sizeof(int32_t) * n, cudaMemcpyHostToDevice));
         cudaEvent_t e0, e1;
@@ -682,6 +976,35 @@ int main(int argc, char **argv)
         CK(cudaDeviceSynchronize());
         float ms = 0;
         cudaEventElapsedTime(&ms, e0, e1);
+        {
+            /* Fail closed: a changed byte in a shared sim granule. */
+            size_t o = 0;
+            for (auto &sp : d.sim_shared) {
+                std::vector<uint8_t> now(sp.second - sp.first);
+                CK(cudaMemcpy(now.data(), (uint8_t *)d.simp[0] + sp.first, now.size(), cudaMemcpyDeviceToHost));
+                if (memcmp(now.data(), sim_pristine.data() + o, now.size()) != 0) {
+                    size_t k = 0;
+                    while (now[k] == sim_pristine[o + k])
+                        k++;
+                    printf("SHARED SIM CHANGED at sim offset %zu: results invalid\n", sp.first + k);
+                    return 3;
+                }
+                o += now.size();
+            }
+        }
+        if (d.shared) {
+            /* Fail closed: a write to the shared tree (a page outside the
+             * exported write set) would leak between envs. */
+            std::vector<uint8_t> now(bl.arena.size());
+            CK(cudaMemcpy(now.data(), d.shared, now.size(), cudaMemcpyDeviceToHost));
+            if (memcmp(now.data(), d.shared_pristine.data(), now.size()) != 0) {
+                size_t k = 0;
+                while (now[k] == d.shared_pristine[k])
+                    k++;
+                printf("SHARED TREE WRITTEN at arena offset %zu (page %zu): results invalid\n", k, k >> 12);
+                return 3;
+            }
+        }
         if (pass == 1) {
             CK(cudaMemcpy(done.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
             CK(cudaMemcpy(rc.data(), d_rc, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
@@ -739,11 +1062,12 @@ int main(int argc, char **argv)
     int32_t hdr[4] = {n, ticks, seed0, (int32_t)sizeof(tr_tick_sim_t)};
     fwrite(hdr, sizeof(hdr), 1, f);
     std::vector<uint8_t> sim(sizeof(tr_tick_sim_t));
-    std::vector<uint8_t> a;
     std::vector<int32_t> done2(n), cold2(n);
     CK(cudaMemcpy(done2.data(), d_done, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
     CK(cudaMemcpy(cold2.data(), d_cold, sizeof(int32_t) * n, cudaMemcpyDeviceToHost));
     int replay_bad = 0;
+    std::vector<uint32_t> tiles_used(n);
+    std::vector<uint64_t> heap_used(n);
     for (int i = 0; i < n; i++) {
         fp_result_t r;
         memset(&r, 0, sizeof(r));
@@ -753,21 +1077,19 @@ int main(int argc, char **argv)
         r.fail_site = fail[i];
         if (done2[i] != done[i] || cold2[i])
             replay_bad++;
-        uint64_t h = 1469598103934665603ull;
-        for (int k = 0; k < 5; k++) {
-            a.resize(bl.arr[k].size());
-            CK(cudaMemcpy(a.data(), d.arrs[(size_t)i * 5 + k], a.size(), cudaMemcpyDeviceToHost));
-            h = fp_fnv(h, a.data(), a.size());
-        }
-        r.world_hash = h;
-        CK(cudaMemcpy(sim.data(), &d.sims[i], sim.size(), cudaMemcpyDeviceToHost));
+        /* The env's world: the base with its changed tiles applied. */
+        r.world_hash = world_hash(bl, d, i, &tiles_used[i]);
+        CK(cudaMemcpy(sim.data(), d.simp[i], sim.size(), cudaMemcpyDeviceToHost));
         fwrite(&r, sizeof(r), 1, f);
         fwrite(sim.data(), 1, sim.size(), f);
         /* The env's side pools (device heap memory: copied by a kernel). */
         const tr_tick_sim_t *hs = (const tr_tick_sim_t *)sim.data();
         int32_t np = 0;
-        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++)
+        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
             np += hs->pool_ptr[k] != nullptr;
+            if (hs->pool_ptr[k] && !((blob_mask >> k) & 1ull))
+                heap_used[i] += hs->pool_size[k];
+        }
         fwrite(&np, sizeof(np), 1, f);
         for (int32_t k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
             if (!hs->pool_ptr[k])
@@ -792,5 +1114,17 @@ int main(int argc, char **argv)
     }
     fclose(f);
     printf("pass 2: wrote %s (%d envs replayed differently)\n", argv[2], replay_bad);
+    {
+        uint64_t sum = 0;
+        uint32_t mx = 0;
+        for (int i = 0; i < n; i++) {
+            sum += tiles_used[i];
+            mx = std::max(mx, tiles_used[i]);
+        }
+        printf("tiles: changed or addressed per env mean %.0f, max %u (table %u slots)\n", (double)sum / n, mx,
+               d.tile_cap);
+        printf("heap: side pools per env max %llu KB\n",
+               (unsigned long long)(*std::max_element(heap_used.begin(), heap_used.end()) >> 10));
+    }
     return 0;
 }
