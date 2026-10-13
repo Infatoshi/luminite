@@ -171,30 +171,15 @@ static int style48_fire(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
-
-static int dust_perfect_write(tr_ck_value_t *slot, float px, float py,
+static int dust_perfect_write(tr_tick_dust_t *slot, float px, float py,
                               float vx, float vy)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = px;
-        f->u.vec2.y = py;
-    }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = vx;
-        f->u.vec2.y = vy;
-    }
+    slot->position_x = px;
+    slot->position_y = py;
+    slot->velocity_x = vx;
+    slot->velocity_y = vy;
     return TR_TICK_OK;
 }
 
@@ -224,8 +209,7 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float vy;
     float bottom_x;
     float bottom_y;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
     int rc;
 
     /* NPC.cs 22453-22467. Argument RNG runs before NewDust. */
@@ -256,20 +240,10 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     slot = tr_npc_dust_obj(sim, idx);
     dust_perfect_write(slot, px, py, vx, vy);
     if (slot) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x += npc->velocity.x;
-            f->u.vec2.y += npc->velocity.y;
-        }
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
+        slot->velocity_x += npc->velocity.x;
+        slot->velocity_y += npc->velocity.y;
+        slot->no_gravity = 1;
     }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, idx);
-    if (rc != TR_TICK_OK)
-        return rc;
     px = bottom_x + rng_next_float_direction(sim, 22461u) * 6.0f * scale;
     py = bottom_y + (rng_next_float(sim, 22461u) * -4.0f - 8.0f) * scale;
     vx = 0.0f;
@@ -285,32 +259,16 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     slot = tr_npc_dust_obj(sim, idx);
     dust_perfect_write(slot, px, py, vx, vy);
     if (slot) {
-        f = ck_obj_field(slot, "fadeIn");
-        if (f && f->kind == TR_CK_KIND_F32)
-            f->u.f32 = 0.0f;
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32)
-            f->u.f32 = 0.7f + rng_next_float(sim, 22463u) * 0.5f;
-        else
-            (void)rng_next_float(sim, 22463u);
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x += npc->velocity.x;
-            f->u.vec2.y += npc->velocity.y;
-        }
+        slot->fade_in = 0.0f;
+        slot->scale = 0.7f + rng_next_float(sim, 22463u) * 0.5f;
+        slot->no_gravity = 1;
+        slot->velocity_x += npc->velocity.x;
+        slot->velocity_y += npc->velocity.y;
     } else {
         (void)rng_next_float(sim, 22463u);
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, idx);
-    if (rc != TR_TICK_OK)
-        return rc;
     (void)idx;
     return TR_TICK_OK;
 }

@@ -131,41 +131,36 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static void dust_set_bool(tr_tick_dust_t *slot, const char *name, uint8_t v)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v ? 1u : 0u;
 }
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else if (strcmp(name, "scale") == 0)
+        slot->scale = v;
 }
 
-static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
+static void dust_set_vec2(tr_tick_dust_t *slot, const char *name, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = x;
+        slot->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = x;
+        slot->velocity_y = y;
     }
 }
 
@@ -249,7 +244,7 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float vy;
     float rx;
     float ry;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int32_t idx;
     int rc;
 
@@ -279,11 +274,6 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_bool(slot, "noLight", 1);
         dust_set_f32(slot, "fadeIn", 1.5f);
         dust_set_f32(slot, "scale", 0.5f);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

@@ -48,16 +48,11 @@ static float clamp_f32(float v, float lo, float hi)
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     float sx, float sy, int32_t alpha, float scale, tr_tick_dust_t **out,
                      int32_t *out_ds)
 {
     int32_t ds = 6000;
@@ -69,29 +64,17 @@ static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
 
 
 
-static int dust_mutate_style95(tr_ck_value_t *slot, float vel_x, float vel_y,
+static int dust_mutate_style95(tr_tick_dust_t *slot, float vel_x, float vel_y,
                                float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x -= 2.0f;
-        f->u.vec2.y -= 2.0f;
-    }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = vel_x;
-        f->u.vec2.y = vel_y;
-    }
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
+    slot->position_x -= 2.0f;
+    slot->position_y -= 2.0f;
+    slot->velocity_x = vel_x;
+    slot->velocity_y = vel_y;
+    slot->no_gravity = 1u;
+    slot->scale = scale;
     /* customData is schema-skipped. NPC.cs 30618. */
     return TR_TICK_OK;
 }
@@ -121,7 +104,7 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             float dy;
             float inv;
             float scale_v;
-            tr_ck_value_t *slot;
+            tr_tick_dust_t *slot;
             int32_t ds;
 
             num1493 = 0.4f;
@@ -147,11 +130,6 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             scale_v = 10.0f - (float)num1490 * 2.0f;
             rc = dust_mutate_style95(slot, dx * inv * 1.5f * scale_v * (1.0f / 10.0f),
                                      dy * inv * 1.5f * scale_v * (1.0f / 10.0f), num1493);
-            if (rc != TR_TICK_OK)
-                return rc;
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
             if (rc != TR_TICK_OK)
                 return rc;
         }

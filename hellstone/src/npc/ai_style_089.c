@@ -39,28 +39,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 /* Dust.NewDust screen-cull. Dust.cs 144-165. Returns 1 if the call is a
  * no-op with no RNG. */
 static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
@@ -87,32 +65,20 @@ static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
     return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
+static int dust_slot6000(tr_tick_sim_t *sim, tr_tick_dust_t **out)
 {
-    tr_ck_value_t *dusts;
-    int sec;
-
     *out = NULL;
     if (!sim->ck)
         return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
+    if (sim->dust_pool_n < 6001)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
+    *out = &sim->dust[6000];
     return TR_TICK_OK;
 }
 
 static int dust_set_nogravity(tr_tick_sim_t *sim)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_slot6000(sim, &slot);
@@ -120,9 +86,7 @@ static int dust_set_nogravity(tr_tick_sim_t *sim)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
+    slot->no_gravity = 1;
     return TR_TICK_OK;
 }
 

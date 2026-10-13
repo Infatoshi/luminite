@@ -40,20 +40,9 @@ static float vec_len(tr_tick_vec2_t v)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
 static int style91_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float scale)
 {
-    tr_ck_value_t *slot = NULL;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *fade;
-    tr_ck_value_t *dscale;
+    tr_tick_dust_t *slot = NULL;
     float cx;
     float cy;
     float vx_sub;
@@ -72,38 +61,23 @@ static int style91_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float sc
             return rc;
         slot = tr_npc_dust_obj(sim, ds);
     }
-    pos = ck_obj_field(slot, "position");
-    vel = ck_obj_field(slot, "velocity");
-    ng = ck_obj_field(slot, "noGravity");
-    fade = ck_obj_field(slot, "fadeIn");
-    dscale = ck_obj_field(slot, "scale");
-    if (!pos || pos->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    if (!ng || ng->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    if (!fade || fade->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].fadeIn");
-    if (!dscale || dscale->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
+    if (!slot)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] missing");
 
     cx = proj->position.x + (float)(proj->width / 2);
     cy = proj->position.y + (float)(proj->height / 2);
-    pos->u.vec2.x = (pos->u.vec2.x + cx) / 2.0f;
-    pos->u.vec2.y = (pos->u.vec2.y + cy) / 2.0f;
-    ng->b = 1;
-    vel->u.vec2.x *= 0.1f;
-    vel->u.vec2.y *= 0.1f;
+    slot->position_x = (slot->position_x + cx) / 2.0f;
+    slot->position_y = (slot->position_y + cy) / 2.0f;
+    slot->no_gravity = 1;
+    slot->velocity_x *= 0.1f;
+    slot->velocity_y *= 0.1f;
     vx_sub = proj->velocity.x * (1.3f - scale);
     vy_sub = proj->velocity.y * (1.3f - scale);
-    vel->u.vec2.x -= vx_sub;
-    vel->u.vec2.y -= vy_sub;
-    fade->u.f32 = (float)(100 + proj->owner);
-    dscale->u.f32 += scale * 0.75f;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    slot->velocity_x -= vx_sub;
+    slot->velocity_y -= vy_sub;
+    slot->fade_in = (float)(100 + proj->owner);
+    slot->scale += scale * 0.75f;
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_091(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

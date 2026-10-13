@@ -163,38 +163,22 @@ static void zero_old_pos(tr_tick_npc_t *npc)
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
 static int write_charge_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                              int32_t idx)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
 
     /* NPC.cs 36827-36830 on the returned dust (6000 when culled). */
     slot = tr_npc_dust_obj(sim, idx);
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "noLight");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x /= 4.0f;
-        f->u.vec2.y /= 4.0f;
-        f->u.vec2.x -= npc->velocity.x;
-        f->u.vec2.y -= npc->velocity.y;
-    }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, idx);
+    slot->no_gravity = 1;
+    slot->no_light = 1;
+    slot->velocity_x /= 4.0f;
+    slot->velocity_y /= 4.0f;
+    slot->velocity_x -= npc->velocity.x;
+    slot->velocity_y -= npc->velocity.y;
+    return TR_TICK_OK;
 }
 
 static int charge_dust_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,

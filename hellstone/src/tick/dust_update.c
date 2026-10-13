@@ -72,6 +72,7 @@ static int dust_load_slot(tr_tick_sim_t *sim, int32_t i, tr_ck_value_t *d)
     memset(t, 0, sizeof(*t));
     if (d->kind != TR_CK_KIND_OBJECT)
         return TR_TICK_OK;
+    t->exists = 1;
     f = obj_get(d, "active");
     if (!f || f->kind != TR_CK_KIND_BOOL)
         return TR_TICK_OK;
@@ -130,8 +131,10 @@ int tr_world_dust_typed_load(tr_tick_sim_t *sim)
     int32_t i, n;
 
     memset(sim->dust, 0, sizeof(sim->dust));
+    sim->dust_pool_n = 0;
     if (!pool || pool->kind != TR_CK_KIND_ARRAY)
         return TR_TICK_OK;
+    sim->dust_pool_n = pool->n;
     n = pool->n < TR_TICK_DUST_N ? pool->n : TR_TICK_DUST_N;
     for (i = 0; i < n; i++) {
         int rc = dust_load_slot(sim, i, &pool->u.seq.items[i]);
@@ -140,23 +143,6 @@ int tr_world_dust_typed_load(tr_tick_sim_t *sim)
             return rc;
     }
     return TR_TICK_OK;
-}
-
-/* Typed Main.dust: refresh one slot from the tree pool after a tick-time
- * writer touched it there (combat.c funnel). The tree pool is still the
- * live copy, so this keeps sim->dust[] current for the typed readers that
- * land later; it copies every field the object carries and zeroes a slot
- * the pool lacks, exactly like the load above. No pool (no checkpoint) is
- * a no-op. */
-int tr_world_dust_typed_sync_slot(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_ck_value_t *pool = dust_pool(sim);
-
-    if (!pool || pool->kind != TR_CK_KIND_ARRAY)
-        return TR_TICK_OK;
-    if (slot < 0 || slot >= pool->n || slot >= TR_TICK_DUST_N)
-        return TR_TICK_OK;
-    return dust_load_slot(sim, slot, &pool->u.seq.items[slot]);
 }
 
 /* One Main.dust slot, sim->dust[i] -> tree pool object. Only slots the
@@ -330,13 +316,11 @@ void tr_world_dust_custom_set_player(tr_tick_sim_t *sim, int32_t slot, int32_t w
     }
 }
 
-void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind)
+void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_tick_dust_t *obj, int kind)
 {
-    tr_ck_value_t *pool = dust_pool(sim);
-    if (!pool || pool->kind != TR_CK_KIND_ARRAY || !obj)
+    if (!obj || obj < sim->dust || obj >= sim->dust + TR_TICK_DUST_N)
         return;
-    if (obj >= pool->u.seq.items && obj < pool->u.seq.items + pool->n)
-        tr_world_dust_custom_set(sim, (int32_t)(obj - pool->u.seq.items), kind);
+    tr_world_dust_custom_set(sim, (int32_t)(obj - sim->dust), kind);
 }
 
 /* WorldGen.SolidTile(Framing.GetTileSafely(position)). */
@@ -585,11 +569,10 @@ static int child_dust(tr_tick_sim_t *sim, float x, float y, int32_t wd, int32_t 
 
 int tr_world_update_dust(tr_tick_sim_t *sim)
 {
-    tr_ck_value_t *pool = dust_pool(sim);
     int32_t i, maxdraw;
     int sand_flag;
 
-    if (sim->world.net_mode == 2 || !pool || pool->kind != TR_CK_KIND_ARRAY)
+    if (sim->world.net_mode == 2 || sim->dust_pool_n == 0)
         return TR_TICK_OK;
     /* Dust.cs 410-414. */
     sim->world.dust_lava_bubbles = 0;
@@ -607,7 +590,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
 
         if (i >= maxdraw) {
             t->active = 0;
-            goto mirror;
+            continue;
         }
         if (!t->active) {
             sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
@@ -1676,12 +1659,6 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             t->active = 0;
         if (!t->active)
             sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
-mirror:
-        /* The typed copy is the tick-time store for this slot; mirror it
-         * back so the tree readers that remain (CloneDust, the
-         * tr_npc_dust_obj sites) see the kill and the movement. */
-        if (i < pool->n)
-            dust_store_slot(sim, i, &pool->u.seq.items[i]);
     }
     /* num is never counted, so dCount ends at 0. Dust.cs 2002-2014. */
     sim->world.dust_d_count = 0.0f;
@@ -1877,20 +1854,19 @@ int tr_world_draw_dust_kill(tr_tick_sim_t *sim)
      * w + 2000, h + 2100); a dust outside it, or whose lit GetAlpha colour
      * is Color.Black, becomes inactive. The draws themselves are
      * presentation. */
-    tr_ck_value_t *pool = dust_pool(sim);
     int32_t i, n, rx, ry, rw, rh;
 
-    if (!sim->draw_dust_kill || !pool || pool->kind != TR_CK_KIND_ARRAY)
+    if (!sim->draw_dust_kill || sim->dust_pool_n == 0)
         return TR_TICK_OK;
     rx = (int32_t)sim->world.screen_position.x - 1000;
     ry = (int32_t)sim->world.screen_position.y - 1050;
     rw = sim->world.screen_width + 2000;
     rh = sim->world.screen_height + 2100;
-    n = pool->n < sim->world.max_dust_to_draw ? pool->n : sim->world.max_dust_to_draw;
+    n = sim->dust_pool_n < sim->world.max_dust_to_draw
+            ? sim->dust_pool_n : sim->world.max_dust_to_draw;
     for (i = 0; i < n; i++) {
         tr_tick_dust_t *t = &sim->dust[i];
         int32_t type, px, py;
-        int killed = 0;
         dd_color_t nc, col, res;
 
         if (!t->active)
@@ -1900,7 +1876,6 @@ int tr_world_draw_dust_kill(tr_tick_sim_t *sim)
         py = (int32_t)t->position_y;
         if (!(px < rx + rw && rx < px + 4 && py < ry + rh && ry < py + 4)) {
             t->active = 0; /* Main.cs 32627-32629. */
-            killed = 1;
         } else {
             if (type == 6 || type == 15 || (type >= 59 && type <= 64)) {
                 nc.r = nc.g = nc.b = nc.a = 255; /* Main.cs 32597-32598. */
@@ -1922,11 +1897,8 @@ int tr_world_draw_dust_kill(tr_tick_sim_t *sim)
                                t->scale, col, nc);
             if (res.r == 0 && res.g == 0 && res.b == 0 && res.a == 255) {
                 t->active = 0; /* Main.cs 32620-32621. */
-                killed = 1;
             }
         }
-        if (killed)
-            dust_store_slot(sim, i, &pool->u.seq.items[i]);
     }
     return TR_TICK_OK;
 }

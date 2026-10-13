@@ -1707,36 +1707,17 @@ static void gore_mul_vel(tr_tick_gore_t *g, float s)
 
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim)
 {
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int32_t i;
+    tr_tick_dust_t *slot;
 
     /* Culled Dust.NewDust returns 6000; callers still write noGravity. */
     if (!sim || !sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
+    slot = tr_npc_dust_obj(sim, 6000);
+    if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust missing for culled NewDust Dust.cs 165");
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, 6000);
+    slot->no_gravity = 1;
+    return TR_TICK_OK;
 }
 
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
@@ -12143,40 +12124,20 @@ static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     for (n = 0; n < 10; n++) {
         int32_t idx = 6000;
-        tr_ck_field_t *f;
-        tr_ck_value_t *obj;
-        tr_ck_value_t *vel;
-        tr_ck_value_t *sc;
-        tr_ck_value_t *al;
-        tr_ck_value_t *ng;
+        tr_tick_dust_t *obj;
 
         rc = tr_npc_dust_new(sim, px, py, proj->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0,
                              0, 1.0f, &idx);
         if (rc != TR_TICK_OK)
             return rc;
-        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-        if (!f || (f->value.kind != TR_CK_KIND_ARRAY
-                   && f->value.kind != TR_CK_KIND_LIST)
-            || f->value.n <= idx)
+        obj = tr_npc_dust_obj(sim, idx);
+        if (!obj)
             continue;
-        obj = &f->value.u.seq.items[idx];
-        vel = ck_obj_field(obj, "velocity");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.y -= dy;
-            vel->u.vec2.x *= 2.5f;
-        }
-        sc = ck_obj_field(obj, "scale");
-        if (sc && sc->kind == TR_CK_KIND_F32)
-            sc->u.f32 = 1.3f;
-        al = ck_obj_field(obj, "alpha");
-        if (al && al->kind == TR_CK_KIND_I32)
-            al->u.i32 = 100;
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
+        obj->velocity_y -= dy;
+        obj->velocity_x *= 2.5f;
+        obj->scale = 1.3f;
+        obj->alpha = 100;
+        obj->no_gravity = 1u;
     }
     return TR_TICK_OK;
 }

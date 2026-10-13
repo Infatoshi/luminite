@@ -179,24 +179,15 @@ static int can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 
 
-static void dust_set_velocity(tr_ck_value_t *slot, float x, float y)
+static void dust_set_velocity(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->velocity_x = x;
+    slot->velocity_y = y;
 }
 
 static int fire_proj(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -508,7 +499,7 @@ static int type392_exhaust_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     float vy;
     int32_t idx;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
 
     px = dir * (float)tr_rng_next_range(&sim->main_rand, x_lo, x_hi, line)
         + entity_center_x(npc->position.x, npc->width);
@@ -533,9 +524,7 @@ static int type392_exhaust_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     vy = -vy;
     slot = tr_npc_dust_obj(sim, idx);
     dust_set_velocity(slot, vx, vy);
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, idx);
+    return TR_TICK_OK;
 }
 
 static int type392_fire_scrap(tr_tick_sim_t *sim, tr_tick_npc_t *npc,

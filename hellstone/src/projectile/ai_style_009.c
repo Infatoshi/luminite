@@ -940,15 +940,10 @@ static int clone_half(tr_tick_sim_t *sim, int32_t src, float fade_mul)
         return rc;
     rc = tr_npc_dust_scale_mul(sim, c, 1.0f / 2.0f);
     if (rc == TR_TICK_OK) {
-        tr_ck_value_t *o = tr_npc_dust_obj(sim, c);
-        tr_ck_value_t *f = o ? tr_ck_obj_field_fast(o, "fadeIn") : NULL;
+        tr_tick_dust_t *o = tr_npc_dust_obj(sim, c);
 
-        if (f && f->kind == TR_CK_KIND_F32) {
-            f->u.f32 *= fade_mul;
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, c);
-        }
+        if (o)
+            o->fade_in *= fade_mul;
     }
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_set_color(sim, c, "color", 255, 255, 255, 255);

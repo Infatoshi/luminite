@@ -168,11 +168,6 @@ static tr_tick_vec2_t next_vector2_circular(tr_tick_sim_t *sim, float half_w,
     return vec_mul(unit, mag);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static int dummy_fail(tr_tick_sim_t *sim, const char *field, uint32_t site)
 {
     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -180,50 +175,65 @@ static int dummy_fail(tr_tick_sim_t *sim, const char *field, uint32_t site)
                             (unsigned)site);
 }
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v ? 1u : 0u;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        slot->no_light_emittence = v ? 1u : 0u;
+    else
         return -1;
-    f->b = v ? 1u : 0u;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else if (strcmp(name, "rotation") == 0)
+        slot->rotation = v;
+    else
         return -1;
-    f->u.f32 = v;
     return 0;
 }
 
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v)
+static int dust_set_vec2(tr_tick_dust_t *slot, const char *name, tr_tick_vec2_t v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = v.x;
+        slot->position_y = v.y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = v.x;
+        slot->velocity_y = v.y;
+    } else {
         return -1;
-    f->u.vec2.x = v.x;
-    f->u.vec2.y = v.y;
+    }
     return 0;
 }
 
-static int dust_get_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t *out)
+static int dust_get_vec2(tr_tick_dust_t *slot, const char *name, tr_tick_vec2_t *out)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2 || !out)
+    if (!out)
         return -1;
-    out->x = f->u.vec2.x;
-    out->y = f->u.vec2.y;
+    if (strcmp(name, "position") == 0) {
+        out->x = slot->position_x;
+        out->y = slot->position_y;
+    } else if (strcmp(name, "velocity") == 0) {
+        out->x = slot->velocity_x;
+        out->y = slot->velocity_y;
+    } else {
+        return -1;
+    }
     return 0;
 }
 
-static int dust_scale_mul(tr_ck_value_t *slot, float s)
+static int dust_scale_mul(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, "scale");
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 *= s;
+    slot->scale *= s;
     return 0;
 }
 
@@ -238,7 +248,7 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* Culled NewDust then the post-writes in AI_186. Projectile.cs 30088-30097
      * and 30116-30122. vel_sign is -num13 for the first loop and +num13 for
      * the second. */
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t vel;
     float fade;
     int rc;
@@ -297,15 +307,10 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (dust_set_vec2(slot, "velocity", vel) != 0)
             return dummy_fail(sim, "velocity", site);
     }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, s_186_ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (s_186_ds != 6000) {
         /* Dust.CloneDust; scale /= 2, fadeIn *= 0.85, white. Projectile.cs 30097-30102. */
         int32_t cl = s_186_ds;
-        tr_ck_value_t *o;
+        tr_tick_dust_t *o;
 
         rc = tr_npc_dust_clone(sim, s_186_ds, &cl);
         if (rc != TR_TICK_OK)
@@ -313,17 +318,8 @@ static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         o = tr_npc_dust_obj(sim, cl);
         if (!o)
             return dummy_fail(sim, "clone", site);
-        {
-            tr_ck_value_t *v = ck_obj_field(o, "scale");
-
-            if (!v || v->kind != TR_CK_KIND_F32)
-                return dummy_fail(sim, "clone scale", site);
-            v->u.f32 /= 2.0f;
-            v = ck_obj_field(o, "fadeIn");
-            if (!v || v->kind != TR_CK_KIND_F32)
-                return dummy_fail(sim, "clone fadeIn", site);
-            v->u.f32 *= 0.85f;
-        }
+        o->scale /= 2.0f;
+        o->fade_in *= 0.85f;
         rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
         if (rc != TR_TICK_OK)
             return rc;
@@ -344,7 +340,7 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     float num3;
     int i;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
 
 
     /* num = NextFloat() * twoPi. Sparkle only. */
@@ -391,14 +387,8 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
         if (dust_set_vec2(slot, "position", cur) != 0
             || dust_set_vec2(slot, "velocity", movement) != 0)
             return dummy_fail(sim, "writes", site);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
         if (ds != 6000) {
             int32_t cl = ds;
-            tr_ck_value_t *v;
 
             rc = tr_npc_dust_clone(sim, ds, &cl);
             if (rc != TR_TICK_OK)
@@ -406,14 +396,8 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
             slot = tr_npc_dust_obj(sim, cl);
             if (!slot)
                 return dummy_fail(sim, "clone", site);
-            v = ck_obj_field(slot, "scale");
-            if (!v || v->kind != TR_CK_KIND_F32)
-                return dummy_fail(sim, "clone scale", site);
-            v->u.f32 /= 2.0f;
-            v = ck_obj_field(slot, "fadeIn");
-            if (!v || v->kind != TR_CK_KIND_F32)
-                return dummy_fail(sim, "clone fadeIn", site);
-            v->u.f32 *= 0.75f;
+            slot->scale /= 2.0f;
+            slot->fade_in *= 0.75f;
             rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
             if (rc != TR_TICK_OK)
                 return rc;

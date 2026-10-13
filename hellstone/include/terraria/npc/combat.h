@@ -60,8 +60,9 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         float v);
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul);
-/* Main.dust[slot] in the checkpoint (6000 is the shared dummy). */
-struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
+/* Typed Main.dust slot (6000 is the shared dummy); NULL when the slot is
+ * not in the checkpoint pool. The tick-time store is sim->dust[]. */
+tr_tick_dust_t *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                          int32_t type, float scale, int32_t *out_slot);

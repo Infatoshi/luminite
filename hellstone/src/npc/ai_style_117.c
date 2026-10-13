@@ -196,16 +196,9 @@ static int has_valid_player_target(const tr_tick_sim_t *sim, const tr_tick_npc_t
     return 1;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
 static int dust_blood_write(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t idx)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
     float vx;
     float vy;
     float scale;
@@ -214,28 +207,18 @@ static int dust_blood_write(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t idx)
     slot = tr_npc_dust_obj(sim, idx);
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity NPC.cs 35111");
-    vx = f->u.vec2.x * 0.5f;
-    vy = f->u.vec2.y * 0.5f;
+    vx = slot->velocity_x * 0.5f;
+    vy = slot->velocity_y * 0.5f;
     if (vy < 0.0f)
         vy *= -1.0f;
     scale = 1.0f + rng_next_float(sim, 35116u) * 0.4f;
     vx += npc->velocity.x * 0.3f;
     vy += npc->velocity.y * 0.3f;
-    f->u.vec2.x = vx;
-    f->u.vec2.y = vy;
-    f = ck_obj_field(slot, "alpha");
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = 120;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, idx);
+    slot->velocity_x = vx;
+    slot->velocity_y = vy;
+    slot->alpha = 120;
+    slot->scale = scale;
+    return TR_TICK_OK;
 }
 
 static int ambient_blood_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

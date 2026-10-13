@@ -120,36 +120,28 @@ static int npc_can_be_chased(const tr_tick_npc_t *npc)
     return 0;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static void dust_zero_vel_if_nan(tr_ck_value_t *obj)
+static void dust_zero_vel_if_nan(tr_tick_dust_t *obj)
 {
     /* Dust.NewDustDirect HasNaNs. Dust.cs 125-126. */
-    tr_ck_value_t *vel;
     if (!obj)
         return;
-    vel = ck_obj_field(obj, "velocity");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return;
-    if (vel->u.vec2.x != vel->u.vec2.x || vel->u.vec2.y != vel->u.vec2.y) {
-        vel->u.vec2.x = 0.0f;
-        vel->u.vec2.y = 0.0f;
+    if (obj->velocity_x != obj->velocity_x || obj->velocity_y != obj->velocity_y) {
+        obj->velocity_x = 0.0f;
+        obj->velocity_y = 0.0f;
     }
 }
 
-static void dust_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+static void dust_set_vec2(tr_tick_dust_t *obj, const char *name, float x, float y)
 {
-    tr_ck_value_t *v;
     if (!obj)
         return;
-    v = ck_obj_field(obj, name);
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return;
-    v->u.vec2.x = x;
-    v->u.vec2.y = y;
+    if (strcmp(name, "position") == 0) {
+        obj->position_x = x;
+        obj->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        obj->velocity_x = x;
+        obj->velocity_y = y;
+    }
 }
 
 static int find_target_within_range(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -291,11 +283,6 @@ static int style177_type969_tail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
             dust_zero_vel_if_nan(tr_npc_dust_obj(sim, ds));
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
-            if (rc != TR_TICK_OK)
-                return rc;
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
@@ -322,7 +309,7 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float cx;
     float cy;
     tr_tick_vec2_t vector3;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     int32_t ds;
 
     /* Projectile.cs 32236-32242. Next(3) always runs. */
@@ -343,9 +330,7 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     vector3 = next_vector2_circular(sim, 1.0f, 1.0f, 32239u);
     dust_set_vec2(dust, "position", cx + vector3.x * 10.0f, cy + vector3.y * 10.0f);
     dust_set_vec2(dust, "velocity", vector3.x, vector3.y);
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

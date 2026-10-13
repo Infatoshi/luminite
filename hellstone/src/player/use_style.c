@@ -358,18 +358,16 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 || tr_npc_dust_set_color(sim, c, "color", 255, 255, 255, 255) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Dust.CloneDust Player.cs 42224");
             {
-                struct tr_ck_value *obj = tr_npc_dust_obj(sim, c);
-                tr_ck_value_t *fi = obj ? tr_ck_obj_field_fast(obj, "fadeIn") : NULL;
-                if (!fi || fi->kind != TR_CK_KIND_F32)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Dust.fadeIn Player.cs 42226");
-                fi->u.f32 *= 0.85f;
+                tr_tick_dust_t *obj = tr_npc_dust_obj(sim, c);
+
+                if (!obj) {
+                    if (sim->ck)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "Dust.fadeIn Player.cs 42226");
+                    return TR_TICK_OK;
+                }
+                obj->fade_in *= 0.85f;
             }
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, c);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     }
     if (p->item_animation % 4 == 0) {

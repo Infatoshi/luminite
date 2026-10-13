@@ -651,23 +651,16 @@ static int kill_type931_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 /* Dust.CloneDust; scale /= 2, fadeIn *= 0.85, white.
                  * Projectile.cs 50955-50962. */
                 int32_t cl = ds;
-                tr_ck_value_t *o;
+                tr_tick_dust_t *o;
 
                 rc = tr_npc_dust_clone(sim, ds, &cl);
                 o = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, cl) : NULL;
                 if (rc == TR_TICK_OK && !o)
                     rc = tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CloneDust Projectile.cs 50955");
                 if (rc == TR_TICK_OK) {
-                    tr_ck_value_t *v = tr_ck_obj_field_fast(o, "scale");
-
-                    if (v && v->kind == TR_CK_KIND_F32)
-                        v->u.f32 /= 2.0f;
-                    v = tr_ck_obj_field_fast(o, "fadeIn");
-                    if (v && v->kind == TR_CK_KIND_F32)
-                        v->u.f32 *= 0.85f;
+                    o->scale /= 2.0f;
+                    o->fade_in *= 0.85f;
                     rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
-                    if (rc == TR_TICK_OK)
-                        rc = tr_world_dust_typed_sync_slot(sim, cl);
                 }
             }
             if (rc != TR_TICK_OK)

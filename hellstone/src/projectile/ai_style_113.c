@@ -95,42 +95,28 @@ static int npc_can_be_chased(const tr_tick_npc_t *npc)
     return 1;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static int dust_set_nogravity(tr_tick_dust_t *slot)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_set_nogravity(tr_ck_value_t *slot)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return -1;
-    v->b = 1;
+    slot->no_gravity = 1;
     return 0;
 }
 
-static int dust_mul_vel(tr_ck_value_t *slot, float s)
+static int dust_mul_vel(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x *= s;
-    v->u.vec2.y *= s;
+    slot->velocity_x *= s;
+    slot->velocity_y *= s;
     return 0;
 }
 
-static int dust_add_vel(tr_ck_value_t *slot, float ax, float ay)
+static int dust_add_vel(tr_tick_dust_t *slot, float ax, float ay)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x += ax;
-    v->u.vec2.y += ay;
+    slot->velocity_x += ax;
+    slot->velocity_y += ay;
     return 0;
 }
 
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float scale, tr_ck_value_t **out, int32_t *out_ds)
+                     float scale, tr_tick_dust_t **out, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, scale, &ds);
@@ -140,47 +126,34 @@ static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
     return rc;
 }
 
-static int dust_blend_pos_center(tr_ck_value_t *slot, tr_tick_vec2_t center)
+static int dust_blend_pos_center(tr_tick_dust_t *slot, tr_tick_vec2_t center)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x = (v->u.vec2.x + center.x) / 2.0f;
-    v->u.vec2.y = (v->u.vec2.y + center.y) / 2.0f;
+    slot->position_x = (slot->position_x + center.x) / 2.0f;
+    slot->position_y = (slot->position_y + center.y) / 2.0f;
     return 0;
 }
 
-static int dust_set_pos_vel(tr_ck_value_t *slot, tr_tick_vec2_t pos, tr_tick_vec2_t vel)
+static int dust_set_pos_vel(tr_tick_dust_t *slot, tr_tick_vec2_t pos, tr_tick_vec2_t vel)
 {
-    tr_ck_value_t *p = ck_obj_field(slot, "position");
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!p || p->kind != TR_CK_KIND_VEC2 || !v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    p->u.vec2.x = pos.x;
-    p->u.vec2.y = pos.y;
-    v->u.vec2.x = vel.x;
-    v->u.vec2.y = vel.y;
+    slot->position_x = pos.x;
+    slot->position_y = pos.y;
+    slot->velocity_x = vel.x;
+    slot->velocity_y = vel.y;
     return 0;
 }
 
-static int dust_set_scale(tr_ck_value_t *slot, float scale)
+static int dust_set_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = scale;
+    slot->scale = scale;
     return 0;
 }
 
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+static int dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "color");
-    if (!v || v->kind != TR_CK_KIND_COLOR)
-        return -1;
-    v->u.color.r = r;
-    v->u.color.g = g;
-    v->u.color.b = b;
-    v->u.color.a = a;
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
     return 0;
 }
 
@@ -202,7 +175,7 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
     int i;
     int rc;
     int32_t ds;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t zero;
 
     /* Projectile.cs 26669-26675. NextVector2CircularEdge before NewDustPerfect. */
@@ -223,11 +196,6 @@ static int style113_stuck_dust_975_spawn(tr_tick_sim_t *sim, tr_tick_vec2_t cent
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
         if (dust_set_nogravity(slot) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -401,7 +369,7 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
     int i;
     int rc;
     int32_t ds;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t center;
     tr_tick_vec2_t dir;
     tr_tick_vec2_t pos;
@@ -485,11 +453,6 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
             if (dust_set_nogravity(slot) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
-            if (rc != TR_TICK_OK)
-                return rc;
             pos.x -= dir.x * 8.0f;
             pos.y -= dir.y * 8.0f;
         }
@@ -516,11 +479,6 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
             if (dust_set_nogravity(slot) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
-            if (rc != TR_TICK_OK)
-                return rc;
             pos.x -= dir.x * 4.0f;
             pos.y -= dir.y * 4.0f;
         }

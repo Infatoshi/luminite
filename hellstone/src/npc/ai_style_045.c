@@ -136,7 +136,7 @@ static int missing_fist_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dx, u
     float y = npc->position.y + (float)(npc->height / 2) - 9.0f;
     int32_t ds = 6000, add;
     float vx = 0.0f, vy = 0.0f;
-    tr_ck_value_t *obj, *f;
+    tr_tick_dust_t *obj;
     int rc;
 
     rc = tr_npc_dust_new(sim, x, y, 8, 8, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
@@ -144,16 +144,10 @@ static int missing_fist_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dx, u
         return rc;
     add = tr_rng_next_max(&sim->main_rand, 100, site);
     obj = tr_npc_dust_obj(sim, ds);
-    f = obj ? tr_ck_obj_field_fast(obj, "alpha") : NULL;
-    if (!f || f->kind != TR_CK_KIND_I32)
+    if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].alpha NPC.cs 12773",
                                 (int)ds);
-    f->u.i32 += add;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
+    obj->alpha += add;
     rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);

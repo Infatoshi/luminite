@@ -98,49 +98,49 @@ static tr_tick_vec2_t vec_safe_normalize(tr_tick_vec2_t v)
     return v;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_zero_vel_if_nan(tr_ck_value_t *slot)
+static int dust_zero_vel_if_nan(tr_tick_dust_t *slot)
 {
     /* Dust.NewDustDirect Dust.cs 125-126. */
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    if (f->u.vec2.x != f->u.vec2.x || f->u.vec2.y != f->u.vec2.y) {
-        f->u.vec2.x = 0.0f;
-        f->u.vec2.y = 0.0f;
+    if (slot->velocity_x != slot->velocity_x || slot->velocity_y != slot->velocity_y) {
+        slot->velocity_x = 0.0f;
+        slot->velocity_y = 0.0f;
     }
     return 0;
 }
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        slot->no_light_emittence = v ? 1u : 0u;
+    else
         return -1;
-    f->b = v ? 1u : 0u;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else
         return -1;
-    f->u.f32 = v;
     return 0;
 }
 
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
+static int dust_set_vec2(tr_tick_dust_t *slot, const char *name, float x, float y)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = x;
+        slot->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = x;
+        slot->velocity_y = y;
+    } else {
         return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
+    }
     return 0;
 }
 
@@ -150,7 +150,7 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
                                 int32_t dist_hi, double rot, float vel_mul,
                                 uint32_t dist_site, uint32_t scale_site)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t nrm;
     tr_tick_vec2_t vel;
     tr_tick_vec2_t pos;
@@ -199,9 +199,7 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
         || dust_set_f32(slot, "fadeIn", 0.5f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] pose VoidLensHelper.cs 47");
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)

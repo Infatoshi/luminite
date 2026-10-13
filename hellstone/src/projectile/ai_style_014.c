@@ -316,24 +316,13 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             float vx = 0.0f, vy = 0.0f;
             int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
-            tr_ck_value_t *o;
+            tr_tick_dust_t *o;
 
             if (rc != TR_TICK_OK)
                 return rc;
             o = tr_npc_dust_obj(sim, ds);
-            if (o) {
-                tr_ck_value_t *a = tr_ck_obj_field_fast(o, "alpha");
-
-                if (a && a->kind == TR_CK_KIND_I32)
-                    a->u.i32 += tr_rng_next_max(&sim->main_rand, 100, 18483u);
-                else
-                    (void)tr_rng_next_max(&sim->main_rand, 100, 18483u);
-                /* The tree pool is still the live copy; mirror the slot into
-                 * sim->dust[] for the typed readers landing later. */
-                rc = tr_world_dust_typed_sync_slot(sim, ds);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
+            if (o)
+                o->alpha += tr_rng_next_max(&sim->main_rand, 100, 18483u);
             rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);

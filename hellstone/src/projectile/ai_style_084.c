@@ -340,17 +340,14 @@ static int last_prism_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc == TR_TICK_OK && proj->scale != 1.4f && ds != 6000) {
             int32_t d2 = 6000;
             float sc = 0.0f;
-            tr_ck_value_t *o;
+            tr_tick_dust_t *o;
 
             rc = tr_npc_dust_clone(sim, ds, &d2);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_color(sim, d2, "color", 255, 255, 255, 255);
             o = rc == TR_TICK_OK ? tr_npc_dust_obj(sim, d2) : NULL;
             if (o) {
-                tr_ck_value_t *f = tr_ck_obj_field_fast(o, "scale");
-
-                if (f && f->kind == TR_CK_KIND_F32)
-                    sc = f->u.f32;
+                sc = o->scale;
                 rc = tr_npc_dust_set_f32(sim, d2, "scale", sc / 2.0f);
             }
         }

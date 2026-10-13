@@ -326,123 +326,56 @@ static int aabb_line2(tr_vec2_t pos, tr_vec2_t dim, tr_vec2_t ls, tr_vec2_t le)
     return 1;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+static void dust_set_bool(tr_tick_dust_t *slot, uint8_t v)
 {
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    slot->no_gravity = v ? 1 : 0;
 }
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, float v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    slot->scale = v;
 }
 
-static void dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
+static void dust_set_i32(tr_tick_dust_t *slot, int32_t v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
+    slot->alpha = v;
 }
 
-static void dust_mul_velocity_x(tr_ck_value_t *slot, float scale)
+static void dust_mul_velocity_x(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.x *= scale;
+    slot->velocity_x *= scale;
 }
 
-static void dust_add_velocity_y(tr_ck_value_t *slot, float dy)
+static void dust_add_velocity_y(tr_tick_dust_t *slot, float dy)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.y += dy;
+    slot->velocity_y += dy;
 }
 
-static void dust_mul_scale(tr_ck_value_t *slot, float scale)
+static void dust_mul_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
+    slot->scale *= scale;
 }
 
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b)
+static void dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = 255;
-    }
-}
-
-/* Main.dust[idx] (6000 is the shared dummy). */
-static int dust_slot_at(tr_tick_sim_t *sim, int32_t idx, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if ((dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST) || idx < 0
-        || idx >= dusts->n || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d]", (int)idx);
-    *out = &dusts->u.seq.items[idx];
-    return TR_TICK_OK;
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = 255;
 }
 
 /* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
@@ -466,7 +399,6 @@ static int32_t dust_water(const tr_tick_sim_t *sim)
 static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                               int lava, int leaving)
 {
-    tr_ck_value_t *slot;
     int rc;
     int32_t i, n, dtype, idx;
     int shimmer;
@@ -498,19 +430,18 @@ static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         n = 30;
     }
     for (i = 0; i < n; i++) {
+        tr_tick_dust_t *slot;
         idx = 6000;
         rc = tr_npc_dust_new(sim, px, py, npc->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
                              1.0f, &idx);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_slot_at(sim, idx, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
+        slot = tr_npc_dust_obj(sim, idx);
         if (!lava && shimmer) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
-            dust_set_f32(slot, "scale", 0.8f);
-            dust_set_bool(slot, "noGravity", 1);
+            dust_set_f32(slot, 0.8f);
+            dust_set_bool(slot, 1);
             switch (tr_rng_next_max(&sim->main_rand, 6, 75937u)) {
             case 0: dust_set_color(slot, 255, 255, 210); break;
             case 1: dust_set_color(slot, 190, 245, 255); break;
@@ -520,27 +451,22 @@ static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         } else if (!lava && honey) {
             dust_add_velocity_y(slot, -1.0f);
             dust_mul_velocity_x(slot, 2.5f);
-            dust_set_f32(slot, "scale", 1.3f);
-            dust_set_i32(slot, "alpha", 100);
-            dust_set_bool(slot, "noGravity", 1);
+            dust_set_f32(slot, 1.3f);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
         } else if (!lava) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
             dust_mul_scale(slot, 0.8f);
-            dust_set_i32(slot, "alpha", 100);
-            dust_set_bool(slot, "noGravity", 1);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
         } else {
             dust_add_velocity_y(slot, -1.5f);
             dust_mul_velocity_x(slot, 2.5f);
-            dust_set_f32(slot, "scale", 1.3f);
-            dust_set_i32(slot, "alpha", 100);
-            dust_set_bool(slot, "noGravity", 1);
+            dust_set_f32(slot, 1.3f);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
         }
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

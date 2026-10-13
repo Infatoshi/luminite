@@ -489,17 +489,12 @@ static int check_mana(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Slot of the last new_dust_real call (6000 when culled). */
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
 static int32_t s_ai075_ds = 6000;
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
+static int dust_dummy_slot(tr_tick_sim_t *sim, tr_tick_dust_t **out)
 {
     /* Main.dust[the slot new_dust_real just returned]. */
     *out = tr_npc_dust_obj(sim, s_ai075_ds);
@@ -509,74 +504,64 @@ static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
     return TR_TICK_OK;
 }
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1 : 0;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1 : 0;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v ? 1 : 0;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
     return 0;
 }
 
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v)
+static int dust_set_vec2(tr_tick_dust_t *slot, const char *name, tr_tick_vec2_t v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = v.x;
-    f->u.vec2.y = v.y;
+    if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = v.x;
+        slot->velocity_y = v.y;
+    } else if (strcmp(name, "position") == 0) {
+        slot->position_x = v.x;
+        slot->position_y = v.y;
+    }
     return 0;
 }
 
-static int dust_mul_vel(tr_ck_value_t *slot, float s)
+static int dust_mul_vel(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x *= s;
-    f->u.vec2.y *= s;
+    slot->velocity_x *= s;
+    slot->velocity_y *= s;
     return 0;
 }
 
-static int dust_add_vel(tr_ck_value_t *slot, float ax, float ay)
+static int dust_add_vel(tr_tick_dust_t *slot, float ax, float ay)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x += ax;
-    f->u.vec2.y += ay;
+    slot->velocity_x += ax;
+    slot->velocity_y += ay;
     return 0;
 }
 
-static int dust_add_pos(tr_ck_value_t *slot, float ax, float ay)
+static int dust_add_pos(tr_tick_dust_t *slot, float ax, float ay)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x += ax;
-    f->u.vec2.y += ay;
+    slot->position_x += ax;
+    slot->position_y += ay;
     return 0;
 }
 
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
+static int dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b,
                           uint8_t a)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
     return 0;
 }
 
@@ -745,7 +730,7 @@ static int ai_075_type_439(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (rc != TR_TICK_OK)
                 return rc;
             {
-                tr_ck_value_t *slot;
+                tr_tick_dust_t *slot;
                 rc = dust_dummy_slot(sim, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -754,9 +739,6 @@ static int ai_075_type_439(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     || dust_set_f32(slot, "scale", 1.4f) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                             "Main.dust[6000] type 439 Projectile.cs 47481");
-                rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-                if (rc != TR_TICK_OK)
-                    return rc;
             }
         }
     }
@@ -954,7 +936,7 @@ static int type_460_charge_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         tr_tick_vec2_t dpos;
         tr_tick_vec2_t nrm;
         tr_tick_vec2_t vel;
-        tr_ck_value_t *slot;
+        tr_tick_dust_t *slot;
 
         num24 = 0.4f;
         if (k % 2 == 1)
@@ -987,9 +969,6 @@ static int type_460_charge_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || dust_set_f32(slot, "scale", num24) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 460 charge Projectile.cs 47693");
-        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-        if (rc != TR_TICK_OK)
-            return rc;
         /* customData is schema-skipped. Projectile.cs 47696. */
     }
     return TR_TICK_OK;
@@ -1016,7 +995,7 @@ static int type_460_laser_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         tr_tick_vec2_t dpos;
         tr_tick_vec2_t nrm;
         tr_tick_vec2_t vel;
-        tr_ck_value_t *slot;
+        tr_tick_dust_t *slot;
         float lerp;
 
         num27 = 0.35f;
@@ -1049,9 +1028,6 @@ static int type_460_laser_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 460 laser Projectile.cs 47716");
         /* customData is schema-skipped. Projectile.cs 47719. */
-        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -1341,7 +1317,7 @@ static int melee_hold_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     tr_tick_vec2_t vector20;
     tr_tick_vec2_t dpos;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
 
     /* Projectile.cs 47900-47906 / 47945-47951. Next(3) always. */
     vector20.x = center_x(proj) + proj->velocity.x * 3.0f;
@@ -1361,11 +1337,7 @@ static int melee_hold_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (dust_set_bool(slot, "noGravity", 1) != 0
         || dust_add_pos(slot, -proj->velocity.x, -proj->velocity.y) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] melee hold Projectile.cs %u", dust_site);
-    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+                                "Main.dust[6000] melee hold Projectile.cs %u", dust_site);    return TR_TICK_OK;
 }
 
 static int ai_075_melee_hold(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -1757,7 +1729,7 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     uint8_t a;
     float hue;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t dvel;
     tr_tick_vec2_t zero;
 
@@ -1788,9 +1760,6 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 a Projectile.cs 48256");
-    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     rc = new_dust_real(sim, vector28, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1809,9 +1778,6 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 b Projectile.cs 48261");
-    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     rc = new_dust_real(sim, vector28, 0, 0, 267, 0.0f, 0.0f, 0, 1.0f);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1830,9 +1796,6 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || dust_set_bool(slot, "noGravity", 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] type 714 c Projectile.cs 48267");
-    rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (vector28.x != vector29.x || vector28.y != vector29.y) {
         /* Projectile.cs 48273-48295: three dusts at Lerp(v28, v29, 0.8 / 0.5
          * / 0.2), velocity = SafeNormalize(v28 - v29) * 2 * -1. */
@@ -1864,10 +1827,7 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 || dust_set_bool(slot, "noGravity", 1) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[6000] type 714 lerp Projectile.cs 48276");
-            rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
+}
     }
     return TR_TICK_OK;
 }
@@ -2191,7 +2151,7 @@ static int type_611_bind_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int rc;
     tr_tick_vec2_t dpos;
     tr_tick_vec2_t add;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float num79;
     int32_t num80;
 
@@ -2212,10 +2172,7 @@ static int type_611_bind_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_f32(slot, "fadeIn", 1.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 611 a Projectile.cs 48488");
-        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
+        }
     num79 = 18.0f;
     for (num80 = 0; (float)num80 < num79; num80++) {
         if (tr_rng_next_max(&sim->main_rand, 4, 48497u) != 0)
@@ -2236,10 +2193,7 @@ static int type_611_bind_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             || dust_set_bool(slot, "noLight", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000] type 611 b Projectile.cs 48499");
-        rc = tr_world_dust_typed_sync_slot(sim, s_ai075_ds);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
+        }
     return TR_TICK_OK;
 }
 

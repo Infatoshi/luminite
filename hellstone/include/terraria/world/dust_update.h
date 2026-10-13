@@ -10,9 +10,6 @@ int tr_world_update_dust(tr_tick_sim_t *sim);
 /* Typed Main.dust (tick_sim.h): sim->dust[] from the tree's collections
  * pool; tr_tick_sim_load calls it, the store path writes the pool back. */
 int tr_world_dust_typed_load(tr_tick_sim_t *sim);
-/* Refresh sim->dust[slot] from the tree pool after a tick-time writer
- * touched the slot there; a no-op without a checkpoint pool. */
-int tr_world_dust_typed_sync_slot(tr_tick_sim_t *sim, int32_t slot);
 /* Typed Main.dust (tick_sim.h): sim->dust[] into the tree's collections
  * pool before the collections repack (tr_tick_sim_store calls it). */
 int tr_world_dust_typed_store(tr_tick_sim_t *sim);
@@ -48,6 +45,6 @@ void tr_world_dust_custom_set_proj(tr_tick_sim_t *sim, int32_t slot, int32_t pro
 void tr_world_dust_custom_set_float(tr_tick_sim_t *sim, int32_t slot, float value);
 void tr_world_dust_custom_set_vec2(tr_tick_sim_t *sim, int32_t slot, float x, float y);
 int tr_world_dust_custom_get(const tr_tick_sim_t *sim, int32_t slot);
-void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind);
+void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_tick_dust_t *obj, int kind);
 
 #endif

@@ -171,19 +171,11 @@ static uint8_t color_channel_lerp(uint8_t a, uint8_t b, float amount)
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
-
-
 static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int num267;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float cx;
     float cy;
     float scale;
@@ -201,7 +193,6 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int32_t num268 = 25;
         float dust_x;
         float dust_y;
-        tr_ck_value_t *f;
         float px;
         float py;
         float vx;
@@ -232,15 +223,11 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         py = 0.0f;
         vx = 0.0f;
         vy = 0.0f;
-        f = ck_obj_field(slot, "position");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            px = f->u.vec2.x;
-            py = f->u.vec2.y;
-        }
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            vx = f->u.vec2.x;
-            vy = f->u.vec2.y;
+        if (slot) {
+            px = slot->position_x;
+            py = slot->position_y;
+            vx = slot->velocity_x;
+            vy = slot->velocity_y;
         }
         vec2_normalize(px - cx, py - cy, &nx, &ny);
         /* Center + vector25 * 25f * scale. NPC.cs 68350. */
@@ -257,15 +244,11 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             vx = (nx * mag) * (1.0f / 10.0f);
             vy = (ny * mag) * (1.0f / 10.0f);
         }
-        f = ck_obj_field(slot, "position");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x = px;
-            f->u.vec2.y = py;
-        }
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x = vx;
-            f->u.vec2.y = vy;
+        if (slot) {
+            slot->position_x = px;
+            slot->position_y = py;
+            slot->velocity_x = vx;
+            slot->velocity_y = vy;
         }
 
         hue = (float)(0.4000000059604645 + tr_rng_next_double(&sim->main_rand, 68356u)
@@ -275,24 +258,14 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         cr = color_channel_lerp(cr, 255, 0.3f);
         cg = color_channel_lerp(cg, 255, 0.3f);
         cb = color_channel_lerp(cb, 255, 0.3f);
-        f = ck_obj_field(slot, "color");
-        if (f && f->kind == TR_CK_KIND_COLOR) {
-            f->u.color.r = cr;
-            f->u.color.g = cg;
-            f->u.color.b = cb;
-            f->u.color.a = 255;
+        if (slot) {
+            slot->color_r = cr;
+            slot->color_g = cg;
+            slot->color_b = cb;
+            slot->color_a = 255;
+            slot->no_gravity = 1;
+            slot->scale = 0.7f;
         }
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32)
-            f->u.f32 = 0.7f;
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

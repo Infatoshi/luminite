@@ -472,14 +472,16 @@ static int mc_sparks(tr_tick_sim_t *sim, float dx, float dy, float rotation, int
 
 static int mc_dust_alpha_add(tr_tick_sim_t *sim, int32_t ds, int32_t add)
 {
-    tr_ck_value_t *obj = tr_npc_dust_obj(sim, ds);
-    tr_ck_value_t *f = obj ? tr_ck_obj_field_fast(obj, "alpha") : NULL;
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust %d alpha", (int)ds);
-    f->u.i32 += add;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    tr_tick_dust_t *obj = tr_npc_dust_obj(sim, ds);
+
+    if (!obj) {
+        if (sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust %d alpha",
+                                    (int)ds);
+        return TR_TICK_OK;
+    }
+    obj->alpha += add;
+    return TR_TICK_OK;
 }
 
 static uint8_t mc_lerp_ch(uint8_t a, uint8_t b, float t)

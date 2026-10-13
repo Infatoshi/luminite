@@ -2695,50 +2695,11 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *dust_item(tr_tick_sim_t *sim, int32_t idx)
+/* Typed Main.dust[idx]; 6000 is the slot a culled Dust.NewDust returns.
+ * NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_item(tr_tick_sim_t *sim, int32_t idx)
 {
-    /* Main.dust[idx]; 6000 is the slot a culled Dust.NewDust returns. */
-    tr_ck_section_t *sec;
-    int32_t k;
-    if (!sim->ck || idx < 0 || idx > 6000)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    for (k = 0; k < sec->field_count; k++) {
-        if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.dust") == 0) {
-            tr_ck_value_t *arr = &sec->fields[k].value;
-            if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001
-                || arr->u.seq.items[idx].kind != TR_CK_KIND_OBJECT)
-                return NULL;
-            return &arr->u.seq.items[idx];
-        }
-    }
-    return NULL;
-}
-
-static float *dd_f32(tr_ck_value_t *d, const char *name)
-{
-    tr_ck_value_t *f = ck_field(d, name);
-    return (f && f->kind == TR_CK_KIND_F32) ? &f->u.f32 : NULL;
-}
-
-static tr_ck_value_t *dd_vec2(tr_ck_value_t *d, const char *name)
-{
-    tr_ck_value_t *f = ck_field(d, name);
-    return (f && f->kind == TR_CK_KIND_VEC2) ? f : NULL;
-}
-
-static void dd_bool(tr_ck_value_t *d, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_field(d, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1 : 0;
-}
-
-static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_field(d, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
+    return tr_npc_dust_obj(sim, idx);
 }
 
 static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
@@ -2750,10 +2711,7 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
     int32_t num2 = falling ? 20 : 1;
     int32_t k;
     int32_t ds;
-    tr_ck_value_t *d;
-    float *scale;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *pos;
+    tr_tick_dust_t *d;
     /* Falling on 666 plays Item177 (no state). */
     for (k = 0; k < num2; k++) {
         int flag2 = 1;
@@ -2821,64 +2779,53 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
             if (drc != TR_TICK_OK)
                 return drc;
             d = dust_item(sim, ds);
-            scale = d ? dd_f32(d, "scale") : NULL;
-            vel = d ? dd_vec2(d, "velocity") : NULL;
-            pos = d ? dd_vec2(d, "position") : NULL;
-            if (!scale || !vel || !pos)
+            if (!d)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[%d] missing for MakeFloorDust Player.cs:20006",
                                         (int)ds);
         }
         if (p->grav_dir == -1.0f)
-            pos->u.vec2.y -= (float)(p->height + 4);
+            d->position_y -= (float)(p->height + 4);
         if (num3 == 76) {
-            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
-            dd_bool(d, "noLight", 1);
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
+            d->no_light = 1;
         }
         if (num3 == 16 || num3 == 108 || num3 == 153)
-            *scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
         if (num3 == 37) {
-            *scale += 0.25f;
-            dd_i32(d, "alpha", 50);
+            d->scale += 0.25f;
+            d->alpha = 50;
         }
         if (num3 == 5)
-            *scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
-        dd_bool(d, "noGravity", 1);
+            d->scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
+        d->no_gravity = 1;
         if (num3 == 322) {
             /* Player.cs:20028-20035. */
             if (tr_rng_next_max(&sim->main_rand, 4, 20029u) == 0) {
-                dd_bool(d, "noGravity", 0);
-                *scale *= 1.1f;
+                d->no_gravity = 0;
+                d->scale *= 1.1f;
             } else {
-                *scale *= 1.2f;
+                d->scale *= 1.2f;
             }
         }
         if (num2 > 1) {
-            vel->u.vec2.x *= 1.2f;
-            vel->u.vec2.y *= 0.8f;
-            vel->u.vec2.y -= 1.0f;
-            vel->u.vec2.x *= 0.8f;
-            vel->u.vec2.y *= 0.8f;
-            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
-            vel->u.vec2.x = (pos->u.vec2.x - (p->position.x + (float)(p->width / 2))) * 0.2f;
-            if (vel->u.vec2.y > 0.0f)
-                vel->u.vec2.y *= -1.0f;
-            vel->u.vec2.x += num5 * 0.3f;
+            d->velocity_x *= 1.2f;
+            d->velocity_y *= 0.8f;
+            d->velocity_y -= 1.0f;
+            d->velocity_x *= 0.8f;
+            d->velocity_y *= 0.8f;
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
+            d->velocity_x = (d->position_x - (p->position.x + (float)(p->width / 2))) * 0.2f;
+            if (d->velocity_y > 0.0f)
+                d->velocity_y *= -1.0f;
+            d->velocity_x += num5 * 0.3f;
         } else {
-            vel->u.vec2.x *= 0.2f;
-            vel->u.vec2.y *= 0.2f;
+            d->velocity_x *= 0.2f;
+            d->velocity_y *= 0.2f;
         }
-        pos->u.vec2.x -= num5 * 1.0f;
+        d->position_x -= num5 * 1.0f;
         if (p->grav_dir == -1.0f)
-            vel->u.vec2.y *= -1.0f;
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        {
-            int rcs = tr_world_dust_typed_sync_slot(sim, ds);
-
-            if (rcs != TR_TICK_OK)
-                return rcs;
-        }
+            d->velocity_y *= -1.0f;
     }
     return TR_TICK_OK;
 }

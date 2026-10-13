@@ -266,7 +266,7 @@ int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *
         if (rc != TR_TICK_OK)
             return rc;
         if (tr_rng_next_max(&sim->main_rand, 3, 52116u) == 0) {
-            tr_ck_value_t *o;
+            tr_tick_dust_t *o;
 
             rc = tr_npc_dust_set_f32(
                 sim, ds, "fadeIn",
@@ -281,18 +281,8 @@ int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *
             if (rc != TR_TICK_OK)
                 return rc;
             o = tr_npc_dust_obj(sim, ds);
-            if (o) {
-                tr_ck_value_t *t = tr_ck_obj_field_fast(o, "type");
-
-                if (t && t->kind == TR_CK_KIND_I32) {
-                    t->u.i32++;
-                    /* The tree pool is still the live copy; mirror the slot
-                     * into sim->dust[] for the typed readers landing later. */
-                    rc = tr_world_dust_typed_sync_slot(sim, ds);
-                    if (rc != TR_TICK_OK)
-                        return rc;
-                }
-            }
+            if (o)
+                o->type++;
         } else {
             rc = tr_npc_dust_set_f32(
                 sim, ds, "scale",

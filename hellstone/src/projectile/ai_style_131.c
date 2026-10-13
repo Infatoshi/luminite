@@ -33,11 +33,6 @@ int tr_projectile_style131_supported_type(int32_t type)
     return 0;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static tr_tick_vec2_t vec2(float x, float y)
 {
     tr_tick_vec2_t v;
@@ -101,16 +96,9 @@ static float to_rotation(tr_tick_vec2_t v)
     return (float)atan2((double)v.y, (double)v.x);
 }
 
-static int dummy_fail(tr_tick_sim_t *sim, const char *what, uint32_t site)
-{
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                            "Main.dust[6000].%s Projectile.cs %u", what,
-                            (unsigned)site);
-}
-
 static int style131_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float vy;
     int rc;
     int32_t r;
@@ -146,15 +134,8 @@ static int style131_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                           vy + (float)math_sign_f(vy) * 1.2f);
             slot = tr_npc_dust_obj(sim, ds);
             if (rc == TR_TICK_OK && slot) {
-                tr_ck_value_t *f = ck_obj_field(slot, "fadeIn");
-
-                if (!f || f->kind != TR_CK_KIND_F32)
-                    return dummy_fail(sim, "fadeIn", 49307u);
-                fade = f->u.f32 + 0.5f;
-                f->u.f32 = fade;
-                /* The tree pool is still the live copy; mirror the slot into
-                 * sim->dust[] for the typed readers landing later. */
-                rc = tr_world_dust_typed_sync_slot(sim, ds);
+                fade = slot->fade_in + 0.5f;
+                slot->fade_in = fade;
             }
         }
         return rc;

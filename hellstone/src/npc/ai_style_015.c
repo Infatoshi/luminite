@@ -161,11 +161,6 @@ static int can_hit_line_centers(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 
 
@@ -173,8 +168,7 @@ static int style15_slime_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t idx;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
 
     /* NPC.cs 15932-15935. */
     idx = 6000;
@@ -184,24 +178,11 @@ static int style15_slime_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (rc != TR_TICK_OK)
         return rc;
     slot = tr_npc_dust_obj(sim, idx);
-    rc = TR_TICK_OK;
-    if (rc != TR_TICK_OK)
-        return rc;
     if (slot) {
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x *= 0.5f;
-            f->u.vec2.y *= 0.5f;
-        }
+        slot->no_gravity = 1;
+        slot->velocity_x *= 0.5f;
+        slot->velocity_y *= 0.5f;
     }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, idx);
-    if (rc != TR_TICK_OK)
-        return rc;
     (void)idx;
     return TR_TICK_OK;
 }

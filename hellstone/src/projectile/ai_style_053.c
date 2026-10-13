@@ -45,70 +45,44 @@ static float center_y(const tr_tick_projectile_t *proj)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static int dummy_mul_vel(tr_tick_dust_t *obj, float s)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
-static int dummy_mul_vel(tr_ck_value_t *obj, float s)
-{
-    tr_ck_value_t *v;
     if (!obj)
         return 0;
-    v = ck_obj_field(obj, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x *= s;
-    v->u.vec2.y *= s;
+    obj->velocity_x *= s;
+    obj->velocity_y *= s;
     return 0;
 }
 
-static int dummy_mul_scale(tr_ck_value_t *obj, float s)
+static int dummy_mul_scale(tr_tick_dust_t *obj, float s)
 {
-    tr_ck_value_t *v;
     if (!obj)
         return 0;
-    v = ck_obj_field(obj, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 *= s;
+    obj->scale *= s;
     return 0;
 }
 
-static int dummy_set_scale(tr_ck_value_t *obj, float s)
+static int dummy_set_scale(tr_tick_dust_t *obj, float s)
 {
-    tr_ck_value_t *v;
     if (!obj)
         return 0;
-    v = ck_obj_field(obj, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = s;
+    obj->scale = s;
     return 0;
 }
 
-static int dummy_set_nogravity(tr_ck_value_t *obj)
+static int dummy_set_nogravity(tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *v;
     if (!obj)
         return 0;
-    v = ck_obj_field(obj, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return -1;
-    v->b = 1u;
+    obj->no_gravity = 1u;
     return 0;
 }
 
-static int dummy_set_fade_in(tr_ck_value_t *obj, float s)
+static int dummy_set_fade_in(tr_tick_dust_t *obj, float s)
 {
-    tr_ck_value_t *v;
     if (!obj)
         return 0;
-    v = ck_obj_field(obj, "fadeIn");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = s;
+    obj->fade_in = s;
     return 0;
 }
 
@@ -150,7 +124,7 @@ static int init_dust_308(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     int i;
     int rc;
     int32_t ds;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float dx;
     float dy;
 
@@ -178,11 +152,6 @@ static int init_dust_308(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
         if (dummy_mul_scale(slot, 1.15f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs 21528");
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -193,7 +162,7 @@ static int init_dust_377(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     int rc;
     int32_t ds;
     int32_t roll;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float dx;
     float dy;
 
@@ -224,11 +193,6 @@ static int init_dust_377(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
             if (dummy_mul_vel(slot, 0.75f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[6000].velocity Projectile.cs 21541");
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     }
     return TR_TICK_OK;
@@ -239,7 +203,7 @@ static int init_dust_966(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     int i;
     int rc;
     int32_t ds;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float dx;
     float dy;
     int32_t num435;
@@ -271,11 +235,6 @@ static int init_dust_966(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
         if (dummy_mul_scale(slot, 0.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs 21557");
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

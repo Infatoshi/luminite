@@ -77,61 +77,64 @@ static int in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t fluf
                                 sim->world.max_tiles_y);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static void dummy_set_bool(tr_tick_dust_t *obj, const char *name, int v)
 {
-    return tr_ck_obj_field_fast(obj, name);
+    if (!obj)
+        return;
+    if (strcmp(name, "noGravity") == 0)
+        obj->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLight") == 0)
+        obj->no_light = v ? 1u : 0u;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        obj->no_light_emittence = v ? 1u : 0u;
 }
 
-static void dummy_set_bool(tr_ck_value_t *obj, const char *name, int v)
+static void dummy_set_f32(tr_tick_dust_t *obj, const char *name, float v)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    if (!obj)
+        return;
+    if (strcmp(name, "scale") == 0)
+        obj->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        obj->fade_in = v;
+    else if (strcmp(name, "rotation") == 0)
+        obj->rotation = v;
 }
 
-static void dummy_set_f32(tr_ck_value_t *obj, const char *name, float v)
+static void dummy_mul_vel_x(tr_tick_dust_t *obj, float s)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    if (!obj)
+        return;
+    obj->velocity_x *= s;
 }
 
-static void dummy_mul_vel_x(tr_ck_value_t *obj, float s)
+static void dummy_set_vel(tr_tick_dust_t *obj, float x, float y)
 {
-    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2)
-        vel->u.vec2.x *= s;
+    if (!obj)
+        return;
+    obj->velocity_x = x;
+    obj->velocity_y = y;
 }
 
-static void dummy_set_vel(tr_ck_value_t *obj, float x, float y)
+static void dummy_set_vel_y(tr_tick_dust_t *obj, float y)
 {
-    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x = x;
-        vel->u.vec2.y = y;
-    }
+    if (!obj)
+        return;
+    obj->velocity_y = y;
 }
 
-static void dummy_set_vel_y(tr_ck_value_t *obj, float y)
+static float dummy_vel_y(tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2)
-        vel->u.vec2.y = y;
+    if (!obj)
+        return 0.0f;
+    return obj->velocity_y;
 }
 
-static float dummy_vel_y(tr_ck_value_t *obj)
+static void dummy_add_pos_x(tr_tick_dust_t *obj, float dx)
 {
-    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2)
-        return vel->u.vec2.y;
-    return 0.0f;
-}
-
-static void dummy_add_pos_x(tr_ck_value_t *obj, float dx)
-{
-    tr_ck_value_t *pos = ck_obj_field(obj, "position");
-    if (pos && pos->kind == TR_CK_KIND_VEC2)
-        pos->u.vec2.x += dx;
+    if (!obj)
+        return;
+    obj->position_x += dx;
 }
 
 static float get_lerp_value(float from, float to, float t)
@@ -197,7 +200,7 @@ static void coil_column(const tr_tick_projectile_t *proj, int32_t *x,
 static int growth_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                        int burst)
 {
-    tr_ck_value_t *obj;
+    tr_tick_dust_t *obj;
     int32_t ds;
     float px = proj->position.x - 6.0f;
     float py = proj->position.y;
@@ -230,14 +233,12 @@ static int growth_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         if (vy < 0.0f)
             dummy_set_vel_y(obj, vy * (1.0f + rng_next_float(sim, 36568u) * 3.0f));
     }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 static int grown_dust(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    tr_ck_value_t *obj;
+    tr_tick_dust_t *obj;
     int32_t ds;
     float px = (float)(x * 16 - 6);
     float py = (float)(y * 16);
@@ -255,9 +256,7 @@ static int grown_dust(tr_tick_sim_t *sim, int32_t x, int32_t y)
     dummy_set_vel(obj, 0.0f, dummy_vel_y(obj));
     dummy_set_f32(obj, "fadeIn", 1.2f);
     dummy_set_bool(obj, "noGravity", 1);
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 static int spawn_rope_in(tr_tick_sim_t *sim, int32_t x, int32_t y)

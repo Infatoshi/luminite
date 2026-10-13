@@ -28,68 +28,77 @@ int tr_projectile_style179_supported_type(int32_t type)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static int dust_set_vec2(tr_tick_dust_t *slot, const char *name, float x, float y)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_VEC2)
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = x;
+        slot->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = x;
+        slot->velocity_y = y;
+    } else {
         return -1;
-    v->u.vec2.x = x;
-    v->u.vec2.y = y;
+    }
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float value)
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float value)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_F32)
+    if (strcmp(name, "scale") == 0)
+        slot->scale = value;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = value;
+    else if (strcmp(name, "rotation") == 0)
+        slot->rotation = value;
+    else
         return -1;
-    v->u.f32 = value;
     return 0;
 }
 
-static int dust_mul_f32(tr_ck_value_t *slot, const char *name, float mul)
+static int dust_mul_f32(tr_tick_dust_t *slot, const char *name, float mul)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_F32)
+    if (strcmp(name, "scale") == 0)
+        slot->scale *= mul;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in *= mul;
+    else if (strcmp(name, "rotation") == 0)
+        slot->rotation *= mul;
+    else
         return -1;
-    v->u.f32 *= mul;
     return 0;
 }
 
-static int dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t value)
+static int dust_set_i32(tr_tick_dust_t *slot, const char *name, int32_t value)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_I32)
+    if (strcmp(name, "alpha") == 0)
+        slot->alpha = value;
+    else if (strcmp(name, "type") == 0)
+        slot->type = value;
+    else
         return -1;
-    v->u.i32 = value;
     return 0;
 }
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int value)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int value)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_BOOL)
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = value ? 1u : 0u;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = value ? 1u : 0u;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        slot->no_light_emittence = value ? 1u : 0u;
+    else
         return -1;
-    v->b = value ? 1u : 0u;
     return 0;
 }
 
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
+static int dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b,
                           uint8_t a)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "color");
-    if (!v || v->kind != TR_CK_KIND_COLOR)
-        return -1;
-    v->u.color.r = r;
-    v->u.color.g = g;
-    v->u.color.b = b;
-    v->u.color.a = a;
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
     return 0;
 }
 
@@ -241,7 +250,7 @@ static int ai_171_get_color(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
 static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_vec2_t center;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float amount;
     uint8_t cr;
     uint8_t cg;
@@ -299,9 +308,7 @@ static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 "Main.dust[6000].noLightEmittence");
     if (dust_mul_f32(slot, "scale", 1.5f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_179(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

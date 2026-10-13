@@ -235,16 +235,6 @@ static int expert_mode(const tr_tick_sim_t *sim)
     return tr_npc_expert_mode(sim);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    return tr_ck_section_field_fast(sec, name);
-}
-
 static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
                                    int32_t game_event_id)
 {
@@ -666,122 +656,32 @@ static int dust_dummy_perfect(tr_tick_sim_t *sim, float px, float py,
 {
     /* NewDustPerfect writes Main.dust[6000] after a culled NewDust.
      * Dust.cs 98-105. */
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot = tr_npc_dust_obj(sim, 6000);
 
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY || f->value.n < 6001)
+    if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust missing NewDustPerfect Dust.cs 100");
-    arr = &f->value;
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x = px;
-    v->u.vec2.y = py;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x = vx;
-    v->u.vec2.y = vy;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, 6000);
+    slot->position_x = px;
+    slot->position_y = py;
+    slot->velocity_x = vx;
+    slot->velocity_y = vy;
+    return TR_TICK_OK;
 }
 
 enum { TR_DUST_DUMMY = 6000, TR_DUST_NEW_SITE = 161u };
 
-static void ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+/* Typed Main.dust: NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    return tr_npc_dust_obj(sim, index);
 }
 
-static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+static int dust_is_active(const tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
+    return obj && obj->active;
 }
 
-static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
-static void ck_set_color(tr_ck_value_t *obj, const char *name, uint8_t r,
-                         uint8_t g, uint8_t b, uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = a;
-    }
-}
-
-static void ck_set_rect(tr_ck_value_t *obj, const char *name, int32_t x,
-                        int32_t y, int32_t w, int32_t h)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_RECT) {
-        f->u.rect.x = x;
-        f->u.rect.y = y;
-        f->u.rect.w = w;
-        f->u.rect.h = h;
-    }
-}
-
-static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
-{
-    tr_ck_field_t *f;
-
-    if (!sim->ck)
-        return NULL;
-    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_COLLECTIONS], "Main.dust");
-    if (!f)
-        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY || !f->value.u.seq.items)
-        return NULL;
-    if (index < 0 || index >= f->value.n)
-        return NULL;
-    if (f->value.u.seq.items[index].kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    return &f->value.u.seq.items[index];
-}
-
-static int dust_is_active(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
-}
-
-static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+static int dust_fill_slot(tr_tick_sim_t *sim, tr_tick_dust_t *dust, int32_t index,
                           tr_tick_vec2_t pos, int32_t width, int32_t height,
                           int32_t type, float speed_x, float speed_y,
                           int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
@@ -801,21 +701,25 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         num2 = 5;
     if (num3 < 5)
         num3 = 5;
-    ck_set_f32(dust, "fadeIn", 0.0f);
-    ck_set_bool(dust, "active", 1);
-    ck_set_i32(dust, "type", type);
-    ck_set_bool(dust, "noGravity", 0);
-    ck_set_color(dust, "color", cr, cg, cb, ca);
-    ck_set_i32(dust, "alpha", alpha);
+    dust->fade_in = 0.0f;
+    dust->active = 1;
+    dust->type = type;
+    dust->no_gravity = 0;
+    dust->color_r = cr;
+    dust->color_g = cg;
+    dust->color_b = cb;
+    dust->color_a = ca;
+    dust->alpha = alpha;
     fx = tr_rng_next_max(&sim->main_rand, num2 - 4, TR_DUST_NEW_SITE);
     fy = tr_rng_next_max(&sim->main_rand, num3 - 4, TR_DUST_NEW_SITE);
-    ck_set_vec2(dust, "position", pos.x + (float)fx + 4.0f,
-                pos.y + (float)fy + 4.0f);
+    dust->position_x = pos.x + (float)fx + 4.0f;
+    dust->position_y = pos.y + (float)fy + 4.0f;
     vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
         * 0.1f + speed_x;
     vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
         * 0.1f + speed_y;
-    ck_set_vec2(dust, "velocity", vx, vy);
+    dust->velocity_x = vx;
+    dust->velocity_y = vy;
     fy = 10 * tr_rng_next_max(&sim->main_rand, 3, TR_DUST_NEW_SITE);
     fx = 10 * type;
     num4 = type;
@@ -824,17 +728,20 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         fx -= 1000;
         fy += 30;
     }
-    ck_set_rect(dust, "frame", fx, fy, 8, 8);
-    ck_set_bool(dust, "noLightEmittence", 0);
-    ck_set_f32(dust, "rotation", 0.0f);
+    dust->frame_x = fx;
+    dust->frame_y = fy;
+    dust->frame_w = 8;
+    dust->frame_h = 8;
+    dust->no_light_emittence = 0;
+    dust->rotation = 0.0f;
     sc = 1.0f
         + (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
             * 0.01f;
     sc *= scale;
-    ck_set_f32(dust, "scale", sc);
-    ck_set_bool(dust, "noLight", 0);
-    ck_set_bool(dust, "firstFrame", 1);
-    ck_set_i32(dust, "dustIndex", index);
+    dust->scale = sc;
+    dust->no_light = 0;
+    dust->first_frame = 1;
+    dust->dust_index = index;
     /* Per-type tweaks. Dust.cs 235-270. */
     if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
         || type == 242 || type == 75 || type == 169 || type == 29
@@ -843,74 +750,48 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         || type == 307 || type == 310) {
         vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, TR_DUST_NEW_SITE)
             * 0.1f;
-        {
-            tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-            tr_ck_value_t *scf = ck_obj_field(dust, "scale");
-
-            if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                vel->u.vec2.x *= 0.3f;
-                vel->u.vec2.y = vy;
-            }
-            if (scf && scf->kind == TR_CK_KIND_F32)
-                scf->u.f32 *= 0.7f;
-        }
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y = vy;
+        dust->scale *= 0.7f;
     }
     if (type == 127 || type == 187) {
         /* Dust.cs 241-244. */
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-        tr_ck_value_t *scf = ck_obj_field(dust, "scale");
-
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y *= 0.3f;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y *= 0.3f;
+        dust->scale *= 0.7f;
     }
     if (type == 308) {
         /* Dust.cs 246-249. */
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
     if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
         /* Dust.cs 251-255. */
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-
-        ck_set_i32(dust, "alpha", 170);
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->alpha = 170;
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
-    if (type == 41)
-        ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
+    if (type == 41) {
+        dust->velocity_x = 0.0f;
+        dust->velocity_y = 0.0f;
+    }
     if (type == 80)
-        ck_set_i32(dust, "alpha", 50);
+        dust->alpha = 50;
     if (type == 34 || type == 35 || type == 152) {
         /* Dust.cs 265-270. */
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-        tr_ck_value_t *dpos = ck_obj_field(dust, "position");
-
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.1f;
-            vel->u.vec2.y *= 0.1f;
-            vel->u.vec2.y = -0.5f;
-        }
-        if (type == 34 && dpos && dpos->kind == TR_CK_KIND_VEC2) {
+        dust->velocity_x *= 0.1f;
+        dust->velocity_y *= 0.1f;
+        dust->velocity_y = -0.5f;
+        if (type == 34) {
             tr_vec2_t p;
-            p.x = dpos->u.vec2.x;
-            p.y = dpos->u.vec2.y - 8.0f;
+
+            p.x = dust->position_x;
+            p.y = dust->position_y - 8.0f;
             if (!tr_tick_wet_collision(sim, p, 4, 4))
-                ck_set_bool(dust, "active", 0);
+                dust->active = 0;
         }
     }
-    /* The tree pool is still the live copy; mirror the filled slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, index);
+    return TR_TICK_OK;
 }
 
 static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
@@ -921,7 +802,7 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
     /* Dust.NewDust Dust.cs 144-273. */
     int32_t i;
     int32_t maxd;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     int rc;
 
     if (out_slot)
@@ -974,7 +855,7 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
     /* Dust.NewDustPerfect Dust.cs 98-105. */
     int32_t slot = TR_DUST_DUMMY;
     int rc;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
 
     rc = dust_new(sim, pos, 0, 0, type, 0.0f, 0.0f, alpha, cr, cg, cb, ca,
                   scale, &slot);
@@ -985,8 +866,10 @@ static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type
     dust = dust_array_item(sim, slot);
     if (!dust)
         return dust_dummy_perfect(sim, pos.x, pos.y, vx, vy);
-    ck_set_vec2(dust, "position", pos.x, pos.y);
-    ck_set_vec2(dust, "velocity", vx, vy);
+    dust->position_x = pos.x;
+    dust->position_y = pos.y;
+    dust->velocity_x = vx;
+    dust->velocity_y = vy;
     return TR_TICK_OK;
 }
 
@@ -1042,7 +925,7 @@ static int copper_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, tr_tick_v
         float scale = 1.0f + rng_next_float(sim, 0u) * 1.4f;
         tr_tick_vec2_t p2;
         int32_t slot = TR_DUST_DUMMY;
-        tr_ck_value_t *d;
+        tr_tick_dust_t *d;
         int rc;
         uint8_t cr, cg, cb;
 
@@ -1059,12 +942,16 @@ static int copper_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, tr_tick_v
         d = dust_array_item(sim, slot);
         if (!d)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CopperSlimeEffect dust %d", (int)slot);
-        ck_set_vec2(d, "position", p2.x, p2.y);
-        ck_set_vec2(d, "velocity", vx, vy);
-        ck_set_f32(d, "fadeIn", 1.5f);
-        if (vy > 0.0f && tr_rng_next_max(&sim->main_rand, 2, 0u) == 0)
-            ck_set_vec2(d, "velocity", vx, vy * -1.0f);
-        ck_set_bool(d, "noGravity", 1);
+        d->position_x = p2.x;
+        d->position_y = p2.y;
+        d->velocity_x = vx;
+        d->velocity_y = vy;
+        d->fade_in = 1.5f;
+        if (vy > 0.0f && tr_rng_next_max(&sim->main_rand, 2, 0u) == 0) {
+            d->velocity_x = vx;
+            d->velocity_y = vy * -1.0f;
+        }
+        d->no_gravity = 1;
     }
     return TR_TICK_OK;
 }

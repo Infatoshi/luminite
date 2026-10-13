@@ -99,56 +99,36 @@ static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
     return (float)tr_rng_next_double(&sim->main_rand, site);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static int dust_set_pos(tr_tick_dust_t *slot, float x, float y)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_set_pos(tr_ck_value_t *slot, float x, float y)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x = x;
-    v->u.vec2.y = y;
+    slot->position_x = x;
+    slot->position_y = y;
     return 0;
 }
 
-static int dust_set_scale(tr_ck_value_t *slot, float s)
+static int dust_set_scale(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = s;
+    slot->scale = s;
     return 0;
 }
 
-static int dust_set_nogravity(tr_ck_value_t *slot)
+static int dust_set_nogravity(tr_tick_dust_t *slot)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return -1;
-    v->b = 1u;
+    slot->no_gravity = 1u;
     return 0;
 }
 
-static int dust_mul_vel(tr_ck_value_t *slot, float s)
+static int dust_mul_vel(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x *= s;
-    v->u.vec2.y *= s;
+    slot->velocity_x *= s;
+    slot->velocity_y *= s;
     return 0;
 }
 
-static int dust_add_vel(tr_ck_value_t *slot, float ax, float ay)
+static int dust_add_vel(tr_tick_dust_t *slot, float ax, float ay)
 {
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x += ax;
-    v->u.vec2.y += ay;
+    slot->velocity_x += ax;
+    slot->velocity_y += ay;
     return 0;
 }
 
@@ -166,7 +146,7 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 33317-33326. Next(15) always; NextFloat only on hit.
      * GetFirstFractalColor / Color.Lerp have no RNG. */
     tr_tick_vec2_t center;
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     int rc;
 
@@ -216,9 +196,7 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (dust_add_vel(slot, proj->velocity.x * 2.0f, proj->velocity.y * 2.0f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].velocity Projectile.cs 33325");
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_168(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

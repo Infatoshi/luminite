@@ -474,7 +474,7 @@ static int dust_set_col(tr_tick_sim_t *sim, int32_t ds, col_t c)
 static int clone_halved(tr_tick_sim_t *sim, int32_t ds)
 {
     int32_t cl;
-    tr_ck_value_t *o;
+    tr_tick_dust_t *o;
     int rc;
     if (ds == 6000)
         return TR_TICK_OK;
@@ -484,15 +484,9 @@ static int clone_halved(tr_tick_sim_t *sim, int32_t ds)
     o = tr_npc_dust_obj(sim, cl);
     if (o) {
         float sc = tr_npc_dust_get_scale(sim, cl);
-        float fi = 0.0f;
-        int32_t k;
-        for (k = 0; k < o->n; k++)
-            if (o->u.object.names[k] && strcmp(o->u.object.names[k], "fadeIn") == 0
-                && o->u.object.fields[k].kind == TR_CK_KIND_F32)
-                fi = o->u.object.fields[k].u.f32;
         rc = tr_npc_dust_set_f32(sim, cl, "scale", sc / 2.0f);
         if (rc == TR_TICK_OK)
-            rc = tr_npc_dust_set_f32(sim, cl, "fadeIn", fi * 0.85f);
+            rc = tr_npc_dust_set_f32(sim, cl, "fadeIn", o->fade_in * 0.85f);
         if (rc == TR_TICK_OK)
             rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
     }

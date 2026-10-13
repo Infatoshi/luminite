@@ -139,44 +139,22 @@ static tr_tick_vec2_t vec_normalize(tr_tick_vec2_t v)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
+static int dust_dummy_slot(tr_tick_sim_t *sim, tr_tick_dust_t **slot_out)
 {
     /* Culled NewDust returns 6000; caller writes still land on the dummy. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
     if (slot_out)
         *slot_out = NULL;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+    *slot_out = tr_npc_dust_obj(sim, 6000);
+    if (!*slot_out)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
     return TR_TICK_OK;
 }
 
 /* Dust.NewDust; *slot is Main.dust[result] (the 6000 dummy when culled). */
 static int nd(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type, float sx,
-              float sy, float scale, tr_ck_value_t **slot, int32_t *out_ds)
+              float sy, float scale, tr_tick_dust_t **slot, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, 100, 0, 0, 0, 0, scale, &ds);
@@ -190,100 +168,78 @@ static int nd(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_
     return TR_TICK_OK;
 }
 
-static int dummy_set_bool(tr_ck_value_t *slot, const char *name, int v)
+static int dummy_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v ? 1u : 0u;
     return 0;
 }
 
-static int dummy_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dummy_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
     return 0;
 }
 
-static int dummy_mul_vel(tr_ck_value_t *slot, float s)
+static int dummy_mul_vel(tr_tick_dust_t *slot, float s)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x *= s;
-    f->u.vec2.y *= s;
+    slot->velocity_x *= s;
+    slot->velocity_y *= s;
     return 0;
 }
 
-static int dummy_add_vel(tr_ck_value_t *slot, float x, float y)
+static int dummy_add_vel(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x += x;
-    f->u.vec2.y += y;
+    slot->velocity_x += x;
+    slot->velocity_y += y;
     return 0;
 }
 
-static int dummy_add_pos(tr_ck_value_t *slot, float x, float y)
+static int dummy_add_pos(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x += x;
-    f->u.vec2.y += y;
+    slot->position_x += x;
+    slot->position_y += y;
     return 0;
 }
 
-static int dummy_get_vel(tr_ck_value_t *slot, float *x, float *y)
+static int dummy_get_vel(tr_tick_dust_t *slot, float *x, float *y)
 {
-    tr_ck_value_t *f;
     if (!slot) {
         *x = 0.0f;
         *y = 0.0f;
         return TR_TICK_OK;
     }
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    *x = f->u.vec2.x;
-    *y = f->u.vec2.y;
+    *x = slot->velocity_x;
+    *y = slot->velocity_y;
     return 0;
 }
 
-static int dummy_rotate_pos(tr_ck_value_t *slot, float rotation, float cx, float cy)
+static int dummy_rotate_pos(tr_tick_dust_t *slot, float rotation, float cx, float cy)
 {
-    tr_ck_value_t *f;
     tr_tick_vec2_t p;
     tr_tick_vec2_t r;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    p.x = f->u.vec2.x;
-    p.y = f->u.vec2.y;
+    p.x = slot->position_x;
+    p.y = slot->position_y;
     r = vec_rotated_by(p, (double)rotation, cx, cy);
-    f->u.vec2.x = r.x;
-    f->u.vec2.y = r.y;
+    slot->position_x = r.x;
+    slot->position_y = r.y;
     return 0;
 }
 
@@ -300,7 +256,7 @@ static tr_tick_vec2_t proj_center(const tr_tick_projectile_t *proj)
 }
 
 static int trail_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                      tr_ck_value_t *slot, float yoff, uint32_t site)
+                      tr_tick_dust_t *slot, float yoff, uint32_t site)
 {
     /* slot is replaced by the new dust. Projectile.cs 20199-20232. */
     tr_tick_vec2_t pos;
@@ -320,17 +276,12 @@ static int trail_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     c = proj_center(proj);
     if (dummy_rotate_pos(slot, proj->rotation, c.x, c.y) != 0)
         return dummy_fail(sim, "position");
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_player_t *pl;
     int32_t ds;
     int rc;
@@ -384,11 +335,6 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                   proj->velocity.y / 4.0f
                                       + pl->velocity.y * 0.1f) != 0)
                     return dummy_fail(sim, "velocity");
-                /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
             }
         }
         if (proj->ai[0] > 2.0f) {
@@ -419,7 +365,7 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int kill_scale_nogravity(tr_tick_sim_t *sim, tr_ck_value_t *slot)
+static int kill_scale_nogravity(tr_tick_sim_t *sim, tr_tick_dust_t *slot)
 {
     if (dummy_set_f32(slot, "scale", 1.3f) != 0)
         return dummy_fail(sim, "scale");
@@ -430,10 +376,10 @@ static int kill_scale_nogravity(tr_tick_sim_t *sim, tr_ck_value_t *slot)
 
 static int kill_radial_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t dtype,
                             float speed, int scale_ng,
-                            float xmul, float ymul, float vel_mul, tr_ck_value_t **out,
+                            float xmul, float ymul, float vel_mul, tr_tick_dust_t **out,
                             int32_t *out_ds)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     /* Shared body of Kill type 167/168/170/418 dust: read dummy vel, replace
      * 0,0 with (1,0), scale to `speed`, dummy.velocity *= vel_mul, then add. */
@@ -465,11 +411,6 @@ static int kill_radial_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
         if (rc != TR_TICK_OK)
             return rc;
     }
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     if (out_ds)
         *out_ds = ds;
     return TR_TICK_OK;
@@ -537,7 +478,7 @@ static int kill_star_arm(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     tr_tick_vec2_t lerp;
     float mag;
     float sign;
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
 
     for (side = 0; side < 2; side++) {
@@ -563,11 +504,6 @@ static int kill_star_arm(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                 return dummy_fail(sim, "noGravity");
             if (dummy_add_vel(slot, lerp.x * mag, lerp.y * mag) != 0)
                 return dummy_fail(sim, "velocity");
-            /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
         }
     }
     *arm = vec_rotated_by(*arm, (double)(two_pi_f() / count), 0.0f, 0.0f);
@@ -612,7 +548,7 @@ static int kill_type_169(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 
 static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     int i;
     int rc;
@@ -651,18 +587,13 @@ static int kill_type_170(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     }
     return TR_TICK_OK;
 }
 
 static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     tr_tick_vec2_t arm;
     float count;
@@ -694,11 +625,6 @@ static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             return dummy_fail(sim, "scale");
         if (dummy_set_bool(slot, "noGravity", 1) != 0)
             return dummy_fail(sim, "noGravity");
-        /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     }
     for (i = 0; i < 100; i++) {
         mag = inner;
@@ -713,7 +639,7 @@ static int kill_type_415(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 
 static int kill_type_416(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     tr_tick_vec2_t arm;
     tr_tick_vec2_t cur;
@@ -768,7 +694,7 @@ static int kill_type_416(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 
 static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     float a;
     float b;
@@ -823,18 +749,13 @@ static int kill_type_417(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
             if (dummy_set_bool(slot, "noGravity", 1) != 0)
                 return dummy_fail(sim, "noGravity");
         }
-        /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
     }
     return TR_TICK_OK;
 }
 
 static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot = NULL;
+    tr_tick_dust_t *slot = NULL;
     int32_t ds;
     tr_tick_vec2_t arm;
     float count;
@@ -877,11 +798,6 @@ static int kill_type_418(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
                     return dummy_fail(sim, "noGravity");
                 if (dummy_add_vel(slot, sm.x * mag, sm.y * mag) != 0)
                     return dummy_fail(sim, "velocity");
-                /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, ds);
-    if (rc != TR_TICK_OK)
-        return rc;
             }
         }
         arm = vec_rotated_by(arm, (double)(two_pi_f() / count), 0.0f, 0.0f);

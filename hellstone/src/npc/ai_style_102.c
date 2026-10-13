@@ -237,112 +237,81 @@ static int can_spawn_sandstorm_hostile(const tr_tick_sim_t *sim,
     return 1;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+static int dust_slot6000(tr_tick_sim_t *sim, tr_tick_dust_t **out)
 {
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
     *out = NULL;
     if (!sim->ck)
         return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
+    if (sim->dust_pool_n < 6001)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
+    *out = &sim->dust[6000];
     return TR_TICK_OK;
 }
 
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
+static void dust_set_bool(tr_tick_dust_t *slot, const char *name, uint8_t v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v;
 }
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else if (strcmp(name, "scale") == 0)
+        slot->scale = v;
 }
 
-static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
+static void dust_set_vec2(tr_tick_dust_t *slot, const char *name, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = x;
+        slot->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = x;
+        slot->velocity_y = y;
     }
 }
 
-static int dust_get_vec2(tr_ck_value_t *slot, const char *name,
+static int dust_get_vec2(tr_tick_dust_t *slot, const char *name,
                          float *x, float *y)
 {
-    tr_ck_value_t *f;
     *x = 0.0f;
     *y = 0.0f;
     if (!slot)
         return 0;
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (strcmp(name, "velocity") == 0) {
+        *x = slot->velocity_x;
+        *y = slot->velocity_y;
+    } else {
         return 0;
-    *x = f->u.vec2.x;
-    *y = f->u.vec2.y;
+    }
     return 1;
 }
 
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
+static void dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b,
                            uint8_t a)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = a;
-    }
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
 }
 
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     float sx, float sy, int32_t alpha, float scale, tr_tick_dust_t **out,
                      int32_t *out_ds)
 {
     int32_t ds = 6000;
@@ -414,7 +383,7 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     uint8_t cb;
     uint8_t ca;
     int32_t num1565;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int32_t ds;
     int rc;
 
@@ -478,11 +447,6 @@ static int style102_foot_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_color(slot, cr, cg, cb, ca);
         dust_set_f32(slot, "scale", 0.8f);
         dust_set_vec2(slot, "velocity", vx, vy);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
 
     npc->position.x -= npc->net_offset.x;
@@ -499,7 +463,7 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     float num1569;
     int32_t i;
     int32_t n;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int32_t ds;
     int rc;
 
@@ -580,11 +544,6 @@ static int style102_attack_trail(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             dust_set_vec2(slot, "position", px + rx, py + ry);
             dust_set_bool(slot, "noLight", 1u);
             dust_set_f32(slot, "scale", 0.3f + num1569);
-            /* The tree pool is still the live copy; mirror the slot into
-             * sim->dust[] for the typed readers landing later. */
-            rc = tr_world_dust_typed_sync_slot(sim, ds);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     }
     return TR_TICK_OK;

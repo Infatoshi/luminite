@@ -28,11 +28,6 @@ int tr_projectile_style181_supported_type(int32_t type)
     return type == 932;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
@@ -303,19 +298,12 @@ int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 static int clone_finish(tr_tick_sim_t *sim, int32_t cl)
 {
     /* scale /= 2f; fadeIn *= 0.85f; color = white. Projectile.cs 50918-50921. */
-    tr_ck_value_t *obj = tr_npc_dust_obj(sim, cl);
-    tr_ck_value_t *v;
+    tr_tick_dust_t *obj = tr_npc_dust_obj(sim, cl);
 
     if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust", (int)cl);
-    v = ck_obj_field(obj, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].scale", (int)cl);
-    v->u.f32 /= 2.0f;
-    v = ck_obj_field(obj, "fadeIn");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].fadeIn", (int)cl);
-    v->u.f32 *= 0.85f;
+    obj->scale /= 2.0f;
+    obj->fade_in *= 0.85f;
     return tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
 }
 

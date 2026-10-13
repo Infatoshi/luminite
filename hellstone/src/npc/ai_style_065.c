@@ -316,23 +316,14 @@ static int lacewing(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (ds != 6000) {
             /* Dust.CloneDust; scale / 2, fadeIn * 0.85, color White * 0.5. */
             int32_t cl = ds;
-            struct tr_ck_value *o;
+            tr_tick_dust_t *o;
             rc = tr_npc_dust_clone(sim, ds, &cl);
             if (rc != TR_TICK_OK)
                 return rc;
             o = tr_npc_dust_obj(sim, cl);
             if (o) {
-                tr_ck_value_t *v = tr_ck_obj_field_fast(o, "scale");
-                if (v && v->kind == TR_CK_KIND_F32)
-                    v->u.f32 /= 2.0f;
-                v = tr_ck_obj_field_fast(o, "fadeIn");
-                if (v && v->kind == TR_CK_KIND_F32)
-                    v->u.f32 *= 0.85f;
-                /* The tree pool is still the live copy; mirror the slot into
-                 * sim->dust[] for the typed readers landing later. */
-                rc = tr_world_dust_typed_sync_slot(sim, cl);
-                if (rc != TR_TICK_OK)
-                    return rc;
+                o->scale /= 2.0f;
+                o->fade_in *= 0.85f;
             }
             rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
             if (rc != TR_TICK_OK)

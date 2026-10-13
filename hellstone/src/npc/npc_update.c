@@ -2235,39 +2235,19 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale,
                                int no_gravity)
 {
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
+    tr_tick_dust_t *slot = tr_npc_dust_obj(sim, 6000);
 
-    if (!sim->ck) return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
+    if (!slot) {
+        if (sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000]");
         return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    if (no_gravity) {
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
     }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= vx_scale;
-        f->u.vec2.y *= vy_scale;
-    }
-    /* The tree pool is still the live copy; mirror the written slot into
-     * sim->dust[] for the typed readers and the store write-back. */
-    return tr_world_dust_typed_sync_slot(sim, 6000);
+    if (no_gravity)
+        slot->no_gravity = 1;
+    slot->velocity_x *= vx_scale;
+    slot->velocity_y *= vy_scale;
+    return TR_TICK_OK;
 }
-
-
 
 static int should_bestiary_girl_be_lycantrope(const tr_tick_sim_t *sim)
 {

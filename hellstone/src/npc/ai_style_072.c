@@ -41,16 +41,11 @@ static float entity_center_y(float pos_y, int32_t height)
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 /* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
  * culled). Critters lane. */
 static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
-                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out,
+                     float sx, float sy, int32_t alpha, float scale, tr_tick_dust_t **out,
                      int32_t *out_ds)
 {
     int32_t ds = 6000;
@@ -62,14 +57,12 @@ static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h,
 
 
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
 }
 
 /* VanillaHitEffect type 384 death. NPC.cs 68432-68445.
@@ -78,7 +71,7 @@ static int hit_effect_384(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int i;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int32_t ds;
 
     if (!npc->active)
@@ -91,11 +84,6 @@ static int hit_effect_384(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         dust_set_f32(slot, "scale", 0.5f);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

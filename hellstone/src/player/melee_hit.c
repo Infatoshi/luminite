@@ -46,97 +46,34 @@ static int item_type_ok(int32_t type)
     return type > 0 && (uint32_t)type < (uint32_t)TR_ITEM_DEFAULTS_COUNT;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int ck_set_color(tr_ck_value_t *obj, const char *name,
-                        uint8_t r, uint8_t g, uint8_t b, uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
 /* Slot the last NewDust here returned; 6000 (the shared dummy) after an
  * off-screen-only site. */
 static int32_t s_dust_cur = 6000;
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
+static int dust_dummy_slot(tr_tick_sim_t *sim, tr_tick_dust_t **slot_out)
 {
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
     if (slot_out)
         *slot_out = NULL;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
+    if (!sim->dust_pool_n)
         return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
+    if (sim->dust_pool_n < 6001)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (s_dust_cur < 0 || s_dust_cur >= arr->n
-        || arr->u.seq.items[s_dust_cur].kind != TR_CK_KIND_OBJECT)
+    if (s_dust_cur < 0 || s_dust_cur >= sim->dust_pool_n
+        || !sim->dust[s_dust_cur].exists)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[%d] not an object", (int)s_dust_cur);
-    *slot_out = &arr->u.seq.items[s_dust_cur];
+    *slot_out = &sim->dust[s_dust_cur];
     return TR_TICK_OK;
 }
 
 static int dust_dummy_no_gravity_scale_vel(tr_tick_sim_t *sim, float vel_mul,
                                            float vel_y_add, float vel_xy_mul)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int rc;
 
     /* Culled NewDust returns 6000; later field writes still land. */
@@ -146,24 +83,16 @@ static int dust_dummy_no_gravity_scale_vel(tr_tick_sim_t *sim, float vel_mul,
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Player.cs:37538");
-    v->b = 1;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Player.cs:37539");
-    v->u.vec2.x *= vel_mul * vel_xy_mul;
-    v->u.vec2.y *= vel_mul * vel_xy_mul;
-    v->u.vec2.y += vel_y_add;
+    slot->no_gravity = 1;
+    slot->velocity_x *= vel_mul * vel_xy_mul;
+    slot->velocity_y *= vel_mul * vel_xy_mul;
+    slot->velocity_y += vel_y_add;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_nogravity(tr_tick_sim_t *sim)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -171,16 +100,13 @@ static int dust_dummy_nogravity(tr_tick_sim_t *sim)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    if (ck_set_bool(slot, "noGravity", 1) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Player.cs:37312");
+    slot->no_gravity = 1;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_mul_vel(tr_tick_sim_t *sim, float s)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -188,19 +114,14 @@ static int dust_dummy_mul_vel(tr_tick_sim_t *sim, float s)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Player.cs:37312");
-    v->u.vec2.x *= s;
-    v->u.vec2.y *= s;
+    slot->velocity_x *= s;
+    slot->velocity_y *= s;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_div_vel_xy(tr_tick_sim_t *sim, float s)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -208,19 +129,14 @@ static int dust_dummy_div_vel_xy(tr_tick_sim_t *sim, float s)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Player.cs:37351");
-    v->u.vec2.x /= s;
-    v->u.vec2.y /= s;
+    slot->velocity_x /= s;
+    slot->velocity_y /= s;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_add_vel(tr_tick_sim_t *sim, float dx, float dy)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -228,18 +144,14 @@ static int dust_dummy_add_vel(tr_tick_sim_t *sim, float dx, float dy)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Player.cs:37555");
-    v->u.vec2.x += dx;
-    v->u.vec2.y += dy;
+    slot->velocity_x += dx;
+    slot->velocity_y += dy;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_set_pos(tr_tick_sim_t *sim, float x, float y)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -247,15 +159,14 @@ static int dust_dummy_set_pos(tr_tick_sim_t *sim, float x, float y)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    if (ck_set_vec2(slot, "position", x, y) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].position Dust.cs:101");
+    slot->position_x = x;
+    slot->position_y = y;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_set_fadein(tr_tick_sim_t *sim, float v)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -263,16 +174,13 @@ static int dust_dummy_set_fadein(tr_tick_sim_t *sim, float v)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    if (ck_set_f32(slot, "fadeIn", v) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].fadeIn Player.cs:37523");
+    slot->fade_in = v;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_mul_scale(tr_tick_sim_t *sim, float s)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -280,18 +188,14 @@ static int dust_dummy_mul_scale(tr_tick_sim_t *sim, float s)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].scale Player.cs:37576");
-    v->u.f32 *= s;
+    slot->scale *= s;
     return TR_TICK_OK;
 }
 
 static int dust_dummy_set_color(tr_tick_sim_t *sim, uint8_t r, uint8_t g,
                                 uint8_t b, uint8_t a)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_dummy_slot(sim, &slot);
@@ -299,9 +203,10 @@ static int dust_dummy_set_color(tr_tick_sim_t *sim, uint8_t r, uint8_t g,
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    if (ck_set_color(slot, "color", r, g, b, a) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].color Player.cs:37414");
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
     return TR_TICK_OK;
 }
 
@@ -1451,8 +1356,7 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (rc != TR_TICK_OK)
                     return rc;
                 {
-                    tr_ck_value_t *dslot;
-                    tr_ck_value_t *v;
+                    tr_tick_dust_t *dslot;
 
                     rc = dust_dummy_slot(sim, &dslot);
                     if (rc != TR_TICK_OK)
@@ -1460,12 +1364,8 @@ int tr_player_melee_emit_use_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     rxv = tr_rng_next_range(&sim->main_rand, -50, 51, 37572u);
                     ryv = tr_rng_next_range(&sim->main_rand, -50, 51, 37573u);
                     if (dslot) {
-                        v = ck_obj_field(dslot, "velocity");
-                        if (!v || v->kind != TR_CK_KIND_VEC2)
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                                    "Main.dust[6000].velocity Player.cs:37572");
-                        v->u.vec2.x *= 1.0f + (float)rxv * 0.01f;
-                        v->u.vec2.y *= 1.0f + (float)ryv * 0.01f;
+                        dslot->velocity_x *= 1.0f + (float)rxv * 0.01f;
+                        dslot->velocity_y *= 1.0f + (float)ryv * 0.01f;
                     }
                 }
                 rxv = tr_rng_next_range(&sim->main_rand, -50, 51, 37574u);

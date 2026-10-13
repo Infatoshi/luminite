@@ -715,15 +715,14 @@ static int smoke_type_fix(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, 
     /* Main.dust[n].type 152 / 35 / dustWater: scale and velocity tweak.
      * Projectile.cs 33826-33837, 33913-33924. The dummy 6000 keeps whatever
      * type it last had. */
-    tr_ck_value_t *o = tr_npc_dust_obj(sim, ds);
-    tr_ck_value_t *t = o ? tr_ck_obj_field_fast(o, "type") : NULL;
+    tr_tick_dust_t *o = tr_npc_dust_obj(sim, ds);
     int32_t dt;
     float mul;
     int rc;
 
-    if (!t || t->kind != TR_CK_KIND_I32)
+    if (!o)
         return TR_TICK_OK;
-    dt = t->u.i32;
+    dt = o->type;
     if (dt == 152 || dt == 35)
         mul = 0.5f;
     else if (dt == dust_water(sim))
@@ -753,8 +752,7 @@ static int perfect_copy(tr_tick_sim_t *sim, int32_t src, float scale_add, int32_
 {
     /* Dust.NewDustPerfect(d.position, d.type, d.velocity, d.alpha, d.color,
      * d.scale + scale_add). Dust.cs 98-105. */
-    tr_ck_value_t *o = tr_npc_dust_obj(sim, src);
-    tr_ck_value_t *f;
+    tr_tick_dust_t *o = tr_npc_dust_obj(sim, src);
     float px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f, sc = 1.0f;
     int32_t type = 0, alpha = 0;
     uint8_t c[4] = { 0, 0, 0, 0 };
@@ -767,22 +765,13 @@ static int perfect_copy(tr_tick_sim_t *sim, int32_t src, float scale_add, int32_
         rc = tr_npc_dust_get_vec2(sim, src, "velocity", &vx, &vy);
     if (rc != TR_TICK_OK)
         return rc;
-    f = tr_ck_obj_field_fast(o, "type");
-    if (f && f->kind == TR_CK_KIND_I32)
-        type = f->u.i32;
-    f = tr_ck_obj_field_fast(o, "alpha");
-    if (f && f->kind == TR_CK_KIND_I32)
-        alpha = f->u.i32;
-    f = tr_ck_obj_field_fast(o, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        sc = f->u.f32;
-    f = tr_ck_obj_field_fast(o, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        c[0] = f->u.color.r;
-        c[1] = f->u.color.g;
-        c[2] = f->u.color.b;
-        c[3] = f->u.color.a;
-    }
+    type = o->type;
+    alpha = o->alpha;
+    sc = o->scale;
+    c[0] = o->color_r;
+    c[1] = o->color_g;
+    c[2] = o->color_b;
+    c[3] = o->color_a;
     *out = 6000;
     rc = tr_npc_dust_new(sim, px, py, 0, 0, type, 0.0f, 0.0f, alpha, c[0], c[1], c[2], c[3],
                          sc + scale_add, out);

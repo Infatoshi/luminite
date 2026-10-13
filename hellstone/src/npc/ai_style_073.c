@@ -101,46 +101,33 @@ static int vec2_has_nans(float x, float y)
 }
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 
 
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
+static void dust_set_bool(tr_tick_dust_t *slot, const char *name, uint8_t v)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v;
 }
 
-static void dust_set_position(tr_ck_value_t *slot, float x, float y)
+static void dust_set_position(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->position_x = x;
+    slot->position_y = y;
 }
 
-static void dust_set_velocity(tr_ck_value_t *slot, float x, float y)
+static void dust_set_velocity(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->velocity_x = x;
+    slot->velocity_y = y;
 }
 
 static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
@@ -148,7 +135,7 @@ static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
 {
     int32_t idx;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
 
     /* NewDust(Center, 0, 0, 226, 0, 0, 100, default, 0.5f). NPC.cs 25481 /
      * 25486; the writes land on the returned dust (6000 when culled). */
@@ -161,9 +148,7 @@ static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
     dust_set_bool(slot, "noGravity", 1u);
     dust_set_position(slot, pos_x, pos_y);
     dust_set_velocity(slot, 0.0f, 0.0f);
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, idx);
+    return TR_TICK_OK;
 }
 
 static int spawn_in_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,

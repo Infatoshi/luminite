@@ -102,82 +102,58 @@ static tr_ck_value_t *collections_array(tr_tick_sim_t *sim, const char *name)
     return arr;
 }
 
-static tr_ck_value_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
+/* Typed Main.dust: NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
 {
-    tr_ck_value_t *dusts;
-
-    dusts = collections_array(sim, "Main.dust");
-    if (!dusts || !dusts->u.seq.items)
-        return NULL;
-    if (index < 0 || index >= dusts->n)
-        return NULL;
-    return &dusts->u.seq.items[index];
+    return tr_npc_dust_obj(sim, index);
 }
 
-static int dust_mul_vec2(tr_ck_value_t *slot, const char *name, float scale)
+static int dust_mul_vec2(tr_tick_dust_t *slot, const char *name, float scale)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    (void)name;
+    if (!slot)
         return -1;
-    f->u.vec2.x *= scale;
-    f->u.vec2.y *= scale;
+    slot->velocity_x *= scale;
+    slot->velocity_y *= scale;
     return 0;
 }
 
-static int dust_add_pos(tr_ck_value_t *slot, float dx, float dy)
+static int dust_add_pos(tr_tick_dust_t *slot, float dx, float dy)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (!slot)
         return -1;
-    f->u.vec2.x += dx;
-    f->u.vec2.y += dy;
+    slot->position_x += dx;
+    slot->position_y += dy;
     return 0;
 }
 
-static int dust_mul_scale(tr_ck_value_t *slot, float scale)
+static int dust_mul_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, "scale");
-    if (!f)
+    if (!slot)
         return -1;
-    if (f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
-    else if (f->kind == TR_CK_KIND_F64)
-        f->u.f64 *= (double)scale;
+    slot->scale *= scale;
+    return 0;
+}
+
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
+{
+    if (!slot)
+        return -1;
+    if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
     else
         return -1;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f)
+    if (!slot)
         return -1;
-    if (f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-    else if (f->kind == TR_CK_KIND_F64)
-        f->u.f64 = (double)v;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1 : 0;
     else
         return -1;
-    return 0;
-}
-
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1 : 0;
     return 0;
 }
 
@@ -596,7 +572,7 @@ static int dash_start_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* Player.cs:18012-18018. NewDust culled off-screen; live slots on-screen. */
@@ -621,11 +597,6 @@ static int dash_start_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 18017u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -635,7 +606,7 @@ static int dash_start_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* Player.cs:18060-18069. Type 6; shader is presentation. */
@@ -665,11 +636,6 @@ static int dash_start_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         if (dust_set_f32(slot, "fadeIn", 0.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -701,9 +667,7 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t pick;
     int32_t type;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
+    tr_tick_dust_t *slot;
     float scale;
     float fade;
     tr_tick_vec2_t dir;
@@ -728,13 +692,9 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_add_pos(slot, dx, dy) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust position");
         }
-        pos = ck_obj_field(slot, "position");
-        vel = ck_obj_field(slot, "velocity");
-        if (!pos || pos->kind != TR_CK_KIND_VEC2 || !vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust DirectionTo");
-        dir = direction_to(p, pos->u.vec2.x, pos->u.vec2.y);
-        vel->u.vec2.x = dir.x * 2.0f;
-        vel->u.vec2.y = dir.y * 2.0f;
+        dir = direction_to(p, slot->position_x, slot->position_y);
+        slot->velocity_x = dir.x * 2.0f;
+        slot->velocity_y = dir.y * 2.0f;
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 18096u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
@@ -744,11 +704,6 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         armor_set_dye(sim);
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -789,7 +744,7 @@ static int dash_run_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t 
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float px;
     float py;
     float scale;
@@ -820,11 +775,6 @@ static int dash_run_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t 
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 17915u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -834,7 +784,7 @@ static int dash_run_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t m;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* dash == 3 running dust. Player.cs:17929-17938. */
@@ -858,11 +808,6 @@ static int dash_run_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_set_f32(slot, "fadeIn", 0.5f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
         }
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -872,7 +817,7 @@ static int dash_run_dust_vortex(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* dash == 4 running dust. Player.cs:17945-17953. */
@@ -895,11 +840,6 @@ static int dash_run_dust_vortex(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_set_f32(slot, "fadeIn", 0.3f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
         }
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }
@@ -909,7 +849,7 @@ static int dash_run_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int32_t pick;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float px;
     float py;
     float scale;
@@ -954,11 +894,6 @@ static int dash_run_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         armor_set_dye(sim);
-        /* The tree pool is still the live copy; mirror the mutated slot
-         * into sim->dust[] for the typed readers and the store write-back. */
-        rc = tr_world_dust_typed_sync_slot(sim, idx);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
     return TR_TICK_OK;
 }

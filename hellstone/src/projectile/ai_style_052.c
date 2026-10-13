@@ -35,18 +35,11 @@ int tr_projectile_style52_supported_type(int32_t type)
 
 
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-
 static int style52_dust_write(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, float ox,
                               float oy)
 {
     /* Projectile.cs 21494-21510. noGravity, velocity *= 0, position -= offset. */
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     int32_t ds;
     int rc;
 
@@ -64,23 +57,12 @@ static int style52_dust_write(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr
     }
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x *= 0.0f;
-    v->u.vec2.y *= 0.0f;
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x -= ox;
-    v->u.vec2.y -= oy;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    slot->no_gravity = 1;
+    slot->velocity_x *= 0.0f;
+    slot->velocity_y *= 0.0f;
+    slot->position_x -= ox;
+    slot->position_y -= oy;
+    return TR_TICK_OK;
 }
 
 static int style52_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

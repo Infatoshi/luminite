@@ -53,11 +53,6 @@ static float vec2_dist(tr_tick_vec2_t a, tr_tick_vec2_t b)
     return (float)sqrt((double)((dx * dx) + (dy * dy)));
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, float radians)
 {
     /* Vector2.RotatedBy. FNA Vector2.cs. */
@@ -226,7 +221,7 @@ static int clone_scaled(tr_tick_sim_t *sim, int32_t src, float scale_mul, float 
 {
     /* Dust.CloneDust then scale / fadeIn multipliers and a white colour. */
     int32_t cl = src;
-    tr_ck_value_t *o, *v;
+    tr_tick_dust_t *o;
     int rc = tr_npc_dust_clone(sim, src, &cl);
 
     if (rc != TR_TICK_OK)
@@ -234,17 +229,8 @@ static int clone_scaled(tr_tick_sim_t *sim, int32_t src, float scale_mul, float 
     o = tr_npc_dust_obj(sim, cl);
     if (!o)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "CloneDust Main.dust[%d]", (int)cl);
-    v = ck_obj_field(o, "scale");
-    if (v && v->kind == TR_CK_KIND_F32)
-        v->u.f32 *= scale_mul;
-    v = ck_obj_field(o, "fadeIn");
-    if (v && v->kind == TR_CK_KIND_F32)
-        v->u.f32 *= fade_mul;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    rc = tr_world_dust_typed_sync_slot(sim, cl);
-    if (rc != TR_TICK_OK)
-        return rc;
+    o->scale *= scale_mul;
+    o->fade_in *= fade_mul;
     return tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
 }
 

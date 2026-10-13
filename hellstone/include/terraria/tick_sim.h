@@ -31,6 +31,7 @@
  * and dustIndex are write-only in the port (no tick-time reader) but are
  * schema fields, so they round-trip to keep the repacked pool bytes. */
 typedef struct {
+    uint8_t exists; /* the checkpoint pool carries an object for this slot */
     float position_x, position_y; /* Dust.position */
     float velocity_x, velocity_y; /* Dust.velocity */
     float fade_in; /* Dust.fadeIn */
@@ -575,6 +576,7 @@ typedef struct tr_tick_sim {
     /* Typed Main.dust (tr_tick_dust_t above): loaded from the tree's
      * collections pool by tr_world_dust_typed_load, written back at store. */
     tr_tick_dust_t dust[TR_TICK_DUST_N];
+    int32_t dust_pool_n; /* load-time pool length (Main.dust array bound) */
     /* Main.liquid and Main.liquidBuffer (Liquid.cs 13-14: liquid is
      * Liquid[maxLiquid] = 25000, liquidBuffer is LiquidBuffer[maxLiquidBuffer]
      * = 50000), typed so the tick never reads or writes the work-section

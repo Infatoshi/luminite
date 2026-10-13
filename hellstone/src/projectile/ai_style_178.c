@@ -28,53 +28,34 @@ int tr_projectile_style178_supported_type(int32_t type)
     return type == 918;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static void dust_set_pos(tr_tick_dust_t *obj, float x, float y)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static void dust_set_pos(tr_ck_value_t *obj, float x, float y)
-{
-    tr_ck_value_t *p;
     if (!obj)
         return;
-    p = ck_obj_field(obj, "position");
-    if (p && p->kind == TR_CK_KIND_VEC2) {
-        p->u.vec2.x = x;
-        p->u.vec2.y = y;
-    }
+    obj->position_x = x;
+    obj->position_y = y;
 }
 
-static void dust_set_no_gravity(tr_ck_value_t *obj)
+static void dust_set_no_gravity(tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *ng;
     if (!obj)
         return;
-    ng = ck_obj_field(obj, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
+    obj->no_gravity = 1u;
 }
 
-static void dust_mul_vel(tr_ck_value_t *obj, float s)
+static void dust_mul_vel(tr_tick_dust_t *obj, float s)
 {
-    tr_ck_value_t *vel;
     if (!obj)
         return;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= s;
-        vel->u.vec2.y *= s;
-    }
+    obj->velocity_x *= s;
+    obj->velocity_y *= s;
 }
 
-static void dust_set_fade_in(tr_ck_value_t *obj, float v)
+static void dust_set_fade_in(tr_tick_dust_t *obj, float v)
 {
-    tr_ck_value_t *f;
     if (!obj)
         return;
-    f = ck_obj_field(obj, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    obj->fade_in = v;
 }
 
 static tr_tick_vec2_t rotated_by(float x, float y, double radians)
@@ -202,7 +183,7 @@ static float proj_center_y(const tr_tick_projectile_t *proj)
 }
 
 static int dust178(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t type,
-                   int32_t alpha, float scale, tr_ck_value_t **out, int32_t *out_ds)
+                   int32_t alpha, float scale, tr_tick_dust_t **out, int32_t *out_ds)
 {
     int32_t ds = 6000;
     int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
@@ -224,7 +205,7 @@ static int dust178(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t
 static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     const double k_pi = 3.1415927410125732;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     tr_tick_vec2_t spin;
     tr_tick_vec2_t spin2;
     float cx;
@@ -254,11 +235,6 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         spin = rotated_by_random(sim, 0.0f, 1.0f, k_pi, 32252u);
         nd = (float)tr_rng_next_double(&sim->main_rand, 32252u);
         dust_set_pos(dust, cx + spin.x * nd * half_w, cy + spin.y * nd * half_w);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
 
     /* Projectile.cs 32255-32265. Thirty fire dust pairs. */
@@ -277,11 +253,6 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_mul_vel(dust, 2.0f);
         dust_set_no_gravity(dust);
         dust_set_fade_in(dust, 2.5f);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
 
     /* Projectile.cs 32267-32272. Ten fire dusts along velocity. */
@@ -293,11 +264,6 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
         dust_set_no_gravity(dust);
         dust_mul_vel(dust, 3.0f);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
 
     /* Projectile.cs 32274-32279. Ten smoke dusts along velocity. */
@@ -308,11 +274,6 @@ static int first_tick_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dust_set_pos(dust, cx + spin2.x * half_w, cy + spin2.y * half_w);
         dust_set_no_gravity(dust);
         dust_mul_vel(dust, 3.0f);
-        /* The tree pool is still the live copy; mirror the slot into
-         * sim->dust[] for the typed readers landing later. */
-        rc = tr_world_dust_typed_sync_slot(sim, ds);
-        if (rc != TR_TICK_OK)
-            return rc;
     }
 
     /* Projectile.cs 32281-32287. Two smoke gores. */

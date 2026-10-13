@@ -32,11 +32,6 @@ int tr_projectile_style55_supported_type(int32_t type)
     return 0;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static int npc_can_be_chased(const tr_tick_npc_t *npc)
 {
     /* NPC.CanBeChasedBy. NPC.cs 73489-73494. ignoreDontTakeDamage is false. */
@@ -78,8 +73,7 @@ static int style55_can_hit_npc(tr_tick_sim_t *sim, const tr_tick_projectile_t *p
 
 static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t pos;
     int32_t ds;
     int rc;
@@ -99,32 +93,14 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (!slot)
         return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity Projectile.cs 21951");
-    v->u.vec2.x *= 0.5f;
-    v->u.vec2.y *= 0.5f;
-    v->u.vec2.x += proj->velocity.x * 0.5f;
-    v->u.vec2.y += proj->velocity.y * 0.5f;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Projectile.cs 21954");
-    v->b = 1;
-    v = ck_obj_field(slot, "noLight");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noLight Projectile.cs 21955");
-    v->b = 1;
-    v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].scale Projectile.cs 21956");
-    v->u.f32 = 1.4f;
-    /* The tree pool is still the live copy; mirror the slot into
-     * sim->dust[] for the typed readers landing later. */
-    return tr_world_dust_typed_sync_slot(sim, ds);
+    slot->velocity_x *= 0.5f;
+    slot->velocity_y *= 0.5f;
+    slot->velocity_x += proj->velocity.x * 0.5f;
+    slot->velocity_y += proj->velocity.y * 0.5f;
+    slot->no_gravity = 1;
+    slot->no_light = 1;
+    slot->scale = 1.4f;
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,
