@@ -559,6 +559,14 @@ static void alloc_sims(const Blob &bl, Dev &d, int n)
         keep(offsetof(tr_tick_sim_t, pool_ptr), sizeof(((tr_tick_sim_t *)0)->pool_ptr));
         keep(offsetof(tr_tick_sim_t, main_rand), sizeof(((tr_tick_sim_t *)0)->main_rand));
         keep(offsetof(tr_tick_sim_t, scene_scan_cache), sizeof(((tr_tick_sim_t *)0)->scene_scan_cache));
+        /* Only pieces wholly past players[0] (the empty player slots and
+         * the draw logs, tick_sim.h) are shared: what the scripted export
+         * run left unchanged elsewhere, a policy may still write, and one
+         * write to a shared piece voids the whole run. FP_SIM_SHARE_DATA=1
+         * shares every piece the export run left unchanged (parity runs
+         * with the export's own actions). */
+        if (!getenv("FP_SIM_SHARE_DATA"))
+            keep(0, offsetof(tr_tick_sim_t, players) + sizeof(((tr_tick_sim_t *)0)->players[0]));
         CUmemAllocationProp prop = {};
         prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
         prop.location.type = CU_MEM_LOCATION_TYPE_DEVICE;

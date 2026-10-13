@@ -348,7 +348,11 @@ static int fc_export(const char *out)
                 return 1;
             for (g = 0; g < ng; g++)
                 nch += fl[g];
-            printf("export: sim granules changed %zu of %zu (%d envs x %d ticks)\n", nch, ng, te, tt);
+            printf("export: sim granules changed %zu of %zu (%d envs x %d ticks):", nch, ng, te, tt);
+            for (g = 0; g < ng; g++)
+                if (fl[g])
+                    printf(" %zu", g);
+            printf("\n");
             n64 = ng;
             fwrite(&m3, sizeof(m3), 1, f);
             fwrite(&n64, sizeof(n64), 1, f);

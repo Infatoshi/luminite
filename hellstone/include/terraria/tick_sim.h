@@ -587,21 +587,22 @@ typedef struct tr_tick_sim {
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];
-    /* The large arrays a tick mostly leaves alone, last: everything above
-     * them (about 5 MB) is what a tick writes, and the GPU env shares the
-     * 2 MB pieces of this tail that a run never changes (stardust/world,
-     * FP_SIM_SHARED): the empty player slots (one player in single
-     * player), the projectile slots, the RNG draw logs and the strings. */
-    tr_tick_player_t players[TR_TICK_SIM_PLAYER_CAP];
+    /* Large arrays, last. The GPU env (stardust/world, FP_SIM_SHARED) keeps
+     * everything up to the end of players[0] per env and maps the 2 MB
+     * pieces after it to one copy shared by all envs: the empty player
+     * slots (one player in single player) and the RNG draw logs, which the
+     * device never writes. Projectiles, gores and the interned strings
+     * (written by deaths, NPC names, set bonuses) stay per env. */
     tr_tick_projectile_t projectiles[TR_TICK_SIM_PROJECTILE_CAP];
     /* Main.gore (Terraria.Gore[601], Main.maxGore + 1 spare slot 600),
      * loaded once per tr_tick_sim_load from the checkpoint tree. */
     tr_tick_gore_t gores[TR_TICK_CS_MAX_GORE + 1];
-    tr_rng_call_t main_draws[TR_TICK_DRAW_CAP];
-    tr_rng_call_t gen_draws[TR_TICK_DRAW_CAP];
     int32_t str_off[TR_TICK_SIM_STR_CAP];
     int32_t str_len[TR_TICK_SIM_STR_CAP];
     char str_buf[TR_TICK_SIM_STR_BYTES];
+    tr_tick_player_t players[TR_TICK_SIM_PLAYER_CAP];
+    tr_rng_call_t main_draws[TR_TICK_DRAW_CAP];
+    tr_rng_call_t gen_draws[TR_TICK_DRAW_CAP];
 } tr_tick_sim_t;
 
 /* Gore.NewGore / CombatText.NewText's netMode == 2 early return, which abort
