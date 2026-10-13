@@ -61,43 +61,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static void set_bool(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
-}
-
-static void set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
-}
-
-static void set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-}
-
-static void set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
 /* Dust.NewDust screen-cull. Dust.cs 144-165. Returns 1 if the call is a
  * no-op with no RNG. */
 static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
@@ -164,8 +127,7 @@ static int dust_set_nogravity(tr_tick_sim_t *sim)
 }
 
 /* Gore.NewGore. Gore.cs 1092-1260. ChildSafety.Disabled is true, so the
- * DangerousGore remap is skipped. Main.gore is a skipped other_section
- * array; write through the collections tree when present. */
+ * DangerousGore remap is skipped. Writes go to the typed sim->gores pool. */
 static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
                         float vx, float vy, int32_t type, float scale)
 {
@@ -173,10 +135,7 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     int32_t dx;
     float out_vx;
     float out_vy;
-    int sec;
-    tr_ck_value_t *gores;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *slot;
     int32_t i;
 
     if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen)
@@ -187,52 +146,40 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     out_vy = vy - (float)dy * 0.1f;
     out_vx = vx + (float)dx * 0.1f;
 
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return TR_TICK_OK;
-    gores = ck_named(&sim->ck->bin_section[sec], "Main.gore");
-    if (!gores)
-        return TR_TICK_OK;
-    if (gores->kind != TR_CK_KIND_ARRAY && gores->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore kind");
-    if (!gores->u.seq.items)
-        return TR_TICK_OK;
     slot = NULL;
-    for (i = 0; i < gores->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&gores->u.seq.items[i], "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
-            slot = &gores->u.seq.items[i];
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
+            slot = &sim->gores[i];
             break;
         }
     }
     if (!slot)
         return TR_TICK_OK;
 
-    frame = ck_obj_field(slot, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        set_u8(frame, "ColumnCount", 1);
-        set_i32(frame, "PaddingX", 2);
-        set_i32(frame, "PaddingY", 2);
-        set_u8(frame, "RowCount", 1);
-        set_u8(frame, "_currentColumn", 0);
-        set_u8(frame, "_currentRow", 0);
-    }
-    set_u8(slot, "frameCounter", 0);
-    set_bool(slot, "behindTiles", 0);
-    set_f32(slot, "light", 0.0f);
-    set_vec2(slot, "position", px, py);
-    set_vec2(slot, "velocity", out_vx, out_vy);
-    set_i32(slot, "type", type);
-    set_bool(slot, "active", 1);
-    set_i32(slot, "alpha", 0);
-    set_f32(slot, "rotation", 0.0f);
-    set_f32(slot, "scale", scale);
-    set_bool(slot, "sticky", 1);
-    set_i32(slot, "timeLeft", sim->world.gore_gore_time);
-    set_i32(slot, "realType", 0);
-    set_vec2(slot, "drawOffset", 0.0f, 0.0f);
+    slot->frame_column_count = 1;
+    slot->frame_padding_x = 2;
+    slot->frame_padding_y = 2;
+    slot->frame_row_count = 1;
+    slot->frame_current_column = 0;
+    slot->frame_current_row = 0;
+    slot->frame_counter = 0;
+    slot->behind_tiles = 0;
+    slot->light = 0.0f;
+    slot->position[0] = px;
+    slot->position[1] = py;
+    slot->velocity[0] = out_vx;
+    slot->velocity[1] = out_vy;
+    slot->type = type;
+    slot->active = 1;
+    slot->alpha = 0;
+    slot->rotation = 0.0f;
+    slot->scale = scale;
+    slot->sticky = 1;
+    slot->time_left = sim->world.gore_gore_time;
+    slot->real_type = 0;
+    slot->draw_offset[0] = 0.0f;
+    slot->draw_offset[1] = 0.0f;
     return TR_TICK_OK;
 }
 

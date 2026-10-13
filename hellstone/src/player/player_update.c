@@ -86,8 +86,8 @@ static int purge_container(tr_tick_sim_t *sim, tr_ck_value_t *box)
 
 /* Player.PurgeDD2EnergyCrystals. Player.cs:25343-25395: Etherian Mana
  * (3822) in the trash, the mouse item, the inventory and the open bank or
- * chest turns to air. Banks 1-3 and world chests are read from the
- * checkpoint tree. */
+ * chest turns to air. Banks 1-3 read the player's pool object in the
+ * checkpoint tree; world chests go through the typed copy. */
 static int purge_dd2_energy_crystals(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
 {
     tr_ck_value_t *trash = NULL;
@@ -125,28 +125,20 @@ static int purge_dd2_energy_crystals(tr_tick_sim_t *sim, tr_tick_player_t *p, in
             if (p->bank4_item[k].stack > 0 && p->bank4_item[k].type == 3822)
                 purge_turn_to_air(&p->bank4_item[k]);
         }
-    } else if (p->chest == -2 || p->chest == -3 || p->chest == -4 || p->chest > -1) {
+    } else if (p->chest == -2 || p->chest == -3 || p->chest == -4) {
         tr_ck_value_t *box = NULL;
+        const char *name = p->chest == -2 ? "bank" : p->chest == -3 ? "bank2" : "bank3";
 
-        if (p->chest < 0) {
-            const char *name = p->chest == -2 ? "bank" : p->chest == -3 ? "bank2" : "bank3";
-
-            if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count)
-                box = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], name));
-        } else if (sim->ck) {
-            int32_t f;
-
-            for (f = 0; f < sim->ck->bin_section[3].field_count; f++) {
-                tr_ck_field_t *fl = &sim->ck->bin_section[3].fields[f];
-
-                if (fl->name && strcmp(fl->name, "Main.chest") == 0) {
-                    if (fl->value.kind == TR_CK_KIND_ARRAY && p->chest < fl->value.n)
-                        box = purge_unwrap(&fl->value.u.seq.items[p->chest]);
-                    break;
-                }
-            }
-        }
+        if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count)
+            box = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], name));
         rc = purge_container(sim, box);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (p->chest > -1) {
+        /* World chest: the typed copy is the live state (chest lane);
+         * Player.chest selects Chest.item, Player.cs:25360-25393. Fails
+         * closed when the typed slot is missing. */
+        rc = tr_tick_sim_chest_purge_dd2(sim, p->chest);
         if (rc != TR_TICK_OK)
             return rc;
     }

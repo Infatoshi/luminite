@@ -397,39 +397,32 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int collect_world_chest(tr_tick_sim_t *sim, int32_t index,
                                tr_find_owned_t *owned, int *nowned)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *items;
-    int rc;
+    const tr_tick_chest_t *c;
+    int32_t j;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Recipe.CollectItems Main.chest without a checkpoint Recipe.cs:562");
-    arr = ck_named(&sim->ck->bin_section[3], "Main.chest");
-    if (!arr)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "missing Main.chest collections Recipe.cs:562");
-    if (arr->kind == TR_CK_KIND_NULL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Recipe.CollectItems null Main.chest (C# NullReference) Recipe.cs:562");
-    if (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.chest is not an array Recipe.cs:562");
-    if (index < 0 || index >= arr->n)
+    /* Recipe.cs:562: Main.chest[index].item, read through the typed copy
+     * (chest lane). tr_tick_sim_chest_load validated the tree array and
+     * fails closed on a malformed one; an index outside it is the C#
+     * IndexOutOfRange, a null slot the C# NullReference. */
+    if (index < 0 || index >= sim->chest.n)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Recipe.CollectItems chest index (C# IndexOutOfRange) Recipe.cs:562");
-    obj = unwrap_obj(&arr->u.seq.items[index]);
-    if (!obj)
+    c = tr_tick_sim_chest_at(sim, index);
+    if (!c)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Recipe.CollectItems null chest (C# NullReference) Recipe.cs:562");
-    items = ck_obj_field(obj, "item");
-    rc = collect_ck_items(owned, nowned, items, TR_FIND_CHEST);
-    if (rc == -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest overflow Recipe.cs:562");
-    }
-    if (rc == -2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Recipe.CollectItems chest item layout Recipe.cs:562");
+    if (!c->has_items)
+        return TR_TICK_OK;
+    for (j = 0; j < TR_FIND_CHEST && j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+        const tr_tick_chest_item_t *it = &c->item[j];
+
+        if (!it->present || it->stack <= 0)
+            continue;
+        if (owned_add(owned, nowned, it->net_id, it->stack) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Recipe.CollectItems chest overflow Recipe.cs:562");
     }
     return TR_TICK_OK;
 }

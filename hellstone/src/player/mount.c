@@ -784,10 +784,7 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot)
 {
     /* Gore.NewGore Gore.cs:1092-1151. netMode 2 returns 600; identity is 0. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr = NULL;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -799,115 +796,64 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = &sim->ck->bin_section[3];
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.gore") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Gore.cs:1111");
     num = 600;
-    for (i = 0; i < arr->n && i < TR_GORE_CAP; i++) {
-        tr_ck_value_t *active;
-
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++)
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
-    }
     if (out_slot)
         *out_slot = num;
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        {
-            tr_ck_value_t *f;
-
-            f = ck_obj_field(frame, "ColumnCount");
-            if (f && f->kind == TR_CK_KIND_U8)
-                f->u8v = 1;
-            f = ck_obj_field(frame, "RowCount");
-            if (f && f->kind == TR_CK_KIND_U8)
-                f->u8v = 1;
-            f = ck_obj_field(frame, "_currentColumn");
-            if (f && f->kind == TR_CK_KIND_U8)
-                f->u8v = 0;
-            f = ck_obj_field(frame, "_currentRow");
-            if (f && f->kind == TR_CK_KIND_U8)
-                f->u8v = 0;
-        }
-    }
-    ck_set_i32(obj, "frameCounter", 0);
-    {
-        tr_ck_value_t *f = ck_obj_field(obj, "frameCounter");
-
-        if (f && f->kind == TR_CK_KIND_U8)
-            f->u8v = 0;
-    }
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = tr_tick_gore_slot(sim, num);
+    if (!g)
+        return TR_TICK_OK;
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", scale);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = scale;
     if (type == 61 || type == 62 || type == 63 || type == 11 || type == 12
         || type == 13)
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     return TR_TICK_OK;
 }
 
 static int gore_set_vel_rot(tr_tick_sim_t *sim, int32_t slot, float mul)
 {
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr = NULL;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
+    tr_tick_gore_t *g;
     double ang;
-    int32_t i;
 
     if (slot == 600)
         return TR_TICK_OK;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = &sim->ck->bin_section[3];
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.gore") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= arr->n)
+    g = tr_tick_gore_slot(sim, slot);
+    if (!g)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore slot %d Gore.cs:4834", (int)slot);
-    obj = &arr->u.seq.items[slot];
-    ck_set_i32(obj, "alpha", 100);
+    g->alpha = 100;
     ang = tr_rng_next_double(&sim->main_rand, 4834u) * 6.2831854820251465;
-    vel = ck_obj_field(obj, "velocity");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore[%d].velocity Gore.cs:4834", (int)slot);
     /* Vector2.Transform((1, 0), Matrix.CreateRotationZ((float)a)): FNA's
      * CreateRotationZ takes (float)Math.Cos / Math.Sin of the float angle. */
-    vel->u.vec2.x = (float)cos((double)(float)ang) * mul;
-    vel->u.vec2.y = (float)sin((double)(float)ang) * mul;
+    g->velocity[0] = (float)cos((double)(float)ang) * mul;
+    g->velocity[1] = (float)sin((double)(float)ang) * mul;
     return TR_TICK_OK;
 }
 

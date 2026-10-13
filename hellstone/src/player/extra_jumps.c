@@ -73,58 +73,21 @@ static int extra_can_start(const tr_tick_player_t *p, int idx)
     return 1;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    return tr_ck_section_field_fast(sec, name);
-}
-
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
 static int gore_patch_cloud(tr_tick_sim_t *sim, int32_t slot,
                             float vx, float vy)
 {
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
+    tr_tick_gore_t *g;
+    float nvx;
+    float nvy;
 
-    /* VanillaExtraJumps.cs:400-401 / 403-404 / 406-407. */
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing VanillaExtraJumps.cs:400");
-    if (slot < 0 || slot >= f->value.n)
+    /* VanillaExtraJumps.cs:400-401 / 403-404 / 406-407. Writes go through the
+     * typed Main.gore pool (tr_npc_gore_set_vec2 is typed-only). */
+    if (slot < 0 || slot > TR_TICK_CS_MAX_GORE)
         return TR_TICK_OK;
-    obj = &f->value.u.seq.items[slot];
-    vel = ck_obj_field(obj, "velocity");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore[%d].velocity VanillaExtraJumps.cs:400",
-                                (int)slot);
-    vel->u.vec2.x = vel->u.vec2.x * 0.1f - vx * 0.1f;
-    vel->u.vec2.y = vel->u.vec2.y * 0.1f - vy * 0.05f;
-    return TR_TICK_OK;
+    g = &sim->gores[slot];
+    nvx = g->velocity[0] * 0.1f - vx * 0.1f;
+    nvy = g->velocity[1] * 0.1f - vy * 0.05f;
+    return tr_npc_gore_set_vec2(sim, slot, "velocity", nvx, nvy);
 }
 
 static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -620,16 +583,16 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
 
 static int gore_set_vel_alpha(tr_tick_sim_t *sim, int32_t slot, float vx, float vy, int32_t alpha)
 {
-    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    tr_ck_value_t *obj;
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore missing");
-    if (slot < 0 || slot >= f->value.n)
+    int rc;
+
+    /* VanillaExtraJumps.cs:214-216 (sandstorm). Tree writes through the
+     * shared setters, which re-sync the typed Main.gore pool. */
+    if (slot < 0 || slot > TR_TICK_CS_MAX_GORE)
         return TR_TICK_OK; /* slot 600: Main.gore[600] is the spare entry */
-    obj = &f->value.u.seq.items[slot];
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "alpha", alpha);
-    return TR_TICK_OK;
+    rc = tr_npc_gore_set_vec2(sim, slot, "velocity", vx, vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_gore_set_i32(sim, slot, "alpha", alpha);
 }
 
 static int sandstorm_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)

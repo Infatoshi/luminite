@@ -6438,8 +6438,6 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (p->sign >= 0) {
             /* Player.cs 22856-22877: an open sign closes once it leaves the
              * tile range or its Sign object is gone. */
-            tr_ck_section_t *sec = &sim->ck->bin_section[3];
-            tr_ck_field_t *sf = tr_ck_section_field_fast(sec, "Main.sign");
             int rx = tr_f32_to_i32(p->position.x + (float)(p->width / 2)
                                    - (float)(sim->world.player_tile_range_x * 16));
             int ry = tr_f32_to_i32(p->position.y + (float)(p->height / 2)
@@ -6448,19 +6446,14 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             int rh = sim->world.player_tile_range_y * 16 * 2;
             int flag24 = 1;
             /* The try/catch (Player.cs 22864-22876) treats an out-of-range
-             * index like a null Sign. */
-            if (sf && sf->value.kind == TR_CK_KIND_ARRAY && p->sign < sf->value.n
-                && sf->value.u.seq.items[p->sign].kind == TR_CK_KIND_OBJECT) {
-                tr_ck_value_t *obj = &sf->value.u.seq.items[p->sign];
-                {
-                    const tr_ck_value_t *sx = tr_ck_obj_field_fast(obj, "x");
-                    const tr_ck_value_t *sy = tr_ck_obj_field_fast(obj, "y");
-                    if (sx && sy && sx->kind == TR_CK_KIND_I32
-                        && sy->kind == TR_CK_KIND_I32
-                        && dust_rect_intersects(rx, ry, rw, rh, sx->u.i32 * 16,
-                                                sy->u.i32 * 16, 32, 32))
-                        flag24 = 0;
-                }
+             * index like a null Sign. Reads the typed copy (sign lane). */
+            if (sim->sign.present) {
+                const tr_tick_sign_t *s = tr_tick_sim_sign_at(sim, p->sign);
+
+                if (s && s->has_pos
+                    && dust_rect_intersects(rx, ry, rw, rh, s->x * 16,
+                                            s->y * 16, 32, 32))
+                    flag24 = 0;
             }
             if (flag24) {
                 /* SoundEngine.PlaySound(11) is presentation. */

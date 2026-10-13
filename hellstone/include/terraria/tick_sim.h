@@ -48,6 +48,55 @@ typedef struct {
     int32_t dust_index; /* Dust.dustIndex */
 } tr_tick_dust_t;
 
+/* Main.chest typed copy (chest lane). Occupied slots only: recordings place
+ * a handful of chests, the tree array is 8000 slots wide. Cap bounds the
+ * tracked occupied slots; a checkpoint with more fails closed at load. */
+#define TR_TICK_SIM_CHEST_CAP 256       /* occupied slots tracked per sim */
+#define TR_TICK_SIM_CHEST_SLOTS 40      /* Chest.item length (Chest.cs 21) */
+#define TR_TICK_SIM_CHEST_NAME_MAX 64   /* chest name bytes carried */
+
+/* Main.sign typed copy (sign lane). Occupied slots only: the array is
+ * Sign[1000] (Sign.maxSigns Sign.cs 3) and recordings hold a handful of
+ * signs; the cap bounds the tracked occupied slots and a checkpoint with
+ * more fails closed at load. */
+#define TR_TICK_SIM_SIGN_MAX 1000      /* Sign.maxSigns (Sign.cs 3) */
+#define TR_TICK_SIM_SIGN_CAP 256       /* occupied slots tracked per sim */
+#define TR_TICK_SIM_SIGN_TEXT_MAX 256  /* sign text bytes carried */
+
+typedef struct tr_tick_sign {
+    int32_t index;     /* slot in Main.sign */
+    int32_t x;         /* Sign.x (tile of the sign's top-left) */
+    int32_t y;         /* Sign.y */
+    uint8_t has_pos;   /* x and y are both ints (ReadSign matches on them) */
+    uint8_t text_ok;   /* text is a string leaf (Sign.TextSign needs it) */
+    uint8_t text_touched; /* TextSign rewrote the text; store refreshes it */
+    uint8_t in_tree;   /* the tree slot already holds this object */
+    int32_t text_len;  /* bytes in text[] when text_ok */
+    char text[TR_TICK_SIM_SIGN_TEXT_MAX];
+} tr_tick_sign_t;
+
+typedef struct tr_tick_chest_item {
+    uint8_t present; /* slot holds a Terraria.Item object */
+    int32_t type;    /* Item.type (selftest item layout: prefix, stack, type) */
+    int32_t stack;   /* Item.stack */
+    int32_t prefix;  /* Item.prefix */
+    int32_t net_id;  /* Item.netID (Recipe.CollectItems reads it) */
+} tr_tick_chest_item_t;
+
+typedef struct tr_tick_chest {
+    int32_t index; /* slot in Main.chest */
+    int32_t x;     /* Chest.x (tile of the chest's top-left) */
+    int32_t y;     /* Chest.y */
+    int32_t frame_counter; /* Chest.frameCounter (UpdateChestFrames Chest.cs:3418) */
+    int32_t eating_animation_time; /* Chest.eatingAnimationTime */
+    int32_t frame; /* Chest.frame */
+    uint8_t has_name;             /* name is a non-null string */
+    uint8_t name_len;             /* bytes in name[] when has_name */
+    uint8_t has_items;            /* the chest has an Item[] array (Chest.cs 16) */
+    char name[TR_TICK_SIM_CHEST_NAME_MAX];
+    tr_tick_chest_item_t item[TR_TICK_SIM_CHEST_SLOTS];
+} tr_tick_chest_t;
+
 enum {
     TR_TICK_ERR_UNKNOWN_PHASE = 20,
     TR_TICK_ERR_UNIMPLEMENTED = 21,
@@ -92,6 +141,32 @@ typedef struct {
                         / sizeof(int32_t)];
 } tr_tick_scene_cache_t;
 
+/* One Main.gore slot (Terraria.Gore). Fields are the checkpoint's gore slot
+ * object (schema instance fields of Terraria.Gore, all "include"); Frame is
+ * Terraria.DataStructures.SpriteFrame. Slot 600 is NewGore's spare entry. */
+typedef struct {
+    uint8_t active; /* Terraria.Gore.active */
+    uint8_t sticky; /* Terraria.Gore.sticky */
+    uint8_t behind_tiles; /* Terraria.Gore.behindTiles */
+    uint8_t frame_counter; /* Terraria.Gore.frameCounter */
+    int32_t type; /* Terraria.Gore.type */
+    int32_t real_type; /* Terraria.Gore.realType */
+    int32_t time_left; /* Terraria.Gore.timeLeft */
+    int32_t alpha; /* Terraria.Gore.alpha */
+    float rotation; /* Terraria.Gore.rotation */
+    float scale; /* Terraria.Gore.scale */
+    float light; /* Terraria.Gore.light */
+    float position[2]; /* Terraria.Gore.position (x, y) */
+    float velocity[2]; /* Terraria.Gore.velocity (x, y) */
+    float draw_offset[2]; /* Terraria.Gore.drawOffset (x, y) */
+    int32_t frame_padding_x; /* Terraria.Gore.Frame.PaddingX */
+    int32_t frame_padding_y; /* Terraria.Gore.Frame.PaddingY */
+    uint8_t frame_column_count; /* Terraria.Gore.Frame.ColumnCount */
+    uint8_t frame_row_count; /* Terraria.Gore.Frame.RowCount */
+    uint8_t frame_current_column; /* Terraria.Gore.Frame._currentColumn */
+    uint8_t frame_current_row; /* Terraria.Gore.Frame._currentRow */
+} tr_tick_gore_t;
+
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
     tr_tick_world_t world;
@@ -99,6 +174,10 @@ typedef struct tr_tick_sim {
     tr_tick_npc_t npcs[TR_TICK_SIM_NPC_CAP];
     tr_tick_projectile_t projectiles[TR_TICK_SIM_PROJECTILE_CAP];
     tr_tick_item_t items[TR_TICK_SIM_ITEM_CAP];
+    /* Main.gore (Terraria.Gore[601], Main.maxGore + 1 spare slot 600),
+     * loaded once per tr_tick_sim_load from the checkpoint tree. */
+    tr_tick_gore_t gores[TR_TICK_CS_MAX_GORE + 1];
+    int32_t gore_count;
     int32_t player_count;
     int32_t npc_count;
     int32_t projectile_count;
@@ -135,6 +214,44 @@ typedef struct tr_tick_sim {
         int32_t hitbox_n;
         int32_t hitbox[TR_TICK_SIM_PLAYER_CAP][4];
     } bestiary;
+    /* Main.chest (Terraria.Chest[]; Chest.cs 8-40). Typed copy of the
+     * occupied slots the tick reads: position, name, and the item slots.
+     * Sparse: slot[i] is the i-th occupied tree index (null slots stay
+     * tree-only until a user needs them). Load fills it from the tree in
+     * tr_tick_sim_chest_load; users set dirty and tr_tick_sim_chest_store
+     * writes the captured leaves back in place before any pack or digest. */
+    struct {
+        int32_t n;       /* Main.chest array length (capped at 8000) */
+        int32_t used;    /* occupied slots tracked (<= TR_TICK_SIM_CHEST_CAP) */
+        uint8_t dirty;   /* typed table changed; store writes back */
+        tr_tick_chest_t slot[TR_TICK_SIM_CHEST_CAP];
+    } chest;
+    /* Main.sign (Terraria.Sign[]; Sign.cs 3-71). Terraria.Sign is
+     * {x, y, text} (Sign.cs 5-9) and Main.sign is a Sign[1000]
+     * (Sign.maxSigns Sign.cs 3). Typed copy of the occupied slots: position
+     * and text. Load fills it from the tree in tr_tick_sim_sign_load;
+     * writers set dirty and tr_tick_sim_sign_store writes the entries back
+     * in place before any pack or digest. Slots the tick claims
+     * (Sign.ReadSign CreateIfMissing Sign.cs 46-56) are built in the tree
+     * at store, so the tick never touches the tree value. */
+    struct {
+        int32_t n;        /* Main.sign array length (capped at 1000) */
+        int32_t used;     /* occupied slots tracked (<= TR_TICK_SIM_SIGN_CAP) */
+        uint8_t present;  /* the tree field is an array */
+        uint8_t dirty;    /* typed table changed; store writes back */
+        tr_tick_sign_t slot[TR_TICK_SIM_SIGN_CAP];
+        /* Bit set = the tree slot is null (Sign.ReadSign claims the first
+         * null slot Sign.cs 46-56; KillSign would set one back, but it is
+         * unimplemented). */
+        uint8_t null_mask[(TR_TICK_SIM_SIGN_MAX + 7) / 8];
+        /* Template identity for objects built at store time: the first
+         * object of the loaded array aliases its field names (Sign.cs
+         * 46-56). Every Sign object carries the same names and type name,
+         * so the copy keeps the encoded bytes identical. */
+        const char **template_names;
+        const char *template_type;
+        int32_t template_type_len;
+    } sign;
     /* CreativePowers.DifficultySliderPower (CreativePowers.cs 892-915):
      * port-only probe state (tick_tape probe.difficulty), not schema
      * backed. Unlocked 0 keeps the ScaleStats strength at 1. */
@@ -522,6 +639,35 @@ void tr_tick_sim_free_pools(tr_tick_sim_t *sim);
 void tr_tick_sim_repair_projectile_damage_types(tr_tick_sim_t *sim);
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
+/* Main.chest typed copy (chest lane): load fills sim->chest from the
+ * checkpoint tree at the end of tr_tick_sim_load; store writes the captured
+ * leaves back in place before any pack or digest (only when dirty). */
+int tr_tick_sim_chest_load(tr_tick_sim_t *sim);
+int tr_tick_sim_chest_store(tr_tick_sim_t *sim);
+/* Re-capture one Main.chest slot into the typed copy after a tree-side
+ * write (chest lane: tree writers keep the typed copy coherent). */
+int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index);
+/* Typed-copy lookup by Main.chest index: the occupied slot with that index,
+ * or NULL when the slot is null in the tree (Chest.cs 8-40). */
+tr_tick_chest_t *tr_tick_sim_chest_at(tr_tick_sim_t *sim, int32_t index);
+/* PurgeDD2EnergyCrystals over one world chest (Player.cs:25360-25393):
+ * Etherian Mana (3822) in Chest.item turns to air. Decides on the typed
+ * copy, writes the tree item object once per firing, mirrors the typed
+ * slot and marks the chest dirty. */
+int tr_tick_sim_chest_purge_dd2(tr_tick_sim_t *sim, int32_t index);
+/* Main.sign typed copy (sign lane): load fills sim->sign from the
+ * checkpoint tree at the end of tr_tick_sim_load; store writes the captured
+ * entries back in place before any pack or digest (only when dirty). */
+int tr_tick_sim_sign_load(tr_tick_sim_t *sim);
+int tr_tick_sim_sign_store(tr_tick_sim_t *sim);
+/* Typed-copy lookup by Main.sign index: the occupied slot with that index,
+ * or NULL when the slot is null in the tree (Sign.cs 3-71). */
+tr_tick_sign_t *tr_tick_sim_sign_at(tr_tick_sim_t *sim, int32_t index);
+/* Sign.ReadSign CreateIfMissing (Sign.cs 46-56): claim the first null slot
+ * for a sign at (x, y) and return its index. The tree object is built at
+ * store, so the caller must mark the field for repack. */
+int tr_tick_sim_sign_claim(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           int32_t *out);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
  * active players, NPCs, projectiles and items with sentinels (ints
  * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
@@ -559,6 +705,15 @@ tr_ck_value_t *tr_tick_sim_player_inventory_item(tr_tick_sim_t *sim, int32_t pla
                                                 int32_t inv_slot);
 int tr_tick_sim_load_item_object(tr_tick_sim_t *sim, tr_ck_value_t *obj, tr_tick_item_t *dst);
 int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src, tr_ck_value_t *obj);
+
+/* Mirror the checkpoint's Main.gore[slot] object into the typed sim->gores
+ * slot (tr_tick_sim_load fills the whole pool; the gore creation path calls
+ * this after tree writes while the tree is still the live copy). */
+void tr_tick_gore_slot_load(tr_tick_sim_t *sim, int32_t slot);
+
+/* Typed sim->gores[slot] (NULL out of range); tick-time gore reads and
+ * writes go through this pool, the tree only sees store_gore_state. */
+tr_tick_gore_t *tr_tick_gore_slot(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_tick_phase_time(tr_tick_sim_t *sim);
 int tr_tick_phase_weather(tr_tick_sim_t *sim);
