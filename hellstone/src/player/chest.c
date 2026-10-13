@@ -246,20 +246,18 @@ int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survi
 
 /* Terraria.Sign object layout (ai_style_017.c creates the same shape). */
 enum { TR_SIGN_LAYOUT_N = 3 };
-static const char k_sign_type[] = "Terraria.Sign";
-static const char *k_sign_names[TR_SIGN_LAYOUT_N] = { "text", "x", "y" };
 
 static int intern_ok(tr_tick_sim_t *sim, int32_t *slot);
 
 /* Sign.ReadSign(i, j, CreateIfMissing). Sign.cs 27-60 (critters
- * lane). The KillSign arm (no sign tile at the origin) fails closed. */
+ * lane). The KillSign arm (no sign tile at the origin) fails closed.
+ * Reads the typed copy (sign lane); the object of a claimed slot is built
+ * by tr_tick_sim_sign_store. */
 static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int create,
                      int32_t *out)
 {
     const tr_world_t *w = &sim->ck->world;
-    const tr_ck_field_t *f;
-    const tr_ck_value_t *arr;
-    int32_t x, y, k, n;
+    int32_t x, y, k;
     uint16_t t;
 
     *out = -1;
@@ -271,101 +269,50 @@ static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int create,
     if (!(t < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)t)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Sign.KillSign Sign.cs 35");
-    f = find_field(&sim->ck->bin_section[3], "Main.sign");
-    if (!f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing Main.sign");
-    arr = &f->value;
-    if (arr->kind == TR_CK_KIND_NULL)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign is not an array");
-    n = arr->n < 1000 ? arr->n : 1000;
-    for (k = 0; k < n; k++) {
-        const tr_ck_value_t *obj = unwrap_obj(&arr->u.seq.items[k]), *fx, *fy;
-        if (!obj)
-            continue;
-        fx = obj_field(obj, "x");
-        fy = obj_field(obj, "y");
-        if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
-            continue;
-        if (fx->u.i32 == x && fy->u.i32 == y) {
-            *out = k;
+    if (!sim->sign.present)
+        return TR_TICK_OK; /* no array: no sign (Sign.cs 40) */
+    /* First occupied slot at (x, y), Main.sign index order Sign.cs 42-44. */
+    for (k = 0; k < sim->sign.used; k++) {
+        const tr_tick_sign_t *s = &sim->sign.slot[k];
+
+        if (s->has_pos && s->x == x && s->y == y) {
+            *out = s->index;
             return TR_TICK_OK;
         }
     }
     /* CreateIfMissing: claim the first null slot Sign.cs 46-56. */
-    if (create && arr->n >= 1000) {
-        tr_ck_value_t *objs = arr->u.seq.items;
-        tr_ck_value_t *template = NULL;
+    if (create && sim->sign.n >= 1000) {
         tr_ck_value_t (*fields_pool)[TR_SIGN_LAYOUT_N] =
             tr_tick_sim_pool(sim, 27, sizeof(tr_ck_value_t) * 1000 * TR_SIGN_LAYOUT_N);
-        int32_t slot = -1, m;
-        for (k = 0; k < 1000; k++) {
-            if (objs[k].kind == TR_CK_KIND_NULL) {
-                slot = k;
-                break;
-            }
-            if (!template && objs[k].kind == TR_CK_KIND_OBJECT)
-                template = &objs[k];
-        }
-        if (slot < 0 || !fields_pool)
+        int rc;
+
+        if (!fields_pool)
             return TR_TICK_OK; /* sign limit reached: ReadSign stays -1 */
-        memset(&objs[slot], 0, sizeof(objs[slot]));
-        objs[slot].kind = TR_CK_KIND_OBJECT;
-        objs[slot].n = TR_SIGN_LAYOUT_N;
-        if (template && template->n == TR_SIGN_LAYOUT_N
-            && template->u.object.names) {
-            objs[slot].u.object.type_name = template->u.object.type_name;
-            objs[slot].u.object.type_len = template->u.object.type_len;
-            objs[slot].u.object.names = template->u.object.names;
-        } else {
-            objs[slot].u.object.type_name = k_sign_type;
-            objs[slot].u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
-            objs[slot].u.object.names = k_sign_names;
-        }
-        objs[slot].u.object.fields = fields_pool[slot];
-        for (m = 0; m < TR_SIGN_LAYOUT_N; m++) {
-            const char *nm = objs[slot].u.object.names[m];
-            if (nm && strcmp(nm, "text") == 0) {
-                objs[slot].u.object.fields[m].kind = TR_CK_KIND_STRING;
-                objs[slot].u.object.fields[m].u.str.ptr = "";
-                objs[slot].u.object.fields[m].u.str.len = 0;
-            } else if (nm && strcmp(nm, "x") == 0) {
-                objs[slot].u.object.fields[m].kind = TR_CK_KIND_I32;
-                objs[slot].u.object.fields[m].u.i32 = x;
-            } else if (nm && strcmp(nm, "y") == 0) {
-                objs[slot].u.object.fields[m].kind = TR_CK_KIND_I32;
-                objs[slot].u.object.fields[m].u.i32 = y;
-            }
-        }
-        tr_tick_collections_touch(sim->ck, "Main.sign");
-        *out = slot;
+        rc = tr_tick_sim_sign_claim(sim, x, y, out);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (*out >= 0)
+            tr_tick_collections_touch(sim->ck, "Main.sign");
     }
     return TR_TICK_OK;
 }
 
-/* Main.npcChatText = Main.sign[num].text (Player.cs 26458). */
+/* Main.npcChatText = Main.sign[num].text (Player.cs 26458). Reads the typed
+ * copy (sign lane). */
 static int sign_chat_text(tr_tick_sim_t *sim, int32_t num)
 {
-    const tr_ck_field_t *f = find_field(&sim->ck->bin_section[3], "Main.sign");
-    const tr_ck_value_t *arr;
-    const tr_ck_value_t *obj;
-    const tr_ck_value_t *text;
+    const tr_tick_sign_t *s;
 
-    if (!f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing Main.sign");
-    arr = &f->value;
-    if (arr->kind != TR_CK_KIND_ARRAY || num < 0 || num >= arr->n)
+    if (!sim->sign.present || num < 0 || num >= sim->sign.n)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign slot missing");
-    obj = unwrap_obj(&arr->u.seq.items[num]);
-    if (!obj)
+    s = tr_tick_sim_sign_at(sim, num);
+    if (!s)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign slot is null");
-    text = obj_field(obj, "text");
-    if (!text || text->kind != TR_CK_KIND_STRING)
+    if (!s->text_ok)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign text missing");
-    if (text->u.str.len <= 0)
+    if (s->text_len <= 0)
         return intern_ok(sim, &sim->world.npc_chat_text);
-    if (tr_tick_sim_intern(sim, text->u.str.ptr, text->u.str.len,
+    if (tr_tick_sim_intern(sim, s->text, s->text_len,
                            &sim->world.npc_chat_text) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "string intern failed for sign text");

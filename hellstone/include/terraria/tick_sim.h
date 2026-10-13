@@ -29,6 +29,26 @@
 #define TR_TICK_SIM_CHEST_SLOTS 40      /* Chest.item length (Chest.cs 21) */
 #define TR_TICK_SIM_CHEST_NAME_MAX 64   /* chest name bytes carried */
 
+/* Main.sign typed copy (sign lane). Occupied slots only: the array is
+ * Sign[1000] (Sign.maxSigns Sign.cs 3) and recordings hold a handful of
+ * signs; the cap bounds the tracked occupied slots and a checkpoint with
+ * more fails closed at load. */
+#define TR_TICK_SIM_SIGN_MAX 1000      /* Sign.maxSigns (Sign.cs 3) */
+#define TR_TICK_SIM_SIGN_CAP 256       /* occupied slots tracked per sim */
+#define TR_TICK_SIM_SIGN_TEXT_MAX 256  /* sign text bytes carried */
+
+typedef struct tr_tick_sign {
+    int32_t index;     /* slot in Main.sign */
+    int32_t x;         /* Sign.x (tile of the sign's top-left) */
+    int32_t y;         /* Sign.y */
+    uint8_t has_pos;   /* x and y are both ints (ReadSign matches on them) */
+    uint8_t text_ok;   /* text is a string leaf (Sign.TextSign needs it) */
+    uint8_t text_touched; /* TextSign rewrote the text; store refreshes it */
+    uint8_t in_tree;   /* the tree slot already holds this object */
+    int32_t text_len;  /* bytes in text[] when text_ok */
+    char text[TR_TICK_SIM_SIGN_TEXT_MAX];
+} tr_tick_sign_t;
+
 typedef struct tr_tick_chest_item {
     uint8_t present; /* slot holds a Terraria.Item object */
     int32_t type;    /* Item.type (selftest item layout: prefix, stack, type) */
@@ -150,6 +170,32 @@ typedef struct tr_tick_sim {
         uint8_t dirty;   /* typed table changed; store writes back */
         tr_tick_chest_t slot[TR_TICK_SIM_CHEST_CAP];
     } chest;
+    /* Main.sign (Terraria.Sign[]; Sign.cs 3-71). Terraria.Sign is
+     * {x, y, text} (Sign.cs 5-9) and Main.sign is a Sign[1000]
+     * (Sign.maxSigns Sign.cs 3). Typed copy of the occupied slots: position
+     * and text. Load fills it from the tree in tr_tick_sim_sign_load;
+     * writers set dirty and tr_tick_sim_sign_store writes the entries back
+     * in place before any pack or digest. Slots the tick claims
+     * (Sign.ReadSign CreateIfMissing Sign.cs 46-56) are built in the tree
+     * at store, so the tick never touches the tree value. */
+    struct {
+        int32_t n;        /* Main.sign array length (capped at 1000) */
+        int32_t used;     /* occupied slots tracked (<= TR_TICK_SIM_SIGN_CAP) */
+        uint8_t present;  /* the tree field is an array */
+        uint8_t dirty;    /* typed table changed; store writes back */
+        tr_tick_sign_t slot[TR_TICK_SIM_SIGN_CAP];
+        /* Bit set = the tree slot is null (Sign.ReadSign claims the first
+         * null slot Sign.cs 46-56; KillSign would set one back, but it is
+         * unimplemented). */
+        uint8_t null_mask[(TR_TICK_SIM_SIGN_MAX + 7) / 8];
+        /* Template identity for objects built at store time: the first
+         * object of the loaded array aliases its field names (Sign.cs
+         * 46-56). Every Sign object carries the same names and type name,
+         * so the copy keeps the encoded bytes identical. */
+        const char **template_names;
+        const char *template_type;
+        int32_t template_type_len;
+    } sign;
     /* CreativePowers.DifficultySliderPower (CreativePowers.cs 892-915):
      * port-only probe state (tick_tape probe.difficulty), not schema
      * backed. Unlocked 0 keeps the ScaleStats strength at 1. */
@@ -545,6 +591,19 @@ int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index);
 /* Typed-copy lookup by Main.chest index: the occupied slot with that index,
  * or NULL when the slot is null in the tree (Chest.cs 8-40). */
 tr_tick_chest_t *tr_tick_sim_chest_at(tr_tick_sim_t *sim, int32_t index);
+/* Main.sign typed copy (sign lane): load fills sim->sign from the
+ * checkpoint tree at the end of tr_tick_sim_load; store writes the captured
+ * entries back in place before any pack or digest (only when dirty). */
+int tr_tick_sim_sign_load(tr_tick_sim_t *sim);
+int tr_tick_sim_sign_store(tr_tick_sim_t *sim);
+/* Typed-copy lookup by Main.sign index: the occupied slot with that index,
+ * or NULL when the slot is null in the tree (Sign.cs 3-71). */
+tr_tick_sign_t *tr_tick_sim_sign_at(tr_tick_sim_t *sim, int32_t index);
+/* Sign.ReadSign CreateIfMissing (Sign.cs 46-56): claim the first null slot
+ * for a sign at (x, y) and return its index. The tree object is built at
+ * store, so the caller must mark the field for repack. */
+int tr_tick_sim_sign_claim(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           int32_t *out);
 /* Debug: overwrite every typed-backed checkpoint value of the world and the
  * active players, NPCs, projectiles and items with sentinels (ints
  * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
