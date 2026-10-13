@@ -9,6 +9,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -476,7 +477,9 @@ static int mc_dust_alpha_add(tr_tick_sim_t *sim, int32_t ds, int32_t add)
     if (!f || f->kind != TR_CK_KIND_I32)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust %d alpha", (int)ds);
     f->u.i32 += add;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 static uint8_t mc_lerp_ch(uint8_t a, uint8_t b, float t)

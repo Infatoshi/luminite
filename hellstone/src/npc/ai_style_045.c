@@ -11,6 +11,7 @@
 #include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 
@@ -148,6 +149,11 @@ static int missing_fist_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dx, u
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].alpha NPC.cs 12773",
                                 (int)ds);
     f->u.i32 += add;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, ds);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
     if (rc == TR_TICK_OK)
         rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);

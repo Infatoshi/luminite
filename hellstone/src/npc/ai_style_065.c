@@ -7,6 +7,7 @@
 #include "terraria/checkpoint.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -327,6 +328,11 @@ static int lacewing(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 v = tr_ck_obj_field_fast(o, "fadeIn");
                 if (v && v->kind == TR_CK_KIND_F32)
                     v->u.f32 *= 0.85f;
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                rc = tr_world_dust_typed_sync_slot(sim, cl);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
             if (rc != TR_TICK_OK)

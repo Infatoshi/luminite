@@ -2479,8 +2479,12 @@ static int golf_wheel_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float lx, fl
         {
             tr_ck_value_t *o = tr_npc_dust_obj(sim, ds);
             tr_ck_value_t *f = o ? tr_ck_obj_field_fast(o, "fadeIn") : NULL;
-            if (f && f->kind == TR_CK_KIND_F32)
+            if (f && f->kind == TR_CK_KIND_F32) {
                 f->u.f32 *= 0.8f;
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                TR_TRY(tr_world_dust_typed_sync_slot(sim, ds));
+            }
         }
     }
     return TR_TICK_OK;

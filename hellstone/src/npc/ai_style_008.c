@@ -7,6 +7,7 @@
 #include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -533,6 +534,11 @@ static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                         v = &d->u.object.fields[k];
                 if (v && v->kind == TR_CK_KIND_VEC2)
                     v->u.vec2.y = -2.0f;
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                rc = tr_world_dust_typed_sync_slot(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
         return rc;

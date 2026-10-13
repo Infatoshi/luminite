@@ -13,6 +13,7 @@
 #include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -283,8 +284,14 @@ int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *
             if (o) {
                 tr_ck_value_t *t = tr_ck_obj_field_fast(o, "type");
 
-                if (t && t->kind == TR_CK_KIND_I32)
+                if (t && t->kind == TR_CK_KIND_I32) {
                     t->u.i32++;
+                    /* The tree pool is still the live copy; mirror the slot
+                     * into sim->dust[] for the typed readers landing later. */
+                    rc = tr_world_dust_typed_sync_slot(sim, ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         } else {
             rc = tr_npc_dust_set_f32(

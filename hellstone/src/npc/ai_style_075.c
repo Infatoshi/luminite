@@ -6,6 +6,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
@@ -532,7 +533,9 @@ static int type392_exhaust_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     vy = -vy;
     slot = tr_npc_dust_obj(sim, idx);
     dust_set_velocity(slot, vx, vy);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, idx);
 }
 
 static int type392_fire_scrap(tr_tick_sim_t *sim, tr_tick_npc_t *npc,

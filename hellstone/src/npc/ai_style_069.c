@@ -9,6 +9,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
@@ -191,7 +192,9 @@ static int write_charge_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         f->u.vec2.x -= npc->velocity.x;
         f->u.vec2.y -= npc->velocity.y;
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, idx);
 }
 
 static int charge_dust_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,

@@ -8,6 +8,7 @@
 #include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -160,7 +161,9 @@ static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
     dust_set_bool(slot, "noGravity", 1u);
     dust_set_position(slot, pos_x, pos_y);
     dust_set_velocity(slot, 0.0f, 0.0f);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, idx);
 }
 
 static int spawn_in_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,

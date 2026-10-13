@@ -9,6 +9,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/npc/npc.h"
@@ -196,6 +197,11 @@ static int style15_slime_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             f->u.vec2.y *= 0.5f;
         }
     }
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, idx);
+    if (rc != TR_TICK_OK)
+        return rc;
     (void)idx;
     return TR_TICK_OK;
 }

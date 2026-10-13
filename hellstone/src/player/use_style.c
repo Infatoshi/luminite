@@ -8,6 +8,7 @@
 #include "terraria/player/player.h"
 #include "terraria/checkpoint.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
 
@@ -364,6 +365,11 @@ static int use_style_5065(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                             "Dust.fadeIn Player.cs 42226");
                 fi->u.f32 *= 0.85f;
             }
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, c);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     if (p->item_animation % 4 == 0) {

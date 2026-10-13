@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
@@ -327,6 +328,11 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     a->u.i32 += tr_rng_next_max(&sim->main_rand, 100, 18483u);
                 else
                     (void)tr_rng_next_max(&sim->main_rand, 100, 18483u);
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                rc = tr_world_dust_typed_sync_slot(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             if (rc == TR_TICK_OK)

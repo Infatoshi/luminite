@@ -8,6 +8,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -249,6 +250,7 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float rx;
     float ry;
     tr_ck_value_t *slot;
+    int32_t idx;
     int rc;
 
     cx = npc_center_x(npc);
@@ -263,7 +265,7 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             + (float)(npc->height / 2) + 10.0f;
         vec2_rotated_by(vx, vy, (double)npc->rotation, &rx, &ry);
         {
-            int32_t idx = 6000;
+            idx = 6000;
 
             rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0,
                                  1.0f, &idx);
@@ -277,6 +279,11 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dust_set_bool(slot, "noLight", 1);
         dust_set_f32(slot, "fadeIn", 1.5f);
         dust_set_f32(slot, "scale", 0.5f);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
