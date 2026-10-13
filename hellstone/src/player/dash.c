@@ -743,9 +743,7 @@ static int dash_start_gore(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t type;
     float gx;
     float gy;
-    tr_ck_value_t *gores;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *vel;
+    tr_tick_gore_t *g;
     int rc;
     int k;
 
@@ -759,18 +757,13 @@ static int dash_start_gore(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         rc = new_gore(sim, gx, gy, type, &idx);
         if (rc != TR_TICK_OK)
             return rc;
-        gores = collections_array(sim, "Main.gore");
-        if (!gores || idx < 0 || idx >= gores->n)
+        g = tr_tick_gore_slot(sim, idx);
+        if (!g)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore index");
-        slot = &gores->u.seq.items[idx];
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "gore.velocity");
-        vel->u.vec2.x = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18021u) * 0.01f;
-        vel->u.vec2.y = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18022u) * 0.01f;
-        vel->u.vec2.x *= 0.4f;
-        vel->u.vec2.y *= 0.4f;
-        tr_tick_gore_slot_load(sim, idx);
+        g->velocity[0] = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18021u) * 0.01f;
+        g->velocity[1] = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18022u) * 0.01f;
+        g->velocity[0] *= 0.4f;
+        g->velocity[1] *= 0.4f;
     }
     return TR_TICK_OK;
 }

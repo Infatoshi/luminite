@@ -198,11 +198,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
@@ -506,21 +501,6 @@ static int pet_dust(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, 
 {
     *slot = 6000;
     return tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, slot);
-}
-
-static tr_ck_value_t *gore_obj(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_ck_section_t *sec = &sim->ck->bin_section[3];
-    int32_t i;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.gore") == 0) {
-            tr_ck_value_t *a = &sec->fields[i].value;
-            if (a->kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < a->n)
-                return &a->u.seq.items[slot];
-            return NULL;
-        }
-    }
-    return NULL;
 }
 
 static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -1230,23 +1210,16 @@ static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float gx = cx + (float)tr_rng_next_range(&sim->main_rand, -30, 30, 43984u) * 0.5f;
                 float gy = cy + (float)tr_rng_next_range(&sim->main_rand, -30, 30, 43984u) * 0.5f;
                 int32_t gslot = 600;
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
                 rc = tr_npc_gore_new_perfect_slot(sim, gx, gy, proj->velocity.x * -0.2f,
                                                   proj->velocity.y * -0.2f, 910, 1.0f, &gslot);
                 if (rc != TR_TICK_OK)
                     return rc;
-                g = gore_obj(sim, gslot);
+                g = tr_tick_gore_slot(sim, gslot);
                 if (g) {
-                    tr_ck_value_t *fr = ck_obj_field(g, "Frame");
-                    tr_ck_value_t *cc = ck_obj_field(fr, "CurrentColumn");
-                    tr_ck_value_t *tl = ck_obj_field(g, "timeLeft");
-                    if (!cc || !tl)
-                        return fail_line(sim, 43987, proj->type);
-                    cc->u8v = 0;
-                    if (tl->kind == TR_CK_KIND_I32)
-                        tl->u.i32 = 1;
+                    g->frame_current_column = 0;
+                    g->time_left = 1;
                 }
-                tr_tick_gore_slot_load(sim, gslot);
             }
         }
         return TR_TICK_OK;

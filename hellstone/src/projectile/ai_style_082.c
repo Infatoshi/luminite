@@ -179,26 +179,23 @@ int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
         float gx = (float)(proj->width * tr_rng_next_max(&sim->main_rand, 100, 52694u)) / 100.0f;
         float gy = (float)(proj->height * tr_rng_next_max(&sim->main_rand, 100, 52694u)) / 100.0f;
         int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 52694u), gs = 600;
-        struct tr_ck_value *g;
-        tr_ck_value_t *v;
+        tr_tick_gore_t *g;
         float ax, ay;
         rc = tr_npc_gore_new(sim, proj->position.x + gx - 1.0f * 10.0f,
                              proj->position.y + gy - 1.0f * 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
         if (rc != TR_TICK_OK)
             return rc;
-        g = tr_npc_gore_obj(sim, gs);
-        v = g ? tr_ck_obj_field_fast(g, "velocity") : NULL;
-        if (v && v->kind == TR_CK_KIND_VEC2) {
-            v->u.vec2.x *= 0.3f;
-            v->u.vec2.y *= 0.3f;
+        g = tr_tick_gore_slot(sim, gs);
+        if (g) {
+            g->velocity[0] *= 0.3f;
+            g->velocity[1] *= 0.3f;
         }
         ax = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52697u) * 0.05f;
-        if (v && v->kind == TR_CK_KIND_VEC2)
-            v->u.vec2.x += ax;
+        if (g)
+            g->velocity[0] += ax;
         ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52698u) * 0.05f;
-        if (v && v->kind == TR_CK_KIND_VEC2)
-            v->u.vec2.y += ay;
-        tr_tick_gore_slot_load(sim, gs);
+        if (g)
+            g->velocity[1] += ay;
     }
     return TR_TICK_OK;
 }
@@ -339,26 +336,23 @@ int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
         float gx = (float)(proj->width * tr_rng_next_max(&sim->main_rand, 100, 52734u)) / 100.0f;
         float gy = (float)(proj->height * tr_rng_next_max(&sim->main_rand, 100, 52734u)) / 100.0f;
         int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 52734u), gs = 600;
-        struct tr_ck_value *g;
-        tr_ck_value_t *v;
+        tr_tick_gore_t *g;
         float ax, ay;
         rc = tr_npc_gore_new(sim, proj->position.x + gx - 1.0f * 10.0f,
                              proj->position.y + gy - 1.0f * 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
         if (rc != TR_TICK_OK)
             return rc;
-        g = tr_npc_gore_obj(sim, gs);
-        v = g ? tr_ck_obj_field_fast(g, "velocity") : NULL;
-        if (v && v->kind == TR_CK_KIND_VEC2) {
-            v->u.vec2.x *= 0.3f;
-            v->u.vec2.y *= 0.3f;
+        g = tr_tick_gore_slot(sim, gs);
+        if (g) {
+            g->velocity[0] *= 0.3f;
+            g->velocity[1] *= 0.3f;
         }
         ax = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52737u) * 0.05f;
-        if (v && v->kind == TR_CK_KIND_VEC2)
-            v->u.vec2.x += ax;
+        if (g)
+            g->velocity[0] += ax;
         ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52738u) * 0.05f;
-        if (v && v->kind == TR_CK_KIND_VEC2)
-            v->u.vec2.y += ay;
-        tr_tick_gore_slot_load(sim, gs);
+        if (g)
+            g->velocity[1] += ay;
     }
     return TR_TICK_OK;
 }

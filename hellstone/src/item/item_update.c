@@ -42,7 +42,6 @@ static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
 static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
 static int aabb_v_line2(float ax, float ay, float aw, float ah,
                         float x0, float y0, float x1, float y1);
@@ -579,75 +578,6 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
     return NULL;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-
-
-
 static int i32_sign(int32_t v)
 {
     if (v > 0)
@@ -1168,9 +1098,7 @@ static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, fl
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -1182,67 +1110,57 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "gore has no checkpoint");
-    arr = ck_named(&sim->ck->bin_section[3], "Main.gore");
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Item.cs 49483");
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
     }
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = &sim->gores[num];
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", 1.0f);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = 1.0f;
     if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
         || type == 13 || type == 16 || type == 17 || type == 61
         || type == 62 || type == 63 || type == 99 || type == 220
         || type == 221 || type == 222 || type == 435 || type == 436
         || type == 437 || (type >= 861 && type <= 862)) {
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     } else if (type >= 375 && type <= 377) {
-        ck_set_bool(obj, "sticky", 0);
-        ck_set_i32(obj, "alpha", 100);
+        g->sticky = 0;
+        g->alpha = 100;
     } else {
-        ck_set_bool(obj, "sticky", 1);
-        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        g->sticky = 1;
+        g->time_left = sim->world.gore_gore_time;
     }
     if (type == 16 || type == 17) {
-        ck_set_i32(obj, "alpha", 100);
-        ck_set_f32(obj, "scale", 0.7f);
-        ck_set_f32(obj, "light", 1.0f);
+        g->alpha = 100;
+        g->scale = 0.7f;
+        g->light = 1.0f;
     }
-    tr_tick_gore_slot_load(sim, num);
     return TR_TICK_OK;
 }
 

@@ -80,9 +80,8 @@ static int gore_patch_cloud(tr_tick_sim_t *sim, int32_t slot,
     float nvx;
     float nvy;
 
-    /* VanillaExtraJumps.cs:400-401 / 403-404 / 406-407. The typed Main.gore
-     * pool mirrors the tree (tr_tick_gore_slot_load runs after every gore
-     * tree write); the write goes back through the tree setter. */
+    /* VanillaExtraJumps.cs:400-401 / 403-404 / 406-407. Writes go through the
+     * typed Main.gore pool (tr_npc_gore_set_vec2 is typed-only). */
     if (slot < 0 || slot > TR_TICK_CS_MAX_GORE)
         return TR_TICK_OK;
     g = &sim->gores[slot];

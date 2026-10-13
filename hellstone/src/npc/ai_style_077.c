@@ -864,18 +864,12 @@ static int core_despawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float cx, float 
             if (sim->npcs[k].active && sim->npcs[k].type == 400)
                 sim->npcs[k].active = 0;
         for (k = 0; k < 600; k++) {
-            /* Main.gore[k].active = 0 for types 619-622; the reads use the
-             * typed sim->gores pool, the write stays in the tree. */
-            tr_ck_value_t *g, *ga;
+            /* Main.gore[k].active = 0 for types 619-622; read and written
+             * in the typed sim->gores pool. */
             if (!sim->gores[k].active || sim->gores[k].type < 619
                 || sim->gores[k].type > 622)
                 continue;
-            g = tr_npc_gore_obj(sim, k);
-            ga = g ? tr_ck_obj_field_fast(g, "active") : NULL;
-            if (ga && ga->kind == TR_CK_KIND_BOOL) {
-                ga->b = 0;
-                tr_tick_gore_slot_load(sim, k);
-            }
+            sim->gores[k].active = 0;
         }
     }
     if (npc->ai[1] >= 60.0f) {

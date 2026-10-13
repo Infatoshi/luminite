@@ -417,20 +417,18 @@ static int sroller_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 {
                     /* velocity *= 0.3f; .X += Next * 0.05f; .Y += Next * 0.05f
                      * on Main.gore[slot] (600 is the shared dummy). */
-                    struct tr_ck_value *g = tr_npc_gore_obj(sim, gs);
-                    tr_ck_value_t *v = g ? tr_ck_obj_field_fast(g, "velocity") : NULL;
+                    tr_tick_gore_t *g = tr_tick_gore_slot(sim, gs);
                     float ax, ay;
-                    if (v && v->kind == TR_CK_KIND_VEC2) {
-                        v->u.vec2.x *= 0.3f;
-                        v->u.vec2.y *= 0.3f;
+                    if (g) {
+                        g->velocity[0] *= 0.3f;
+                        g->velocity[1] *= 0.3f;
                     }
                     ax = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 20794u) * 0.05f;
-                    if (v && v->kind == TR_CK_KIND_VEC2)
-                        v->u.vec2.x += ax;
+                    if (g)
+                        g->velocity[0] += ax;
                     ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 20795u) * 0.05f;
-                    if (v && v->kind == TR_CK_KIND_VEC2)
-                        v->u.vec2.y += ay;
-                    tr_tick_gore_slot_load(sim, gs);
+                    if (g)
+                        g->velocity[1] += ay;
                 }
             }
         }
