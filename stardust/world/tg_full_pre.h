@@ -3,8 +3,20 @@
 #ifndef TG_FULL_PRE_H
 #define TG_FULL_PRE_H
 
+
 #include <stdint.h>
 #include <string.h>
+
+#ifdef __CUDACC__
+/* One snprintf argument (tg_full_post.h tg_snprintf; full_gpu.cu formats). */
+struct tg_parg {
+    int kind; /* 0 signed, 1 unsigned, 2 string, 3 pointer, 4 floating */
+    long long i;
+    unsigned long long u;
+    const char *s;
+};
+__device__ int tg_vsnprintf(char *buf, size_t n, const char *fmt, const tg_parg *args, int nargs);
+#endif
 
 /* The hellstone C11 text compiled as CUDA C++. */
 #ifdef __cplusplus

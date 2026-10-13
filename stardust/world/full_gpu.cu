@@ -18,6 +18,7 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/client_frame.h"
 #include "terraria/collision_tile.h"
+#include "terraria/item/item.h"
 #include "fp_action.h"
 #include <cstdio>
 #include <cstdlib>
@@ -71,6 +72,171 @@ __device__ int tg_dev_fail(const void *sim, int code, unsigned site)
     if (!tg_fail_site[t])
         tg_fail_site[t] = (int)site;
     return code;
+}
+
+/* The device snprintf (tg_full_post.h): glibc's output for the integer,
+ * character and string conversions; anything else ends the env (cold
+ * site 5). Returns the length the whole output would have. */
+struct tg_pout {
+    char *buf;
+    size_t n, pos;
+};
+__device__ static void tg_put(tg_pout *o, char c)
+{
+    if (o->n && o->pos + 1 < o->n)
+        o->buf[o->pos] = c;
+    o->pos++;
+}
+__device__ static void tg_pad(tg_pout *o, char c, int k)
+{
+    for (; k > 0; k--)
+        tg_put(o, c);
+}
+
+__device__ int tg_vsnprintf(char *buf, size_t n, const char *fmt, const tg_parg *args, int nargs)
+{
+    tg_pout o = {buf, n, 0};
+    int ai = 0;
+    for (const char *f = fmt; *f; f++) {
+        if (*f != '%') {
+            tg_put(&o, *f);
+            continue;
+        }
+        f++;
+        if (*f == '%') {
+            tg_put(&o, '%');
+            continue;
+        }
+        int left = 0, plus = 0, space = 0, zero = 0, alt = 0;
+        for (;; f++) {
+            if (*f == '-') left = 1;
+            else if (*f == '+') plus = 1;
+            else if (*f == ' ') space = 1;
+            else if (*f == '0') zero = 1;
+            else if (*f == '#') alt = 1;
+            else break;
+        }
+        int width = 0, prec = -1;
+        if (*f == '*') {
+            width = ai < nargs ? (int)args[ai++].i : 0;
+            if (width < 0) {
+                left = 1;
+                width = -width;
+            }
+            f++;
+        } else {
+            while (*f >= '0' && *f <= '9')
+                width = width * 10 + (*f++ - '0');
+        }
+        if (*f == '.') {
+            f++;
+            prec = 0;
+            if (*f == '*') {
+                prec = ai < nargs ? (int)args[ai++].i : 0;
+                if (prec < 0)
+                    prec = -1;
+                f++;
+            } else {
+                while (*f >= '0' && *f <= '9')
+                    prec = prec * 10 + (*f++ - '0');
+            }
+        }
+        int len = 0; /* 1 hh, 2 h, 3 l / ll / z / j / t */
+        if (*f == 'h') {
+            len = 2;
+            f++;
+            if (*f == 'h') {
+                len = 1;
+                f++;
+            }
+        } else if (*f == 'l' || *f == 'z' || *f == 'j' || *f == 't') {
+            len = 3;
+            if (*f == 'l' && f[1] == 'l')
+                f++;
+            f++;
+        }
+        char c = *f;
+        if (!c)
+            break;
+        tg_parg a = ai < nargs ? args[ai] : tg_parg{0, 0, 0, 0};
+        ai++;
+        if (c == 'c') {
+            tg_pad(&o, ' ', left ? 0 : width - 1);
+            tg_put(&o, (char)a.i);
+            tg_pad(&o, ' ', left ? width - 1 : 0);
+            continue;
+        }
+        if (c == 's') {
+            const char *str = a.s;
+            int sl = 0;
+            if (!str)
+                str = (prec < 0 || prec >= 6) ? "(null)" : "";
+            while (str[sl] && (prec < 0 || sl < prec))
+                sl++;
+            tg_pad(&o, ' ', left ? 0 : width - sl);
+            for (int k = 0; k < sl; k++)
+                tg_put(&o, str[k]);
+            tg_pad(&o, ' ', left ? width - sl : 0);
+            continue;
+        }
+        if (c == 'd' || c == 'i' || c == 'u' || c == 'x' || c == 'X' || c == 'o') {
+            int sgn = c == 'd' || c == 'i';
+            unsigned long long mag;
+            int neg = 0;
+            if (sgn) {
+                long long v = a.i;
+                if (len == 1) v = (signed char)v;
+                else if (len == 2) v = (short)v;
+                else if (len == 0) v = (int)v;
+                neg = v < 0;
+                mag = neg ? 0ull - (unsigned long long)v : (unsigned long long)v;
+            } else {
+                unsigned long long v = a.u;
+                if (len == 1) v = (unsigned char)v;
+                else if (len == 2) v = (unsigned short)v;
+                else if (len == 0) v = (unsigned)v;
+                mag = v;
+            }
+            unsigned base = (c == 'x' || c == 'X') ? 16u : c == 'o' ? 8u : 10u;
+            const char *dig = c == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+            char tmp[24];
+            int nd = 0;
+            if (!(prec == 0 && mag == 0)) {
+                do {
+                    tmp[nd++] = dig[mag % base];
+                    mag /= base;
+                } while (mag);
+            }
+            int zeros = prec > nd ? prec - nd : 0;
+            if (c == 'o' && alt && zeros == 0 && (nd == 0 || tmp[nd - 1] != '0'))
+                zeros = 1;
+            const char *pre = "";
+            if (sgn)
+                pre = neg ? "-" : plus ? "+" : space ? " " : "";
+            else if (alt && (c == 'x' || c == 'X') && nd > 0 && !(nd == 1 && tmp[0] == '0'))
+                pre = c == 'x' ? "0x" : "0X";
+            int pl = 0;
+            while (pre[pl])
+                pl++;
+            int body = pl + zeros + nd;
+            if (zero && !left && prec < 0) {
+                zeros += width > body ? width - body : 0;
+                body = pl + zeros + nd;
+            }
+            tg_pad(&o, ' ', left ? 0 : width - body);
+            for (int k = 0; k < pl; k++)
+                tg_put(&o, pre[k]);
+            tg_pad(&o, '0', zeros);
+            while (nd)
+                tg_put(&o, tmp[--nd]);
+            tg_pad(&o, ' ', left ? width - body : 0);
+            continue;
+        }
+        tg_cold(5u); /* floating, %p, %n or an unknown conversion */
+    }
+    if (n)
+        buf[o.pos < n ? o.pos : n - 1] = 0;
+    return (int)o.pos;
 }
 
 __device__ int tg_d_strcmp(const char *a, const char *b)
@@ -668,8 +834,14 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
             CK(cudaMalloc(&g_pdst_dev, sizeof(int64_t) * nb));
             CK(cudaMemcpy(g_pdst_dev, g_pdst.data(), sizeof(int64_t) * nb, cudaMemcpyHostToDevice));
             CK(cudaMalloc(&d.shared, bl.arena.size()));
-            for (int i = 0; i < n; i++)
-                CK(cudaMalloc(&d.arenas[i], g_priv_bytes));
+            {
+                /* One allocation for every env's blocks: cudaMalloc rounds
+                 * each large allocation to 2 MB. */
+                uint8_t *all;
+                CK(cudaMalloc(&all, g_priv_bytes * (size_t)n));
+                for (int i = 0; i < n; i++)
+                    d.arenas[i] = all + g_priv_bytes * (size_t)i;
+            }
             printf("tree: shared %zu MB once, %zu private blocks per env (%llu KB)\n", bl.arena.size() >> 20, nb,
                    (unsigned long long)(g_priv_bytes >> 10));
         } else {
@@ -884,6 +1056,7 @@ __global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0, int scene_c
      * the live Main.tileSolid tables (collision_tile.c), and the per-call
      * statics it resets (0, the device copies' start). */
     tr_collision_set_live_tables(sims[i]->world.tile_solid, sims[i]->world.tile_solid_top);
+    tr_item_ammo_prop_fresh_reset();
     tr_rng_stream_seed(&sims[i]->main_rand, seed0 + i);
     sims[i]->main_rand.verify = 0;
     sims[i]->main_rand.calls = nullptr;
@@ -954,6 +1127,8 @@ int main(int argc, char **argv)
     std::vector<int32_t> done(n), rc(n), cold(n), fail(n);
     CK(cudaMemcpyToSymbol(tg_census_on, &census, sizeof(census)));
 
+    char *env_pool = nullptr;
+    size_t env_pool_bytes = 0;
     {
         /* Every env's copies of the per-call scratch globals (gen_full.py
          * ENV_GLOBALS), one buffer for the launch. */
@@ -964,6 +1139,8 @@ int main(int argc, char **argv)
         CK(cudaMemcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost));
         CK(cudaMalloc(&pool, sz * (size_t)n));
         CK(cudaMemset(pool, 0, sz * (size_t)n));
+        env_pool = pool;
+        env_pool_bytes = sz * (size_t)n;
         k_envbind<<<1, 1>>>(pool, n);
         CK(cudaDeviceSynchronize());
         printf("env scratch globals: %zu KB per env\n", sz >> 10);
@@ -988,6 +1165,9 @@ int main(int argc, char **argv)
         /* Envs per block (one warp): fewer than 32 spreads the envs over more
          * SMs and leaves fewer divergent envs per warp. */
         int bs = getenv("FP_BS") ? atoi(getenv("FP_BS")) : 8;
+        /* Scratch globals start from zero every pass: an env that went
+         * cold mid-tick leaves them mid-call (a worldgen attach, say). */
+        CK(cudaMemset(env_pool, 0, env_pool_bytes));
         k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
         CK(cudaGetLastError());
         std::vector<uint8_t> sim_pristine;

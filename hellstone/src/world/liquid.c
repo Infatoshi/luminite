@@ -166,28 +166,53 @@ static int liquid_add_buffer(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return TR_TICK_OK;
 }
 
+/* Liquid.AddWater's tests before any write (Liquid.cs), on one read of
+ * the tile: 1 when the call does nothing. */
+static inline int add_water_skips_t(const tr_tick_sim_t *sim, int32_t x, int32_t y, const wu_tile_t *tp)
+{
+    const wu_tile_t t = *tp;
+    if (t.liq.flags & TR_LIQUID_CHECKING) return 1;
+    if (x >= sim->world.max_tiles_x - 5 || y >= sim->world.max_tiles_y - 5
+        || x < 5 || y < 5)
+        return 1;
+    if (t.liq.amount == 0) return 1;
+    if ((t.st.bits & TR_STATE_ACTIVE) && !(t.st.bits & TR_STATE_ACTUATED)
+        && wu_solid(sim, t.type) && t.type != 546 && !wu_solid_top(sim, t.type))
+        return 1;
+    return 0;
+}
+
+static inline int add_water_skips(const tr_tick_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+{
+    wu_tile_t t;
+    if (!wu_in_array(w, x, y)) return 1;
+    wu_load(w, wu_id(w, x, y), &t);
+    return add_water_skips_t(sim, x, y, &t);
+}
+
+static int add_water_body(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    tr_world_t *w;
+    if (!sim) return TR_TICK_ERR_ARG;
+    if (add_water_skips(sim, wu_wc(sim), x, y)) return TR_TICK_OK;
+    return add_water_body(sim, x, y);
+}
+
+/* AddWater for this file's callers: the tests inline, the call only when
+ * it queues the tile (most calls hit a tile already queued or dry). */
+static inline int add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (add_water_skips(sim, wu_wc(sim), x, y)) return TR_TICK_OK;
+    return add_water_body(sim, x, y);
+}
+
+static int add_water_body(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = wu_w(sim);
     int32_t num;
     int32_t cur;
     tr_worldgen_liquid_t *obj;
-    if (!sim) return TR_TICK_ERR_ARG;
-    w = wu_w(sim);
-    if (!wu_in_array(w, x, y)) return TR_TICK_OK;
-    {
-        /* The tests before any write, on one read of the tile (wu_load). */
-        wu_tile_t t;
-        wu_load(w, wu_id(w, x, y), &t);
-        if (t.liq.flags & TR_LIQUID_CHECKING) return TR_TICK_OK;
-        if (x >= sim->world.max_tiles_x - 5 || y >= sim->world.max_tiles_y - 5
-            || x < 5 || y < 5)
-            return TR_TICK_OK;
-        if (t.liq.amount == 0) return TR_TICK_OK;
-        if ((t.st.bits & TR_STATE_ACTIVE) && !(t.st.bits & TR_STATE_ACTUATED)
-            && wu_solid(sim, t.type) && t.type != 546 && !wu_solid_top(sim, t.type))
-            return TR_TICK_OK;
-    }
     num = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
     cur = wu_work_i32(sim, TR_WU_FLD_CUR_MAX);
     if (num >= cur - 1)
@@ -573,13 +598,13 @@ static int water_check(tr_tick_sim_t *sim)
                 if (wu_liq(w, i, j + 1) > 250) {
                     wu_set_liq(w, i, j + 1, 255);
                 } else {
-                    rc = tr_liquid_add_water(sim, i, j);
+                    rc = add_water(sim, i, j);
                     if (rc != TR_TICK_OK) return rc;
                 }
             }
             if ((open_cell(sim, i - 1, j) && wu_liq(w, i - 1, j) != wu_liq(w, i, j))
                 || (open_cell(sim, i + 1, j) && wu_liq(w, i + 1, j) != wu_liq(w, i, j))) {
-                rc = tr_liquid_add_water(sim, i, j);
+                rc = add_water(sim, i, j);
                 if (rc != TR_TICK_OK) return rc;
             }
             if (wu_lava(w, i, j)) {
@@ -587,7 +612,7 @@ static int water_check(tr_tick_sim_t *sim)
                     || (wu_liq(w, i + 1, j) > 0 && !wu_lava(w, i + 1, j))
                     || (wu_liq(w, i, j - 1) > 0 && !wu_lava(w, i, j - 1))
                     || (wu_liq(w, i, j + 1) > 0 && !wu_lava(w, i, j + 1))) {
-                    rc = tr_liquid_add_water(sim, i, j);
+                    rc = add_water(sim, i, j);
                     if (rc != TR_TICK_OK) return rc;
                 }
             }
@@ -599,10 +624,15 @@ static int water_check(tr_tick_sim_t *sim)
 
 static int add_if_liq_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int want)
 {
+    /* One read of the tile for the type test and AddWater's own tests. */
     const tr_world_t *w = wu_wc(sim);
-    if (wu_liq(w, x, y) == 0) return TR_TICK_OK;
-    if (wu_liq_type(w, x, y) != want) return TR_TICK_OK;
-    return tr_liquid_add_water(sim, x, y);
+    wu_tile_t t;
+    if (!wu_in_array(w, x, y)) return TR_TICK_OK;
+    wu_load(w, wu_id(w, x, y), &t);
+    if (t.liq.amount == 0) return TR_TICK_OK;
+    if ((int)(t.liq.flags & TR_LIQUID_TYPE_MASK) != want) return TR_TICK_OK;
+    if (add_water_skips_t(sim, x, y, &t)) return TR_TICK_OK;
+    return add_water_body(sim, x, y);
 }
 
 static int add_neighbors_of_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int want)
@@ -615,6 +645,18 @@ static int add_neighbors_of_type(tr_tick_sim_t *sim, int32_t x, int32_t y, int w
     rc = add_if_liq_type(sim, x, y - 1, want);
     if (rc != TR_TICK_OK) return rc;
     return add_if_liq_type(sim, x, y + 1, want);
+}
+
+/* blocked_down and wu_liq_type on a tile already read (wu_load). */
+static inline int row_blocked(const tr_tick_sim_t *sim, const wu_tile_t *t)
+{
+    if (!(t->st.bits & TR_STATE_ACTIVE) || (t->st.bits & TR_STATE_ACTUATED)) return 0;
+    return wu_solid(sim, t->type) && !wu_solid_top(sim, t->type);
+}
+
+static inline int row_type(const wu_tile_t *t)
+{
+    return (int)(t->liq.flags & TR_LIQUID_TYPE_MASK);
 }
 
 int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
@@ -708,62 +750,72 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                 wu_set_liq(w, x, y, (uint8_t)(here - (uint8_t)num));
             wu_set_liq(w, x, y + 1, (uint8_t)(below + (uint8_t)num));
             wu_set_liq_type(w, x, y + 1, stype);
-            rc = tr_liquid_add_water(sim, x, y + 1);
+            rc = add_water(sim, x, y + 1);
             if (rc != TR_TICK_OK) return rc;
             wu_set_skip(w, x, y + 1, 1);
             wu_set_skip(w, x, y, 1);
             if (wu_work_bool(sim, TR_WU_FLD_QUICK_SETTLE) && wu_liq(w, x, y) > 250)
                 wu_set_liq(w, x, y, 255);
             else if (!flag) {
-                rc = tr_liquid_add_water(sim, x - 1, y);
+                rc = add_water(sim, x - 1, y);
                 if (rc != TR_TICK_OK) return rc;
-                rc = tr_liquid_add_water(sim, x + 1, y);
+                rc = add_water(sim, x + 1, y);
                 if (rc != TR_TICK_OK) return rc;
             }
         }
     }
 
     if (wu_liq(w, x, y) > 0) {
+        /* Cells x - 3 .. x + 3 of row y, read once for the tests and sums
+         * below that come before this block's first write (x is at least 5
+         * from the world edge, so all are in the array). */
+        wu_tile_t row[7];
         int flag2 = 1, flag3 = 1, flag4 = 1, flag5 = 1;
-        int stype = wu_liq_type(w, x, y);
+        int stype;
+        {
+            int k;
+            for (k = 0; k < 7; k++)
+                wu_load(w, wu_id(w, x - 3 + k, y), &row[k]);
+        }
+        stype = row_type(&row[3]);
         int num2 = 0;
         float num;
         uint8_t bnum;
-        if (blocked_down(sim, x - 1, y)) flag2 = 0;
-        else if (wu_liq(w, x - 1, y) > 0 && wu_liq_type(w, x - 1, y) != stype)
+        if (row_blocked(sim, &row[2])) flag2 = 0;
+        else if (row[2].liq.amount > 0 && row_type(&row[2]) != stype)
             flag2 = 0;
-        else if (blocked_down(sim, x - 2, y)) flag4 = 0;
-        else if (wu_liq(w, x - 2, y) == 0) flag4 = 0;
-        else if (wu_liq(w, x - 2, y) > 0 && wu_liq_type(w, x - 2, y) != stype)
+        else if (row_blocked(sim, &row[1])) flag4 = 0;
+        else if (row[1].liq.amount == 0) flag4 = 0;
+        else if (row[1].liq.amount > 0 && row_type(&row[1]) != stype)
             flag4 = 0;
 
-        if (blocked_down(sim, x + 1, y)) flag3 = 0;
-        else if (wu_liq(w, x + 1, y) > 0 && wu_liq_type(w, x + 1, y) != stype)
+        if (row_blocked(sim, &row[4])) flag3 = 0;
+        else if (row[4].liq.amount > 0 && row_type(&row[4]) != stype)
             flag3 = 0;
-        else if (blocked_down(sim, x + 2, y)) flag5 = 0;
-        else if (wu_liq(w, x + 2, y) == 0) flag5 = 0;
-        else if (wu_liq(w, x + 2, y) > 0 && wu_liq_type(w, x + 2, y) != stype)
+        else if (row_blocked(sim, &row[5])) flag5 = 0;
+        else if (row[5].liq.amount == 0) flag5 = 0;
+        else if (row[5].liq.amount > 0 && row_type(&row[5]) != stype)
             flag5 = 0;
 
-        if (wu_liq(w, x, y) < 3) num2 = -1;
-        if (wu_liq(w, x, y) > 250) {
+        if (row[3].liq.amount < 3) num2 = -1;
+        if (row[3].liq.amount > 250) {
             flag4 = 0;
             flag5 = 0;
         }
         if (flag2 && flag3) {
             if (flag4 && flag5) {
                 int flag6 = 1, flag7 = 1;
-                if (blocked_down(sim, x - 3, y)) flag6 = 0;
-                else if (wu_liq(w, x - 3, y) == 0) flag6 = 0;
-                else if (wu_liq_type(w, x - 3, y) != stype) flag6 = 0;
-                if (blocked_down(sim, x + 3, y)) flag7 = 0;
-                else if (wu_liq(w, x + 3, y) == 0) flag7 = 0;
-                else if (wu_liq_type(w, x + 3, y) != stype) flag7 = 0;
+                if (row_blocked(sim, &row[0])) flag6 = 0;
+                else if (row[0].liq.amount == 0) flag6 = 0;
+                else if (row_type(&row[0]) != stype) flag6 = 0;
+                if (row_blocked(sim, &row[6])) flag7 = 0;
+                else if (row[6].liq.amount == 0) flag7 = 0;
+                else if (row_type(&row[6]) != stype) flag7 = 0;
                 if (flag6 && flag7) {
-                    num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x + 1, y)
-                        + wu_liq(w, x - 2, y) + wu_liq(w, x + 2, y)
-                        + wu_liq(w, x - 3, y) + wu_liq(w, x + 3, y)
-                        + wu_liq(w, x, y) + num2);
+                    num = (float)(row[2].liq.amount + row[4].liq.amount
+                        + row[1].liq.amount + row[5].liq.amount
+                        + row[0].liq.amount + row[6].liq.amount
+                        + row[3].liq.amount + num2);
                     num = nearbyintf(num / 7.f);
                     bnum = round_u8(num);
                     {
@@ -775,7 +827,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                             wu_set_liq_type(w, nx, y, stype);
                             if (wu_liq(w, nx, y) != bnum) {
                                 wu_set_liq(w, nx, y, bnum);
-                                rc = tr_liquid_add_water(sim, nx, y);
+                                rc = add_water(sim, nx, y);
                                 if (rc != TR_TICK_OK) return rc;
                             } else {
                                 num3++;
@@ -784,7 +836,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                         for (n = 0; n < 6; n++) {
                             int32_t nx = x + ox[n];
                             if (wu_liq(w, nx, y) != bnum || wu_liq(w, x, y) != bnum) {
-                                rc = tr_liquid_add_water(sim, nx, y);
+                                rc = add_water(sim, nx, y);
                                 if (rc != TR_TICK_OK) return rc;
                             }
                         }
@@ -795,9 +847,9 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                     int n4 = 0;
                     const int ox[4] = { -1, 1, -2, 2 };
                     int n;
-                    num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x + 1, y)
-                        + wu_liq(w, x - 2, y) + wu_liq(w, x + 2, y)
-                        + wu_liq(w, x, y) + num2);
+                    num = (float)(row[2].liq.amount + row[4].liq.amount
+                        + row[1].liq.amount + row[5].liq.amount
+                        + row[3].liq.amount + num2);
                     num = nearbyintf(num / 5.f);
                     bnum = round_u8(num);
                     for (n = 0; n < 4; n++) {
@@ -805,7 +857,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                         wu_set_liq_type(w, nx, y, stype);
                         if (wu_liq(w, nx, y) != bnum) {
                             wu_set_liq(w, nx, y, bnum);
-                            rc = tr_liquid_add_water(sim, nx, y);
+                            rc = add_water(sim, nx, y);
                             if (rc != TR_TICK_OK) return rc;
                         } else {
                             n4++;
@@ -814,7 +866,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                     for (n = 0; n < 4; n++) {
                         int32_t nx = x + ox[n];
                         if (wu_liq(w, nx, y) != bnum || wu_liq(w, x, y) != bnum) {
-                            rc = tr_liquid_add_water(sim, nx, y);
+                            rc = add_water(sim, nx, y);
                             if (rc != TR_TICK_OK) return rc;
                         }
                     }
@@ -822,56 +874,56 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                         wu_set_liq(w, x, y, bnum);
                 }
             } else if (flag4) {
-                num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x + 1, y)
-                    + wu_liq(w, x - 2, y) + wu_liq(w, x, y) + num2);
+                num = (float)(row[2].liq.amount + row[4].liq.amount
+                    + row[1].liq.amount + row[3].liq.amount + num2);
                 num = nearbyintf(num / 4.f);
                 bnum = round_u8(num);
                 wu_set_liq_type(w, x - 1, y, stype);
                 if (wu_liq(w, x - 1, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x - 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x - 1, y);
+                    rc = add_water(sim, x - 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq_type(w, x + 1, y, stype);
                 if (wu_liq(w, x + 1, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x + 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x + 1, y);
+                    rc = add_water(sim, x + 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq_type(w, x - 2, y, stype);
                 if (wu_liq(w, x - 2, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x - 2, y, bnum);
-                    rc = tr_liquid_add_water(sim, x - 2, y);
+                    rc = add_water(sim, x - 2, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq(w, x, y, bnum);
             } else if (flag5) {
-                num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x + 1, y)
-                    + wu_liq(w, x + 2, y) + wu_liq(w, x, y) + num2);
+                num = (float)(row[2].liq.amount + row[4].liq.amount
+                    + row[5].liq.amount + row[3].liq.amount + num2);
                 num = nearbyintf(num / 4.f);
                 bnum = round_u8(num);
                 wu_set_liq_type(w, x - 1, y, stype);
                 if (wu_liq(w, x - 1, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x - 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x - 1, y);
+                    rc = add_water(sim, x - 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq_type(w, x + 1, y, stype);
                 if (wu_liq(w, x + 1, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x + 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x + 1, y);
+                    rc = add_water(sim, x + 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq_type(w, x + 2, y, stype);
                 if (wu_liq(w, x + 2, y) != bnum || wu_liq(w, x, y) != bnum) {
                     wu_set_liq(w, x + 2, y, bnum);
-                    rc = tr_liquid_add_water(sim, x + 2, y);
+                    rc = add_water(sim, x + 2, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq(w, x, y, bnum);
             } else {
-                num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x + 1, y)
-                    + wu_liq(w, x, y) + num2);
+                num = (float)(row[2].liq.amount + row[4].liq.amount
+                    + row[3].liq.amount + num2);
                 num = nearbyintf(num / 3.f);
                 if (num == 254.f && wu_gen(sim, 30, 685u) == 0)
                     num = 255.f;
@@ -879,38 +931,38 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
                 wu_set_liq_type(w, x - 1, y, stype);
                 if (wu_liq(w, x - 1, y) != bnum) {
                     wu_set_liq(w, x - 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x - 1, y);
+                    rc = add_water(sim, x - 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq_type(w, x + 1, y, stype);
                 if (wu_liq(w, x + 1, y) != bnum) {
                     wu_set_liq(w, x + 1, y, bnum);
-                    rc = tr_liquid_add_water(sim, x + 1, y);
+                    rc = add_water(sim, x + 1, y);
                     if (rc != TR_TICK_OK) return rc;
                 }
                 wu_set_liq(w, x, y, bnum);
             }
         } else if (flag2) {
-            num = (float)(wu_liq(w, x - 1, y) + wu_liq(w, x, y) + num2);
+            num = (float)(row[2].liq.amount + row[3].liq.amount + num2);
             num = nearbyintf(num / 2.f);
             bnum = round_u8(num);
             if (wu_liq(w, x - 1, y) != bnum)
                 wu_set_liq(w, x - 1, y, bnum);
             wu_set_liq_type(w, x - 1, y, stype);
             if (wu_liq(w, x, y) != bnum || wu_liq(w, x - 1, y) != bnum) {
-                rc = tr_liquid_add_water(sim, x - 1, y);
+                rc = add_water(sim, x - 1, y);
                 if (rc != TR_TICK_OK) return rc;
             }
             wu_set_liq(w, x, y, bnum);
         } else if (flag3) {
-            num = (float)(wu_liq(w, x + 1, y) + wu_liq(w, x, y) + num2);
+            num = (float)(row[4].liq.amount + row[3].liq.amount + num2);
             num = nearbyintf(num / 2.f);
             bnum = round_u8(num);
             if (wu_liq(w, x + 1, y) != bnum)
                 wu_set_liq(w, x + 1, y, bnum);
             wu_set_liq_type(w, x + 1, y, stype);
             if (wu_liq(w, x, y) != bnum || wu_liq(w, x + 1, y) != bnum) {
-                rc = tr_liquid_add_water(sim, x + 1, y);
+                rc = add_water(sim, x + 1, y);
                 if (rc != TR_TICK_OK) return rc;
             }
             wu_set_liq(w, x, y, bnum);
@@ -922,7 +974,7 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
             if (wu_work_bool(sim, TR_WU_FLD_QUICK_SETTLE))
                 wu_set_liq(w, x, y, 255);
         } else {
-            rc = tr_liquid_add_water(sim, x, y - 1);
+            rc = add_water(sim, x, y - 1);
             if (rc != TR_TICK_OK) return rc;
             kill = 0;
         }
@@ -952,12 +1004,12 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
         wu_set_liq(w, x, y, 0);
         if (wu_liq(w, x - 1, y) < 2) wu_set_liq(w, x - 1, y, 0);
         else {
-            int rc = tr_liquid_add_water(sim, x - 1, y);
+            int rc = add_water(sim, x - 1, y);
             if (rc != TR_TICK_OK) return rc;
         }
         if (wu_liq(w, x + 1, y) < 2) wu_set_liq(w, x + 1, y, 0);
         else {
-            int rc = tr_liquid_add_water(sim, x + 1, y);
+            int rc = add_water(sim, x + 1, y);
             if (rc != TR_TICK_OK) return rc;
         }
     } else if (here < 20) {
@@ -985,7 +1037,7 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
         }
     }
     if (wu_liq(w, x, y) < 250 && wu_liq(w, x, y - 1) > 0) {
-        int rc = tr_liquid_add_water(sim, x, y - 1);
+        int rc = add_water(sim, x, y - 1);
         if (rc != TR_TICK_OK) return rc;
     }
     if (wu_liq(w, x, y) == 0)
@@ -1000,14 +1052,14 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
             && (!wu_nactive(w, x + 1, y) || !wu_solid(sim, wu_type(w, x + 1, y))
                 || wu_solid_top(sim, wu_type(w, x + 1, y)))
             && here2 != right) {
-            rc = tr_liquid_add_water(sim, x + 1, y);
+            rc = add_water(sim, x + 1, y);
             if (rc != TR_TICK_OK) return rc;
         }
         if (left > 0 && left < 250
             && (!wu_nactive(w, x - 1, y) || !wu_solid(sim, wu_type(w, x - 1, y))
                 || wu_solid_top(sim, wu_type(w, x - 1, y)))
             && here2 != left) {
-            rc = tr_liquid_add_water(sim, x - 1, y);
+            rc = add_water(sim, x - 1, y);
             if (rc != TR_TICK_OK) return rc;
         }
         if (wu_lava(w, x, y)) {
@@ -1194,7 +1246,7 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
                 if (!b0 || wu_lbuf_get_xy(b0, &bx, &by) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquidBuffer[0]");
                 wu_set_checking(wu_w(sim), bx, by, 0);
-                rc = tr_liquid_add_water(sim, bx, by);
+                rc = add_water(sim, bx, by);
                 if (rc != TR_TICK_OK) return rc;
                 /* LiquidBuffer.DelBuffer(0). LiquidBuffer.cs 19-24. */
                 nb = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER) - 1;

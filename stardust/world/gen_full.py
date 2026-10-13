@@ -35,7 +35,9 @@ sys.argv = [sys.argv[0], HS]
 import gen_device as gd  # noqa: E402  (top_items, strip_comments, undesignate, expand_includes)
 
 ROOTS = ["tr_tick_run_in_world", "tr_tick_apply_action", "tr_client_frame_before_tick",
-         "tr_client_frame_after_action", "tr_tick_action_idle"]
+         "tr_client_frame_after_action", "tr_tick_action_idle",
+         # full_gpu's k_seed: the per-process state tr_tick_sim_load resets
+         "tr_item_ammo_prop_fresh_reset"]
 SKIP_DIRS = ("fuzz",)
 
 IDENT = re.compile(r"[A-Za-z_]\w*")
@@ -383,6 +385,13 @@ ENV_GLOBALS = {
     "s_conveyor_hint",
     # minecart.c tables, filled on first use (mc_ready) the same in every env
     "mc_left", "mc_right", "mc_tile_height", "mc_track_type", "mc_boost_left", "mc_ready",
+    # item_new.c: item types SetDefaults'd during the run, reset by sim load
+    # (full_gpu's k_seed makes the same reset)
+    "s_ammo_prop_fresh",
+    # tick_sim.c: the store's debug poison cursor (row and slot being
+    # stored; read only by the host-side poison check)
+    "s_cur_row", "s_cur_slot", "s_poison_check", "s_poison_found", "s_poison",
+    "s_poison_skip_items",
 }
 ENV_INITS = []  # unit ids with initialized scratch globals (tg_envinit_<id>)
 ENV_UNITS = []  # unit ids with scratch globals (tg_envsize_<id>, tg_envbind_<id>)

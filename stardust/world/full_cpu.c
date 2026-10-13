@@ -14,11 +14,16 @@
 #undef main
 #include <stddef.h>
 #include "fp_action.h"
+#include "terraria/item/item.h"
+#include "terraria/tables/item_defaults.h"
 
 extern char __executable_start, etext, edata, end;
 
 static int fc_writes(int32_t ticks, int32_t envs);
 static int64_t *fc_private_blocks(const uint8_t *changed, size_t *n_out);
+static void fc_mark(const void *p, size_t bytes);
+static size_t fc_count_changed(void);
+static void fc_mark_walk(const tr_ck_value_t *v, int depth);
 static uint8_t *g_wr_changed; /* FC_DIFF: arena words whose value changed (1 byte per word) */
 static uint8_t *g_wr_lo;
 static size_t g_wr_pages;
@@ -324,6 +329,20 @@ static int fc_export(const char *out)
                 memset(g_wr_hit, 0, g_wr_pages);
                 g_wr_changed = calloc(g_wr_pages * 512, 1);
                 fc_writes(tt, te);
+                {
+                    /* The local player's object and everything under it
+                     * (fields, inventory and bank items, buffs) are each
+                     * env's own whatever the scripted run touched: a
+                     * policy's deaths, pickups and item use write there. */
+                    int32_t me = g_fc_sim->world.my_player;
+                    size_t before = fc_count_changed(), after;
+                    if (me >= 0 && g_fc_ck.players.objects && me < g_fc_ck.players.count) {
+                        fc_mark(&g_fc_ck.players.objects[me], sizeof(tr_ck_value_t));
+                        fc_mark_walk(&g_fc_ck.players.objects[me], 0);
+                    }
+                    after = fc_count_changed();
+                    printf("export: local player subtree adds %zu words\n", after - before);
+                }
                 pb = fc_private_blocks(g_wr_changed, &nblk);
                 if (!pb) {
                     fprintf(stderr, "export: the shared tree needs every changed word inside a tree block\n");
@@ -358,6 +377,13 @@ static int fc_export(const char *out)
             fwrite(&n64, sizeof(n64), 1, f);
             fwrite(fl, 1, ng, f);
             free(fl);
+        }
+        {
+            /* full_gpu's k_seed starts every env with none set. */
+            int32_t t, nf = 0;
+            for (t = 0; t < TR_ITEM_DEFAULTS_COUNT; t++)
+                nf += tr_item_ammo_prop_fresh(t) != 0;
+            printf("export: item types SetDefaults'd since load with ammo properties %d\n", (int)nf);
         }
         printf("export: interned strings %d of %d, %d of %d bytes\n", (int)g_fc_sim->str_n, (int)TR_TICK_SIM_STR_CAP,
                (int)g_fc_sim->str_used, (int)TR_TICK_SIM_STR_BYTES);
@@ -747,6 +773,78 @@ static void fc_walk(const tr_ck_value_t *v, int label, int depth)
         if (v->u.inner) {
             fc_blk(v->u.inner, sizeof(tr_ck_value_t), label);
             fc_walk(v->u.inner, label, depth + 1);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* Mark the arena words of [p, p + bytes) as changed (g_wr_changed). */
+static void fc_mark(const void *p, size_t bytes)
+{
+    uintptr_t a = (uintptr_t)p & ~(uintptr_t)7, b = ((uintptr_t)p + bytes + 7) & ~(uintptr_t)7, w;
+    uintptr_t wlo = (uintptr_t)g_wr_lo, whi = wlo + g_wr_pages * 4096;
+    if (!p || !bytes)
+        return;
+    for (w = a; w < b; w += 8)
+        if (w >= wlo && w < whi)
+            g_wr_changed[(w - wlo) / 8] = 1;
+}
+
+static size_t fc_count_changed(void)
+{
+    size_t k, n = 0;
+    for (k = 0; k < g_wr_pages * 512; k++)
+        n += g_wr_changed[k] != 0;
+    return n;
+}
+
+/* fc_walk's traversal, marking every allocation under v (fc_mark). */
+static void fc_mark_walk(const tr_ck_value_t *v, int depth)
+{
+    int32_t k, n;
+    if (!v || depth > 64)
+        return;
+    n = v->n;
+    switch (v->kind) {
+    case TR_CK_KIND_STRING:
+        /* String bytes are never written in place (a new string is a new
+         * pointer, in the value already marked). */
+        break;
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        if (n > 0 && v->u.seq.items) {
+            fc_mark(v->u.seq.items, (size_t)n * sizeof(tr_ck_value_t));
+            for (k = 0; k < n; k++)
+                fc_mark_walk(&v->u.seq.items[k], depth + 1);
+        }
+        if (v->u.seq.lengths && v->u.seq.rank > 0)
+            fc_mark(v->u.seq.lengths, (size_t)v->u.seq.rank * sizeof(int32_t));
+        break;
+    case TR_CK_KIND_DICT:
+        if (n > 0) {
+            fc_mark(v->u.dict.keys, (size_t)n * sizeof(tr_ck_value_t));
+            fc_mark(v->u.dict.vals, (size_t)n * sizeof(tr_ck_value_t));
+            for (k = 0; k < n; k++) {
+                fc_mark_walk(&v->u.dict.keys[k], depth + 1);
+                fc_mark_walk(&v->u.dict.vals[k], depth + 1);
+            }
+        }
+        break;
+    case TR_CK_KIND_OBJECT:
+        if (n > 0) {
+            fc_mark(v->u.object.fields, (size_t)n * sizeof(tr_ck_value_t));
+            for (k = 0; k < n; k++)
+                fc_mark_walk(&v->u.object.fields[k], depth + 1);
+        }
+        break;
+    case TR_CK_KIND_NULLABLE:
+        if (v->u.inner) {
+            fc_mark(v->u.inner, sizeof(tr_ck_value_t));
+            fc_mark_walk(v->u.inner, depth + 1);
         }
         break;
     default:
@@ -1667,6 +1765,27 @@ static int fc_scan(void)
     return 0;
 }
 
+/* full_cpu label SCENARIO OFFSET...: the tree block (top-level field label)
+ * holding each arena offset, as full_gpu reports them. */
+static int fc_label_offsets(int argc, char **argv)
+{
+    int a;
+    fc_build_blocks();
+    for (a = 3; a < argc; a++) {
+        uintptr_t addr = (uintptr_t)g_fc_arena.base + (uintptr_t)strtoull(argv[a], NULL, 0);
+        size_t k, best = (size_t)-1;
+        for (k = 0; k < g_nblk; k++)
+            if (g_blk[k].lo <= addr && addr < g_blk[k].hi)
+                best = k;
+        if (best == (size_t)-1)
+            printf("%s: outside every tree block\n", argv[a]);
+        else
+            printf("%s: %s (block %zu bytes, +%zu)\n", argv[a], g_labels[g_blk[best].label],
+                   (size_t)(g_blk[best].hi - g_blk[best].lo), (size_t)(addr - g_blk[best].lo));
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3 || (argc < 4 && strcmp(argv[1], "scan") && strcmp(argv[1], "writes")
@@ -1688,5 +1807,7 @@ int main(int argc, char **argv)
         return fc_export(argv[3]);
     if (!strcmp(argv[1], "cmp"))
         return fc_cmp(argv[3], argc > 4 ? atoi(argv[4]) : 8);
+    if (!strcmp(argv[1], "label"))
+        return fc_label_offsets(argc, argv);
     return 2;
 }
