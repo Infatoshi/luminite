@@ -10628,3 +10628,26 @@ make test 462 PASS, 71-run sample sweep clean, commit ad96d2d9 (68 files,
 +1737/-4075).
 <!-- /ai -->
 
+<!-- ai: Claude -->
+## 2026-10-12: four typed-state lanes merged (dust, liquid, chest, gore)
+
+GLM lanes typed Main.liquid/liquidBuffer, Main.chest and Main.sign, Main.gore
+and Main.dust into tr_tick_sim_t (tree touched only at load and store). Merge
+checks on febcd100: full gate 2102 clean (829 s); GPU vs CPU 32 envs x 300
+ticks identical on base-v2 (9,600 ticks) and fk-golem (9,421; 2 envs cold at
+s_ammo_prop_fresh). Tree arena pages the tick touches (16 envs x 1000 ticks):
+
+| scenario | before (a5c0b596) | after (febcd100) |
+|---|---|---|
+| base-v2 | 2,426 pages | 101 pages |
+| fk-golem | about 2,600 | 251 |
+
+At 2 MB GPU granularity that is 13 to 18 granules (26 to 36 MB) per env,
+down from 41 to 44; the granule size, not the touched data (0.4 to 1 MB),
+now sets the arena cost. Process notes: the chest lane's first merge broke
+three chest-opening recordings that its 71-run sample did not cover (fixed in
+c48c8ced, PurgeDD2EnergyCrystals); the dust lane lost two timed-out rounds
+keeping tree and typed copies in sync and finished with one atomic flip, as
+gore did.
+<!-- /ai -->
+
