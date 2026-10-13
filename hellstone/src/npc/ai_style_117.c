@@ -6,6 +6,7 @@
 #include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/world.h"
@@ -232,7 +233,9 @@ static int dust_blood_write(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t idx)
     f = ck_obj_field(slot, "scale");
     if (f && f->kind == TR_CK_KIND_F32)
         f->u.f32 = scale;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, idx);
 }
 
 static int ambient_blood_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

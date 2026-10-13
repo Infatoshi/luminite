@@ -12,6 +12,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -197,13 +198,14 @@ static int growth_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                        int burst)
 {
     tr_ck_value_t *obj;
+    int32_t ds;
     float px = proj->position.x - 6.0f;
     float py = proj->position.y;
 
     /* Projectile.cs 36558-36569 and 36573-36580. TopLeft + (-6,0), 24x16. */
     {
         /* NewDustDirect(TopLeft + (-6, 0), 24, 16, 27, 0, 0, 150, Transparent, 0.6f). */
-        int32_t ds = 6000;
+        ds = 6000;
         int rc = tr_npc_dust_new(sim, px, py, 24, 16, 27, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.6f, &ds);
 
         if (rc != TR_TICK_OK)
@@ -228,19 +230,22 @@ static int growth_dust(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         if (vy < 0.0f)
             dummy_set_vel_y(obj, vy * (1.0f + rng_next_float(sim, 36568u) * 3.0f));
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 static int grown_dust(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     tr_ck_value_t *obj;
+    int32_t ds;
     float px = (float)(x * 16 - 6);
     float py = (float)(y * 16);
 
     /* Projectile.cs 36651-36656. */
     {
         /* NewDustDirect((x*16 - 6, y*16), 28, 16, 27, 0, 0, 150, Transparent, 0.6f). */
-        int32_t ds = 6000;
+        ds = 6000;
         int rc = tr_npc_dust_new(sim, px, py, 28, 16, 27, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.6f, &ds);
 
         if (rc != TR_TICK_OK)
@@ -250,7 +255,9 @@ static int grown_dust(tr_tick_sim_t *sim, int32_t x, int32_t y)
     dummy_set_vel(obj, 0.0f, dummy_vel_y(obj));
     dummy_set_f32(obj, "fadeIn", 1.2f);
     dummy_set_bool(obj, "noGravity", 1);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 static int spawn_rope_in(tr_tick_sim_t *sim, int32_t x, int32_t y)

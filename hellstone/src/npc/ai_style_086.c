@@ -6,6 +6,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -241,6 +242,11 @@ static int style86_type472_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 1u);
                 dust_add_f32(slot, "scale", 0.3f);
             }
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, idx);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
@@ -271,6 +277,11 @@ static int style86_type472_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                   npc->velocity.x * 0.75f,
                                   npc->velocity.y * 0.75f);
             dust_set_bool(slot, "noGravity", 1u);
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, idx);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -322,6 +333,11 @@ static int style86_type521_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
         dust_set_bool(slot, "noGravity", 1u);
         dust_set_bool(slot, "noLight", 1u);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -487,6 +503,11 @@ static int style86_type521_trail_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         dust_set_bool(slot, "noGravity", 1u);
         dust_set_bool(slot, "noLight", 1u);
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;

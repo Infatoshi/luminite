@@ -156,11 +156,12 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
     tr_tick_vec2_t pos;
     float dist;
     float scale;
+    int32_t ds;
     int rc;
 
     /* SelectRandom already drawn by the caller. */
     {
-        int32_t ds = 6000;
+        ds = 6000;
 
         rc = tr_npc_dust_new(sim, dust_pos.x, dust_pos.y, 0, 0, dust_type, 0.0f, 0.0f, 0, 0, 0,
                              0, 0, 1.0f, &ds);
@@ -198,7 +199,9 @@ static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
         || dust_set_f32(slot, "fadeIn", 0.5f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] pose VoidLensHelper.cs 47");
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)

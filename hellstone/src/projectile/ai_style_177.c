@@ -11,6 +11,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
@@ -290,6 +291,11 @@ static int style177_type969_tail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
             dust_zero_vel_if_nan(tr_npc_dust_obj(sim, ds));
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
@@ -317,6 +323,7 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float cy;
     tr_tick_vec2_t vector3;
     tr_ck_value_t *dust;
+    int32_t ds;
 
     /* Projectile.cs 32236-32242. Next(3) always runs. */
     if (tr_rng_next_max(&sim->main_rand, 3, 32237u) != 0)
@@ -325,7 +332,6 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     cy = center_y(proj->position.y, proj->height);
     /* NewDustDirect(Center, 0, 0, ...). Dust.cs 122-128. */
     {
-        int32_t ds = 6000;
         int rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 43, proj->velocity.x, proj->velocity.y, 254,
                                  255, 255, 255, 255, 0.5f, &ds);
 
@@ -337,7 +343,9 @@ static int style177_type917_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     vector3 = next_vector2_circular(sim, 1.0f, 1.0f, 32239u);
     dust_set_vec2(dust, "position", cx + vector3.x * 10.0f, cy + vector3.y * 10.0f);
     dust_set_vec2(dust, "velocity", vector3.x, vector3.y);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

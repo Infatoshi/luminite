@@ -11,6 +11,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -91,10 +92,11 @@ static int kill_dust_dummy(tr_tick_sim_t *sim, float cx, float cy)
      * noGravity on the dummy. Projectile.cs 53110-53114. */
     tr_ck_value_t *slot;
     tr_ck_value_t *v;
+    int32_t ds;
     int rc;
 
     {
-        int32_t ds = 6000;
+        ds = 6000;
 
         /* Dust.NewDust(Center, 0, 0, 171, 0, 0, 100, default, 1.4f). */
         rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 171, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.4f, &ds);
@@ -121,7 +123,9 @@ static int kill_dust_dummy(tr_tick_sim_t *sim, float cx, float cy)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].noGravity");
     v->b = 1;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

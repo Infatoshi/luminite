@@ -9,6 +9,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -148,6 +149,7 @@ static int init_dust_308(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
 {
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     float dx;
     float dy;
@@ -158,7 +160,7 @@ static int init_dust_308(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     for (i = 0; i < times; i++) {
         slot = NULL;
         {
-            int32_t ds = 6000;
+            ds = 6000;
 
             rc = tr_npc_dust_new(sim, dx, dy, proj->width, proj->height - 16, 185, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
@@ -176,6 +178,11 @@ static int init_dust_308(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
         if (dummy_mul_scale(slot, 1.15f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs 21528");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -184,6 +191,7 @@ static int init_dust_377(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
 {
     int i;
     int rc;
+    int32_t ds;
     int32_t roll;
     tr_ck_value_t *slot;
     float dx;
@@ -195,7 +203,7 @@ static int init_dust_377(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     for (i = 0; i < times; i++) {
         slot = NULL;
         {
-            int32_t ds = 6000;
+            ds = 6000;
 
             rc = tr_npc_dust_new(sim, dx, dy, proj->width, proj->height - 16, 171, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
@@ -216,6 +224,11 @@ static int init_dust_377(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
             if (dummy_mul_vel(slot, 0.75f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[6000].velocity Projectile.cs 21541");
+            /* The tree pool is still the live copy; mirror the slot into
+             * sim->dust[] for the typed readers landing later. */
+            rc = tr_world_dust_typed_sync_slot(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -225,6 +238,7 @@ static int init_dust_966(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
 {
     int i;
     int rc;
+    int32_t ds;
     tr_ck_value_t *slot;
     float dx;
     float dy;
@@ -239,7 +253,7 @@ static int init_dust_966(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
     for (i = 0; i < times; i++) {
         slot = NULL;
         {
-            int32_t ds = 6000;
+            ds = 6000;
 
             rc = tr_npc_dust_new(sim, dx, dy, num435 * 2, num436 * 2, 219, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
@@ -257,6 +271,11 @@ static int init_dust_966(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int tim
         if (dummy_mul_scale(slot, 0.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs 21557");
+        /* The tree pool is still the live copy; mirror the slot into
+         * sim->dust[] for the typed readers landing later. */
+        rc = tr_world_dust_typed_sync_slot(sim, ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

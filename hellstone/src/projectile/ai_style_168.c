@@ -10,6 +10,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -166,6 +167,7 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * GetFirstFractalColor / Color.Lerp have no RNG. */
     tr_tick_vec2_t center;
     tr_ck_value_t *slot = NULL;
+    int32_t ds;
     int rc;
 
     if (tr_rng_next_max(&sim->main_rand, 15, 33320u) != 0)
@@ -178,7 +180,7 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         uint8_t c[3];
         uint8_t out[3];
         int k;
-        int32_t ds = 6000;
+        ds = 6000;
 
         tr_projectile_hsl_full_sat_half_lum(proj->ai[1], &c[0], &c[1], &c[2]);
         if (amount < 0.0f)
@@ -214,7 +216,9 @@ static int first_fractal_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (dust_add_vel(slot, proj->velocity.x * 2.0f, proj->velocity.y * 2.0f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].velocity Projectile.cs 33325");
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 int tr_projectile_ai_style_168(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

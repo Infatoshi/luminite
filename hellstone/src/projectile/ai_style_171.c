@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -665,6 +666,8 @@ static int kill_type931_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     if (v && v->kind == TR_CK_KIND_F32)
                         v->u.f32 *= 0.85f;
                     rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_world_dust_typed_sync_slot(sim, cl);
                 }
             }
             if (rc != TR_TICK_OK)

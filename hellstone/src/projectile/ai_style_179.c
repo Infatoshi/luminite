@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -250,6 +251,7 @@ static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     uint8_t lg;
     uint8_t lb;
     uint8_t la;
+    int32_t ds;
     int rc;
 
     slot = NULL;
@@ -265,7 +267,7 @@ static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     center = entity_center(proj);
     {
         /* Real NewDust (6000 when culled), critters lane. */
-        int32_t ds = 6000;
+        ds = 6000;
         rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 267, 0.0f, 0.0f, 0, 0, 0, 0, 0,
                              1.0f, &ds);
         if (rc != TR_TICK_OK)
@@ -297,7 +299,9 @@ static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 "Main.dust[6000].noLightEmittence");
     if (dust_mul_f32(slot, "scale", 1.5f) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 int tr_projectile_ai_style_179(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

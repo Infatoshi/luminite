@@ -9,6 +9,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -80,6 +81,7 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     tr_ck_value_t *slot;
     tr_ck_value_t *v;
     tr_tick_vec2_t pos;
+    int32_t ds;
     int rc;
 
     /* Projectile.cs 21948-21956. NewDust type 6; a culled dust writes the
@@ -87,7 +89,7 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     pos.x = proj->position.x + 8.0f;
     pos.y = proj->position.y + 8.0f;
     {
-        int32_t ds = 6000;
+        ds = 6000;
 
         rc = tr_npc_dust_new(sim, pos.x, pos.y, proj->width - 16, proj->height - 16, 6, 0.0f,
                              0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
@@ -120,7 +122,9 @@ static int style55_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000].scale Projectile.cs 21956");
     v->u.f32 = 1.4f;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,

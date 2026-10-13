@@ -4,6 +4,7 @@
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
@@ -264,6 +265,11 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (f && f->kind == TR_CK_KIND_BOOL)
             f->b = 1u;
     }
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, idx);
+    if (rc != TR_TICK_OK)
+        return rc;
     px = bottom_x + rng_next_float_direction(sim, 22461u) * 6.0f * scale;
     py = bottom_y + (rng_next_float(sim, 22461u) * -4.0f - 8.0f) * scale;
     vx = 0.0f;
@@ -300,6 +306,11 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, idx);
+    if (rc != TR_TICK_OK)
+        return rc;
     (void)idx;
     return TR_TICK_OK;
 }

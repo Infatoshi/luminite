@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -151,6 +152,9 @@ static int style131_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return dummy_fail(sim, "fadeIn", 49307u);
                 fade = f->u.f32 + 0.5f;
                 f->u.f32 = fade;
+                /* The tree pool is still the live copy; mirror the slot into
+                 * sim->dust[] for the typed readers landing later. */
+                rc = tr_world_dust_typed_sync_slot(sim, ds);
             }
         }
         return rc;

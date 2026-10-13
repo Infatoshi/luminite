@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -239,6 +240,11 @@ static int clone_scaled(tr_tick_sim_t *sim, int32_t src, float scale_mul, float 
     v = ck_obj_field(o, "fadeIn");
     if (v && v->kind == TR_CK_KIND_F32)
         v->u.f32 *= fade_mul;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    rc = tr_world_dust_typed_sync_slot(sim, cl);
+    if (rc != TR_TICK_OK)
+        return rc;
     return tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
 }
 

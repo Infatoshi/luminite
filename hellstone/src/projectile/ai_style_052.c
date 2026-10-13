@@ -11,6 +11,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -46,12 +47,13 @@ static int style52_dust_write(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr
     /* Projectile.cs 21494-21510. noGravity, velocity *= 0, position -= offset. */
     tr_ck_value_t *slot;
     tr_ck_value_t *v;
+    int32_t ds;
     int rc;
 
     {
         /* Dust.NewDust(position, width, height, 183 / 175, 0, 0, 100,
          * default, 1.1f / 1.3f). */
-        int32_t ds = 6000;
+        ds = 6000;
 
         rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
                              proj->type == 305 ? 183 : 175, 0.0f, 0.0f, 100, 0, 0, 0, 0,
@@ -76,7 +78,9 @@ static int style52_dust_write(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
     v->u.vec2.x -= ox;
     v->u.vec2.y -= oy;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, ds);
 }
 
 static int style52_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
