@@ -10611,3 +10611,20 @@ replaced the repo PROGRESS.md with its own notes; the merge keeps the shared
 file.
 <!-- /ai -->
 
+<!-- ai: GLM-5.3 -->
+## 2026-10-12: typed Main.dust (GLM dust lane, branch glm/dust)
+
+Dust lane: all tick-time Main.dust access is on the typed pool sim->dust[]
+in tr_tick_sim_t (Dust.cs slots with an `exists` flag plus dust_pool_n);
+loaded in tr_world_dust_typed_load from tr_tick_sim_load, written back in
+tr_world_dust_typed_store next to store_gore_state/store_liquid_state.
+tr_npc_dust_obj returns typed pointers, the local NewDust clones (mount,
+dash, hurt, buffs, ...) write typed fields directly, and every sync/mirror
+of the tree pool is gone. Attribution (fk-golem, 8 ticks): Main.dust
+1206 pages (4.7 MB) -> 93 pages, and the residual is only the load/store
+pool decode, same shape gore was accepted with (base-v2 10, arena-eow-day
+235, wl-bloodmoon 3; pre-flip 77/15/380/26 at 543bf96f). Lane evidence:
+make test 462 PASS, 71-run sample sweep clean, commit ad96d2d9 (68 files,
++1737/-4075).
+<!-- /ai -->
+
