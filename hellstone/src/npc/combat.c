@@ -1601,13 +1601,6 @@ static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
     return &f->value.u.seq.items[index];
 }
 
-static int dust_is_active(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
-}
-
 static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
                           tr_tick_vec2_t pos, int32_t width, int32_t height,
                           int32_t type, float speed_x, float speed_y,
@@ -1758,7 +1751,10 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
         dust = dust_array_item(sim, i);
         if (!dust)
             break;
-        if (dust_is_active(dust))
+        /* Dust.cs 161: !Main.dust[i].active. The typed copy is the tick
+         * store, so a slot UpdateDust killed this tick is free here even
+         * though its pool bytes are still stale. */
+        if (sim->dust[i].active)
             continue;
         if (maxd > 0 && (double)i > (double)maxd * 0.9) {
             if (tr_rng_next_max(&sim->main_rand, 4, TR_DUST_NEW_SITE) != 0)

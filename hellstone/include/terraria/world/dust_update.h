@@ -14,8 +14,7 @@ int tr_world_dust_typed_load(tr_tick_sim_t *sim);
  * touched the slot there; a no-op without a checkpoint pool. */
 int tr_world_dust_typed_sync_slot(tr_tick_sim_t *sim, int32_t slot);
 /* Typed Main.dust (tick_sim.h): sim->dust[] into the tree's collections
- * pool before the collections repack. Unwired until every tick-time dust
- * reader and writer is typed (the tree pool stays the live copy). */
+ * pool before the collections repack (tr_tick_sim_store calls it). */
 int tr_world_dust_typed_store(tr_tick_sim_t *sim);
 /* Main.DrawDust's deactivations (Main.cs 32484-32632, strip 0125), behind
  * sim->draw_dust_kill. */

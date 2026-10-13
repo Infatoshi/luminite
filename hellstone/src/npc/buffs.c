@@ -405,7 +405,9 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
             vel->u.vec2.y = 0.0f;
         }
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers and the store write-back. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new(tr_tick_sim_t *sim, float px, float py, int32_t width,

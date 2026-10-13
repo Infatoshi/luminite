@@ -20,6 +20,8 @@
 #include "terraria/tick_worldgen.h"
 #include "world_update_priv.h"
 
+#include "terraria/world/dust_update.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -644,7 +646,9 @@ static int dust_fill_new(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
     ck_set_bool(dust, "noLight", 0);
     ck_set_bool(dust, "firstFrame", 1);
     ck_set_i32(dust, "dustIndex", index);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers and the store write-back. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new_drink(tr_tick_sim_t *sim, float pos_x, float pos_y,

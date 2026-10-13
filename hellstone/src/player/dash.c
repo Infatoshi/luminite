@@ -15,6 +15,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/player/melee_hit.h"
 #include "terraria/projectile/projectile.h"
@@ -620,6 +621,11 @@ static int dash_start_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 18017u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -659,6 +665,11 @@ static int dash_start_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         if (dust_set_f32(slot, "fadeIn", 0.5f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -733,6 +744,11 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         armor_set_dye(sim);
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -810,6 +826,11 @@ static int dash_run_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t 
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 17915u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -843,6 +864,11 @@ static int dash_run_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_set_f32(slot, "fadeIn", 0.5f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
         }
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -875,6 +901,11 @@ static int dash_run_dust_vortex(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_set_f32(slot, "fadeIn", 0.3f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust fadeIn");
         }
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -929,6 +960,11 @@ static int dash_run_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         if (dust_set_bool(slot, "noGravity", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust noGravity");
         armor_set_dye(sim);
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

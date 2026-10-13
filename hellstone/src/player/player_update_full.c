@@ -2749,6 +2749,7 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
      * a culled call returns 6000 and the writes land there. */
     int32_t num2 = falling ? 20 : 1;
     int32_t k;
+    int32_t ds;
     tr_ck_value_t *d;
     float *scale;
     tr_ck_value_t *vel;
@@ -2807,11 +2808,10 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
         if (!(p->velocity.x != 0.0f || falling))
             continue;
         {
-            int32_t ds = 6000;
+            ds = 6000;
             /* newColor Player.cs:19976-19984. */
             uint8_t cr = 0, cg = 0, cb = 0, ca = 0;
-            int drc;
-            if (type == 193) { cr = 30; cg = 100; cb = 255; ca = 100; }
+            int drc;            if (type == 193) { cr = 30; cg = 100; cb = 255; ca = 100; }
             if (type == 197) { cr = 97; cg = 200; cb = 255; ca = 100; }
             if (type == 460) { cr = 100; cg = 150; cb = 130; ca = 100; }
             drc = tr_npc_dust_new(sim, p->position.x,
@@ -2871,6 +2871,14 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
         pos->u.vec2.x -= num5 * 1.0f;
         if (p->grav_dir == -1.0f)
             vel->u.vec2.y *= -1.0f;
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        {
+            int rcs = tr_world_dust_typed_sync_slot(sim, ds);
+
+            if (rcs != TR_TICK_OK)
+                return rcs;
+        }
     }
     return TR_TICK_OK;
 }

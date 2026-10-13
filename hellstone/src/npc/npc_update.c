@@ -7,6 +7,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/light.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile_ai.h"
@@ -2261,7 +2262,9 @@ static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scal
         f->u.vec2.x *= vx_scale;
         f->u.vec2.y *= vy_scale;
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the written slot into
+     * sim->dust[] for the typed readers and the store write-back. */
+    return tr_world_dust_typed_sync_slot(sim, 6000);
 }
 
 

@@ -1779,6 +1779,10 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     rc = store_world(sim);
     if (rc != TR_TICK_OK) return rc;
     store_liquid_state(sim);
+    /* Typed Main.dust back into the tree's collections pool before the
+     * statelog or digest re-encodes the section (dust_update.c). */
+    rc = tr_world_dust_typed_store(sim);
+    if (rc != TR_TICK_OK) return rc;
     if (checkpoint->players.objects) {
         rc = store_layout(sim, checkpoint->players.objects, sim->player_count,
                           sim->players, sizeof(sim->players[0]),

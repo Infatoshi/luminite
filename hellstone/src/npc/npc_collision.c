@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 75460-76117, Collision.cs 1235-1320 / 2782-2925. */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_ai.h"
 
@@ -535,6 +536,11 @@ static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
             dust_set_i32(slot, "alpha", 100);
             dust_set_bool(slot, "noGravity", 1);
         }
+        /* The tree pool is still the live copy; mirror the mutated slot
+         * into sim->dust[] for the typed readers and the store write-back. */
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
