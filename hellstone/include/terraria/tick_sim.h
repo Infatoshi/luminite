@@ -15,6 +15,7 @@
 #include "terraria/light.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/worldgen_sim.h"
 
 #include "../../src/tick/tick_sim_layout.inc"
 
@@ -469,6 +470,20 @@ typedef struct tr_tick_sim {
         float f[TR_TICK_DUST_CUSTOM_N];
         float v[TR_TICK_DUST_CUSTOM_N][2];
     } dust_custom;
+    /* Main.liquid and Main.liquidBuffer (Liquid.cs 13-14: liquid is
+     * Liquid[maxLiquid] = 25000, liquidBuffer is LiquidBuffer[maxLiquidBuffer]
+     * = 50000), typed so the tick never reads or writes the work-section
+     * tree arrays by name. tr_tick_sim_load copies the tree arrays in once;
+     * tr_tick_sim_store copies them back before the statelog or digest
+     * encodes the checkpoint (src/tick/tick_checkpoint.c readers). n and
+     * buf_n are the tree array lengths at load; every access and the store
+     * fail closed outside them. */
+    struct {
+        tr_worldgen_liquid_t arr[TR_WG_LIQUID_CAP];
+        tr_worldgen_liquid_buffer_t buf[TR_WG_LIQUID_BUFFER_CAP];
+        int32_t n;
+        int32_t buf_n;
+    } liquid_state;
     /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
      * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
     int32_t tree_grown;

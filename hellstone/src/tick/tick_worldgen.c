@@ -200,17 +200,25 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
     /* Only [0, num_liquid_buffer) is read: AddBuffer writes slot num
      * before counting it and the settle loop reads below the count. The
      * 400 KB clear per attach is not needed. */
+    /* Slots at or past the loaded tree length read as zeroes, as the by-name
+     * tree fetch did (wu_liq_field of a missing element). */
     for (i = 0; i < s_wg.num_liquid_buffer; i++) {
-        tr_ck_value_t *obj = wu_lbuf_obj(sim, i);
-        s_lbuf[i].x = wu_liq_field(obj, TR_WU_BUF_X);
-        s_lbuf[i].y = wu_liq_field(obj, TR_WU_BUF_Y);
+        if (i < sim->liquid_state.buf_n)
+            s_lbuf[i] = sim->liquid_state.buf[i];
+        else {
+            s_lbuf[i].x = 0;
+            s_lbuf[i].y = 0;
+        }
     }
     for (i = 0; i < n; i++) {
-        tr_ck_value_t *obj = wu_liq_obj(sim, i);
-        s_liquids[i].delay = wu_liq_field(obj, TR_WU_LIQ_DELAY);
-        s_liquids[i].kill = wu_liq_field(obj, TR_WU_LIQ_KILL);
-        s_liquids[i].x = wu_liq_field(obj, TR_WU_LIQ_X);
-        s_liquids[i].y = wu_liq_field(obj, TR_WU_LIQ_Y);
+        if (i < sim->liquid_state.n)
+            s_liquids[i] = sim->liquid_state.arr[i];
+        else {
+            s_liquids[i].delay = 0;
+            s_liquids[i].kill = 0;
+            s_liquids[i].x = 0;
+            s_liquids[i].y = 0;
+        }
     }
 }
 
@@ -244,22 +252,20 @@ static int copy_liquids_out(tr_tick_sim_t *sim)
     wu_set_work_i32(sim, TR_WU_FLD_PANIC_Y, s_wg.liquid.panic_y);
     wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, s_wg.num_liquid_buffer);
     for (i = 0; i < s_wg.num_liquid_buffer; i++) {
-        tr_ck_value_t *obj = wu_lbuf_obj(sim, i);
-        if (!obj)
+        if (i >= sim->liquid_state.buf_n)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.liquidBuffer[%d] missing", i);
-        wu_set_liq_field(obj, TR_WU_BUF_X, s_lbuf[i].x);
-        wu_set_liq_field(obj, TR_WU_BUF_Y, s_lbuf[i].y);
+        sim->liquid_state.buf[i].x = s_lbuf[i].x;
+        sim->liquid_state.buf[i].y = s_lbuf[i].y;
     }
     for (i = 0; i < n; i++) {
-        tr_ck_value_t *obj = wu_liq_obj(sim, i);
-        if (!obj)
+        if (i >= sim->liquid_state.n)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.liquid[%d] missing", i);
-        wu_set_liq_field(obj, TR_WU_LIQ_DELAY, s_liquids[i].delay);
-        wu_set_liq_field(obj, TR_WU_LIQ_KILL, s_liquids[i].kill);
-        wu_set_liq_field(obj, TR_WU_LIQ_X, s_liquids[i].x);
-        wu_set_liq_field(obj, TR_WU_LIQ_Y, s_liquids[i].y);
+        sim->liquid_state.arr[i].delay = s_liquids[i].delay;
+        sim->liquid_state.arr[i].kill = s_liquids[i].kill;
+        sim->liquid_state.arr[i].x = s_liquids[i].x;
+        sim->liquid_state.arr[i].y = s_liquids[i].y;
     }
     return TR_TICK_OK;
 }
