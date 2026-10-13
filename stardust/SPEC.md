@@ -109,3 +109,16 @@ the order of work is: typed state for the touched tree state (each subsystem
 gated by the CPU sweep and full_cpu cmp), paged tiles (item 3), then the
 sim's player slots (255 of 256 are empty in single player).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Status 2026-10-13: per-world memory is down from about 620 MB to about
+18 MB, and the 3090 runs 1,024 worlds at 8,775 world-ticks/s, all
+byte-identical to the CPU. Each piece is shared once per GPU and checked:
+tiles are one base world plus a table of each world's changed tiles
+(tg_tiles.h, item 3 by tile instead of by page); the tree is one relocated
+copy plus each world's own copy of the 71 to 75 blocks the tick changes;
+the sim's 2 MB granules whose bytes never change (the empty player slots)
+map one physical copy. A run fails closed if a shared copy changes.
+Throughput grows linearly with worlds (110 ms per world-tick on one
+thread), so the next levers are fewer bytes per world and a faster tick.
+<!-- /ai -->

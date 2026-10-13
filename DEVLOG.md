@@ -10681,3 +10681,40 @@ agree within a few percent. base-v2:
 So tiles need one shared read-only base per GPU plus a small per-world
 delta, not 72 MB per world.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: 1,024 GPU worlds, byte-exact, about 18 MB each
+
+The working set measured on 2026-10-12 turned into three shared layouts in
+stardust/world (commit a533533f):
+
+- Tiles: one read-only base world per GPU; each world keeps a hash table
+  of the tiles it changes or takes the address of (22,362 after 300 ticks
+  on base-v2). The device world struct gets column proxies (tg_tiles.h)
+  of the same size as the pointers, so the 6,000 tile accesses in the C
+  compile unchanged; locals holding a column get the column type too.
+- Tree: `full_cpu export FP_TREE_SHARED=1` diffs the arena over 16 worlds
+  x 1,000 ticks and keeps per world only the blocks holding a changed word,
+  closed upward (a block pointing into a private block is private): 71 to
+  75 blocks, about 170 KB. A page-level closure was tried first and
+  cascaded to 79,568 of 124,659 pages, because unrelated blocks share
+  pages. Changed words outside tree blocks (the checkpoint's NPC and
+  projectile arrays) take the segment between the nearest pointer targets.
+- Sim: `FP_SIM_SHARED=1` finds the 2 MB granules whose bytes change between
+  ticks (6 of 14); the other 8, which hold only empty player slots that the
+  tick rewrites with the values already there, map one physical copy
+  (CUDA virtual memory).
+- full_gpu checks both shared copies after each run and fails closed if
+  either changed. Per-world scratch globals moved from fixed 256-slot
+  arrays to one buffer allocated per launch (884 KB per world).
+
+Measured on the 3090 (base-v2, O3, 16 KB stack; 8 KB overflows loudly):
+64 / 128 / 256 / 512 / 1,024 worlds give 587 / 1,148 / 2,267 / 4,404 /
+8,775 world-ticks/s. Each tick takes the same ~110 ms per world at every
+count, so the card is limited by worlds that fit, not by compute (255
+registers per thread would allow about 21,000 resident). All 1,024 worlds
+x 300 ticks match the CPU (307,200 ticks). Ten scenarios at 32 x 300 match
+(320 worlds, 95,765 ticks); three worlds stop at the known cold
+s_ammo_prop_fresh. Per world now: sim 12 MB, device heap side pools about
+4 MB, tile table 1.3 MB, scratch 0.9 MB, tree 0.17 MB.
+<!-- /ai -->
