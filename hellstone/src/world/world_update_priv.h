@@ -381,36 +381,20 @@ static inline int wu_set_work_bool(tr_tick_sim_t *sim, int idx, int x)
     return 0;
 }
 
-static inline tr_ck_value_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
+/* Main.liquid / Main.liquidBuffer live as typed copies in the sim
+ * (tr_tick_sim_load, tr_tick_sim_store); the tick never touches the tree
+ * arrays. Bounds follow the tree array lengths recorded at load, so a slot
+ * the tree could not serve fails exactly as before. */
+static inline tr_worldgen_liquid_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID);
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
-    if (slot < 0 || slot >= arr->n) return NULL;
-    return &arr->u.seq.items[slot];
+    if (!sim || slot < 0 || slot >= sim->liquid_state.n) return NULL;
+    return &sim->liquid_state.arr[slot];
 }
 
-static inline tr_ck_value_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
+static inline tr_worldgen_liquid_buffer_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID_BUFFER);
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
-    if (slot < 0 || slot >= arr->n) return NULL;
-    return &arr->u.seq.items[slot];
-}
-
-static inline int32_t wu_liq_field(tr_ck_value_t *obj, int field)
-{
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return 0;
-    if (field < 0 || field >= obj->n) return 0;
-    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return 0;
-    return obj->u.object.fields[field].u.i32;
-}
-
-static inline void wu_set_liq_field(tr_ck_value_t *obj, int field, int32_t v)
-{
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return;
-    if (field < 0 || field >= obj->n) return;
-    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return;
-    obj->u.object.fields[field].u.i32 = v;
+    if (!sim || slot < 0 || slot >= sim->liquid_state.buf_n) return NULL;
+    return &sim->liquid_state.buf[slot];
 }
 
 static inline int32_t wu_main(tr_tick_sim_t *sim, int32_t maxv, uint32_t site)
