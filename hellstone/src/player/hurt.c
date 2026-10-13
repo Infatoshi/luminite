@@ -305,19 +305,6 @@ static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
     return 0;
 }
 
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
 static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
 {
     tr_ck_value_t *f = ck_obj_field(obj, name);
@@ -557,10 +544,7 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           int32_t *out_slot)
 {
     /* Gore.NewGore Gore.cs:1092-1143. ChildSafety.Disabled is true. */
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -573,70 +557,57 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
     if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen || type <= 0)
         return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Player.cs:31350");
-    arr = &f->value;
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++)
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
-    }
     if (out_slot)
         *out_slot = num;
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = tr_tick_gore_slot(sim, num);
+    if (!g)
+        return TR_TICK_OK;
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, TR_PLAYER_NINJA_GORE_SITE);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_GORE_SITE);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", 1.0f);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = 1.0f;
     if (type == 61 || type == 62 || type == 63)
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     return TR_TICK_OK;
 }
 
 static int ninja_patch_gore(tr_tick_sim_t *sim, int32_t slot, float vx, float vy)
 {
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
+    tr_tick_gore_t *g;
 
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Player.cs:31351");
-    if (slot < 0 || slot >= f->value.n)
+    g = tr_tick_gore_slot(sim, slot);
+    if (!g)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore slot %d Player.cs:31351", (int)slot);
-    obj = &f->value.u.seq.items[slot];
-    ck_set_f32(obj, "scale", 1.5f);
-    ck_set_vec2(obj, "velocity", vx * 0.4f, vy * 0.4f);
+    g->scale = 1.5f;
+    g->velocity[0] = vx * 0.4f;
+    g->velocity[1] = vy * 0.4f;
     return TR_TICK_OK;
 }
 

@@ -50,20 +50,16 @@ static int poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
         float vx = (float)cos((double)a) * 2.0f * 0.7f;
         float vy = (float)sin((double)a) * 0.7f * 0.7f;
         int32_t type = tr_rng_next_range(&sim->main_rand, 11, 14, 648u), gs = 600;
-        struct tr_ck_value *g, *f;
+        tr_tick_gore_t *g;
         int rc = tr_npc_gore_new_slot(sim, px, py, vx, vy, type, 1.0f, &gs);
         if (rc != TR_TICK_OK)
             return rc;
-        g = tr_npc_gore_obj(sim, gs);
-        f = g ? tr_ck_obj_field_fast(g, "scale") : NULL;
-        if (!f || f->kind != TR_CK_KIND_F32)
+        g = tr_tick_gore_slot(sim, gs);
+        if (!g)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "PoofOfSmoke gore scale Utils.cs:649");
-        f->u.f32 = 0.7f;
-        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
-        if (rc == TR_TICK_OK)
-            rc = tr_npc_gore_set_vec2(sim, gs, "velocity", vx * 0.5f, vy * 0.5f);
-        if (rc != TR_TICK_OK)
-            return rc;
+        g->scale = 0.7f;
+        g->velocity[0] *= 0.5f;
+        g->velocity[1] *= 0.5f;
     }
     for (i = 0; i < 10; i++) {
         int32_t ds = 6000;

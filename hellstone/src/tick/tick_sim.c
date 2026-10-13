@@ -1508,6 +1508,187 @@ static double sim_wall_now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+/* Mirror the checkpoint's Main.gore[slot] object into the typed
+ * sim->gores[slot]. tr_tick_sim_load fills the whole pool with this; the gore
+ * creation path calls it after tree writes while the tree is still the live
+ * copy (dual-write step). */
+void tr_tick_gore_slot_load(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *o;
+    tr_tick_gore_t *g;
+    tr_ck_value_t *v;
+
+    if (!sim->ck || slot < 0 || slot > TR_TICK_CS_MAX_GORE)
+        return;
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot >= f->value.n)
+        return;
+    o = &f->value.u.seq.items[slot];
+    if (o->kind != TR_CK_KIND_OBJECT)
+        return;
+    g = &sim->gores[slot];
+    memset(g, 0, sizeof(*g));
+    if (slot >= sim->gore_count)
+        sim->gore_count = slot + 1;
+    v = obj_field_mut(o, "active");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->active = v->b;
+    v = obj_field_mut(o, "sticky");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->sticky = v->b;
+    v = obj_field_mut(o, "behindTiles");
+    if (v && v->kind == TR_CK_KIND_BOOL) g->behind_tiles = v->b;
+    v = obj_field_mut(o, "frameCounter");
+    if (v && v->kind == TR_CK_KIND_U8) g->frame_counter = v->u8v;
+    v = obj_field_mut(o, "type");
+    if (v && v->kind == TR_CK_KIND_I32) g->type = v->u.i32;
+    v = obj_field_mut(o, "realType");
+    if (v && v->kind == TR_CK_KIND_I32) g->real_type = v->u.i32;
+    v = obj_field_mut(o, "timeLeft");
+    if (v && v->kind == TR_CK_KIND_I32) g->time_left = v->u.i32;
+    v = obj_field_mut(o, "alpha");
+    if (v && v->kind == TR_CK_KIND_I32) g->alpha = v->u.i32;
+    v = obj_field_mut(o, "rotation");
+    if (v && v->kind == TR_CK_KIND_F32) g->rotation = v->u.f32;
+    v = obj_field_mut(o, "scale");
+    if (v && v->kind == TR_CK_KIND_F32) g->scale = v->u.f32;
+    v = obj_field_mut(o, "light");
+    if (v && v->kind == TR_CK_KIND_F32) g->light = v->u.f32;
+    v = obj_field_mut(o, "position");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->position[0] = v->u.vec2.x;
+        g->position[1] = v->u.vec2.y;
+    }
+    v = obj_field_mut(o, "velocity");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->velocity[0] = v->u.vec2.x;
+        g->velocity[1] = v->u.vec2.y;
+    }
+    v = obj_field_mut(o, "drawOffset");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        g->draw_offset[0] = v->u.vec2.x;
+        g->draw_offset[1] = v->u.vec2.y;
+    }
+    /* Frame is Terraria.DataStructures.SpriteFrame (Gore.cs 33). */
+    v = obj_field_mut(o, "Frame");
+    if (v && v->kind == TR_CK_KIND_OBJECT) {
+        tr_ck_value_t *u;
+        u = obj_field_mut(v, "PaddingX");
+        if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_x = u->u.i32;
+        u = obj_field_mut(v, "PaddingY");
+        if (u && u->kind == TR_CK_KIND_I32) g->frame_padding_y = u->u.i32;
+        u = obj_field_mut(v, "ColumnCount");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_column_count = u->u8v;
+        u = obj_field_mut(v, "RowCount");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_row_count = u->u8v;
+        u = obj_field_mut(v, "_currentColumn");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_current_column = u->u8v;
+        u = obj_field_mut(v, "_currentRow");
+        if (u && u->kind == TR_CK_KIND_U8) g->frame_current_row = u->u8v;
+    }
+}
+
+/* Write the typed sim->gores pool back into the checkpoint's Main.gore array
+ * (store/pack boundary; the tick itself only touches the typed copy). Only
+ * [0, tree n) slots are written: the array keeps its load-time length, and
+ * entries at or past the count are unchanged since load. */
+static void store_gore_state(tr_tick_sim_t *sim)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    int32_t i;
+
+    if (!sim->ck) return;
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return;
+    arr = &f->value;
+    for (i = 0; i < arr->n && i <= TR_TICK_CS_MAX_GORE; i++) {
+        tr_ck_value_t *o = &arr->u.seq.items[i];
+        const tr_tick_gore_t *g = &sim->gores[i];
+        tr_ck_value_t *v;
+
+        if (o->kind != TR_CK_KIND_OBJECT)
+            continue;
+        v = obj_field_mut(o, "active");
+        if (v && v->kind == TR_CK_KIND_BOOL) v->b = g->active;
+        v = obj_field_mut(o, "sticky");
+        if (v && v->kind == TR_CK_KIND_BOOL) v->b = g->sticky;
+        v = obj_field_mut(o, "behindTiles");
+        if (v && v->kind == TR_CK_KIND_BOOL) v->b = g->behind_tiles;
+        v = obj_field_mut(o, "frameCounter");
+        if (v && v->kind == TR_CK_KIND_U8) v->u8v = g->frame_counter;
+        v = obj_field_mut(o, "type");
+        if (v && v->kind == TR_CK_KIND_I32) v->u.i32 = g->type;
+        v = obj_field_mut(o, "realType");
+        if (v && v->kind == TR_CK_KIND_I32) v->u.i32 = g->real_type;
+        v = obj_field_mut(o, "timeLeft");
+        if (v && v->kind == TR_CK_KIND_I32) v->u.i32 = g->time_left;
+        v = obj_field_mut(o, "alpha");
+        if (v && v->kind == TR_CK_KIND_I32) v->u.i32 = g->alpha;
+        v = obj_field_mut(o, "rotation");
+        if (v && v->kind == TR_CK_KIND_F32) v->u.f32 = g->rotation;
+        v = obj_field_mut(o, "scale");
+        if (v && v->kind == TR_CK_KIND_F32) v->u.f32 = g->scale;
+        v = obj_field_mut(o, "light");
+        if (v && v->kind == TR_CK_KIND_F32) v->u.f32 = g->light;
+        v = obj_field_mut(o, "position");
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = g->position[0];
+            v->u.vec2.y = g->position[1];
+        }
+        v = obj_field_mut(o, "velocity");
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = g->velocity[0];
+            v->u.vec2.y = g->velocity[1];
+        }
+        v = obj_field_mut(o, "drawOffset");
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = g->draw_offset[0];
+            v->u.vec2.y = g->draw_offset[1];
+        }
+        /* Frame is Terraria.DataStructures.SpriteFrame (Gore.cs 33). */
+        v = obj_field_mut(o, "Frame");
+        if (v && v->kind == TR_CK_KIND_OBJECT) {
+            tr_ck_value_t *u;
+            u = obj_field_mut(v, "PaddingX");
+            if (u && u->kind == TR_CK_KIND_I32) u->u.i32 = g->frame_padding_x;
+            u = obj_field_mut(v, "PaddingY");
+            if (u && u->kind == TR_CK_KIND_I32) u->u.i32 = g->frame_padding_y;
+            u = obj_field_mut(v, "ColumnCount");
+            if (u && u->kind == TR_CK_KIND_U8) u->u8v = g->frame_column_count;
+            u = obj_field_mut(v, "RowCount");
+            if (u && u->kind == TR_CK_KIND_U8) u->u8v = g->frame_row_count;
+            u = obj_field_mut(v, "_currentColumn");
+            if (u && u->kind == TR_CK_KIND_U8) u->u8v = g->frame_current_column;
+            u = obj_field_mut(v, "_currentRow");
+            if (u && u->kind == TR_CK_KIND_U8) u->u8v = g->frame_current_row;
+        }
+    }
+}
+
+tr_tick_gore_t *tr_tick_gore_slot(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim || slot < 0 || slot > TR_TICK_CS_MAX_GORE)
+        return NULL;
+    return &sim->gores[slot];
+}
+
+/* Main.gore (Terraria.Gore[601]) into typed sim->gores. The tree keeps the
+ * live copy until every tick-time user reads the typed fields. */
+static void load_gore_pool(tr_tick_sim_t *sim)
+{
+    tr_ck_field_t *f;
+    int32_t i;
+
+    sim->gore_count = 0;
+    memset(sim->gores, 0, sizeof(sim->gores));
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return;
+    for (i = 0; i < f->value.n && i <= TR_TICK_CS_MAX_GORE; i++)
+        tr_tick_gore_slot_load(sim, i);
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     int tpon = getenv("TICK_TAPE_TIMING") != NULL;
@@ -1587,6 +1768,7 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
         if (rc != TR_TICK_OK) return rc;
     }
     t5 = tpon ? sim_wall_now() : 0.0;
+    load_gore_pool(sim);
     pack_fp_fill(sim);
     /* Main.chest typed copy (chest lane). */
     rc = tr_tick_sim_chest_load(sim);
@@ -2376,6 +2558,7 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     rc = store_world(sim);
     if (rc != TR_TICK_OK) return rc;
     store_liquid_state(sim);
+    store_gore_state(sim);
     if (checkpoint->players.objects) {
         rc = store_layout(sim, checkpoint->players.objects, sim->player_count,
                           sim->players, sizeof(sim->players[0]),

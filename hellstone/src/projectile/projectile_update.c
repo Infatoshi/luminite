@@ -251,9 +251,9 @@ static int proj_counts_as_ranged(int32_t type);
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
-static tr_ck_value_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot);
-static void gore_mul_vel(tr_ck_value_t *obj, float s);
-static void gore_add_vel(tr_ck_value_t *obj, float dx, float dy);
+static tr_tick_gore_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot);
+static void gore_mul_vel(tr_tick_gore_t *g, float s);
+static void gore_add_vel(tr_tick_gore_t *g, float dx, float dy);
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                          int32_t width, int32_t height, int32_t type,
                          int32_t stack, int clear_grab);
@@ -273,7 +273,6 @@ static int can_hit_melee_player(tr_tick_sim_t *sim, const tr_tick_projectile_t *
                                 const tr_tick_player_t *owner,
                                 const tr_tick_player_t *ent);
 static int proj_is_damage_dodgable(const tr_tick_projectile_t *proj);
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name);
 
@@ -886,7 +885,7 @@ static int emit_enchantment_visuals_at(tr_tick_sim_t *sim,
             }
             if (tr_rng_next_max(&sim->main_rand, 40, 13636u) == 0) {
                 int32_t gt, slot;
-                tr_ck_value_t *obj;
+                tr_tick_gore_t *obj;
 
                 gt = tr_rng_next_range(&sim->main_rand, 276, 283, 13637u);
                 rc = gore_new(sim, proj->position.x, proj->position.y, vel.x, vel.y, gt, 1.0f,
@@ -895,23 +894,14 @@ static int emit_enchantment_visuals_at(tr_tick_sim_t *sim,
                     return rc;
                 obj = gore_slot_obj(sim, slot);
                 n = tr_rng_next_range(&sim->main_rand, -50, 51, 13639u);
-                if (obj) {
-                    tr_ck_value_t *gv = ck_obj_field(obj, "velocity");
-                    if (gv && gv->kind == TR_CK_KIND_VEC2)
-                        gv->u.vec2.x *= 1.0f + (float)n * 0.01f;
-                }
+                if (obj)
+                    obj->velocity[0] *= 1.0f + (float)n * 0.01f;
                 n = tr_rng_next_range(&sim->main_rand, -50, 51, 13640u);
-                if (obj) {
-                    tr_ck_value_t *gv = ck_obj_field(obj, "velocity");
-                    if (gv && gv->kind == TR_CK_KIND_VEC2)
-                        gv->u.vec2.y *= 1.0f + (float)n * 0.01f;
-                }
+                if (obj)
+                    obj->velocity[1] *= 1.0f + (float)n * 0.01f;
                 n = tr_rng_next_range(&sim->main_rand, -20, 21, 13641u);
-                if (obj) {
-                    tr_ck_value_t *gs = ck_obj_field(obj, "scale");
-                    if (gs && gs->kind == TR_CK_KIND_F32)
-                        gs->u.f32 *= 1.0f + (float)n * 0.01f;
-                }
+                if (obj)
+                    obj->scale *= 1.0f + (float)n * 0.01f;
                 n = tr_rng_next_range(&sim->main_rand, -50, 51, 13642u);
                 gore_add_vel(obj, (float)n * 0.05f, 0.0f);
                 n = tr_rng_next_range(&sim->main_rand, -50, 51, 13643u);
@@ -1450,15 +1440,11 @@ static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
     return TR_TICK_OK;
 }
 
-static void gore_mul_scale(tr_ck_value_t *obj, float s)
+static void gore_mul_scale(tr_tick_gore_t *g, float s)
 {
-    tr_ck_value_t *scale;
-
-    if (!obj)
+    if (!g)
         return;
-    scale = ck_obj_field(obj, "scale");
-    if (scale && scale->kind == TR_CK_KIND_F32)
-        scale->u.f32 *= s;
+    g->scale *= s;
 
 }
 
@@ -1608,56 +1594,6 @@ static int add_extra_proj_trail_pos(tr_tick_sim_t *sim, int32_t slot,
     return TR_TICK_OK;
 }
 
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-
 static tr_tick_vec2_t next_vector2_circular(tr_tick_sim_t *sim, float hw, float hh,
                                             uint32_t site)
 {
@@ -1680,10 +1616,7 @@ static tr_tick_vec2_t next_vector2_circular(tr_tick_sim_t *sim, float hw, float 
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot)
 {
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -1697,17 +1630,10 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Projectile.cs 56772");
-    arr = &f->value;
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
@@ -1716,82 +1642,65 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         *out_slot = num;
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = &sim->gores[num];
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", scale);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = scale;
     if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
         || type == 13 || type == 16 || type == 17 || type == 61
         || type == 62 || type == 63 || type == 99 || type == 220
         || type == 221 || type == 222 || type == 435 || type == 436
         || type == 437 || (type >= 861 && type <= 862)) {
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     } else if (type >= 375 && type <= 377) {
-        ck_set_bool(obj, "sticky", 0);
-        ck_set_i32(obj, "alpha", 100);
+        g->sticky = 0;
+        g->alpha = 100;
     } else {
-        ck_set_bool(obj, "sticky", 1);
-        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        g->sticky = 1;
+        g->time_left = sim->world.gore_gore_time;
     }
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot)
+static tr_tick_gore_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_field_t *f;
-
-    if (slot < 0 || slot > 600)
-        return NULL;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot >= f->value.n)
-        return NULL;
-    return &f->value.u.seq.items[slot];
+    /* Main.gore[slot] in the typed pool (600 is the shared dummy). */
+    return tr_tick_gore_slot(sim, slot);
 }
 
-static void gore_add_vel(tr_ck_value_t *obj, float dx, float dy)
+static void gore_add_vel(tr_tick_gore_t *g, float dx, float dy)
 {
-    tr_ck_value_t *vel;
-
-    if (!obj)
+    if (!g)
         return;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x += dx;
-        vel->u.vec2.y += dy;
-    }
+    g->velocity[0] += dx;
+    g->velocity[1] += dy;
 }
 
-static void gore_mul_vel(tr_ck_value_t *obj, float s)
+static void gore_mul_vel(tr_tick_gore_t *g, float s)
 {
-    tr_ck_value_t *vel;
-
-    if (!obj)
+    if (!g)
         return;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= s;
-        vel->u.vec2.y *= s;
-    }
+    g->velocity[0] *= s;
+    g->velocity[1] *= s;
 }
 
 
@@ -2631,7 +2540,7 @@ static int kill_fluid_rocket(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int
     for (n = 1; n <= 2; n++) {
         for (k = 0; k < 4; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
 
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56035u);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
@@ -2693,7 +2602,7 @@ static int kill_dirt_bomb(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     for (n = 1; n <= 2; n++) {
         for (k = 0; k < 4; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
 
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55990u);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
@@ -2853,7 +2762,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             for (gx = -1; gx <= 1; gx += 2) {
                 for (gy = -1; gy <= 1; gy += 2) {
                     int32_t gs = 600;
-                    tr_ck_value_t *g;
+                    tr_tick_gore_t *g;
 
                     gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56711u);
                     rc = gore_new(sim, c.x - 20.0f, c.y - 20.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
@@ -2915,7 +2824,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (n = 0; n < 4; n++) {
             int32_t slot = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
 
             if (tr_rng_next_max(&sim->main_rand, 2, 56600u + 8u * (uint32_t)n) != 0)
                 continue;
@@ -2967,20 +2876,17 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (n = 0; n < 4; n++) {
             int32_t slot = 600;
-            tr_ck_field_t *f;
+            tr_tick_gore_t *g;
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56772u + 5u * (uint32_t)n);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-            if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
-                tr_ck_value_t *vel = ck_obj_field(&f->value.u.seq.items[slot], "velocity");
-                if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                    vel->u.vec2.x *= 0.4f;
-                    vel->u.vec2.y *= 0.4f;
-                    vel->u.vec2.x += k_gd[n][0];
-                    vel->u.vec2.y += k_gd[n][1];
-                }
+            g = tr_tick_gore_slot(sim, slot);
+            if (g) {
+                g->velocity[0] *= 0.4f;
+                g->velocity[1] *= 0.4f;
+                g->velocity[0] += k_gd[n][0];
+                g->velocity[1] += k_gd[n][1];
             }
         }
         if (proj->type == 102) {
@@ -3067,8 +2973,9 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        for (gi = 0; gi < 8; gi++)
+        for (gi = 0; gi < 8; gi++) {
             gore_add_vel(gore_slot_obj(sim, slots[gi]), dv[gi][0], dv[gi][1]);
+        }
         tr_projectile_resize(proj, 10, 10);
         return TR_TICK_OK;
     }
@@ -3121,7 +3028,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 3; n++) {
             for (k = 0; k < 4; k++) {
                 int32_t gs = 600;
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
 
                 gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56466u);
                 rc = gore_new(sim, proj->position.x + (float)(proj->width / 2) - 24.0f,
@@ -3179,7 +3086,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
             for (k = 0; k < 4; k++) {
                 int32_t gs = 600;
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
 
                 gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56386u);
                 rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
@@ -3244,7 +3151,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (k = 0; k < 4; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
 
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56340u);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
@@ -3487,7 +3394,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 1; n <= 3; n++) {
             for (k = 0; k < 4; k++) {
                 int32_t gs = 600;
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
 
                 gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56250u);
                 rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f,
@@ -3555,9 +3462,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (k = 0; k < 4; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
-            tr_ck_value_t *sc;
-
+            tr_tick_gore_t *g;
             if (tr_rng_next_max(&sim->main_rand, 5, 56292u) != 0)
                 continue;
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56293u);
@@ -3566,9 +3471,8 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
             g = gore_slot_obj(sim, gs);
             gore_mul_vel(g, 0.2f);
-            sc = g ? tr_ck_obj_field_fast(g, "scale") : NULL;
-            if (sc && sc->kind == TR_CK_KIND_F32)
-                sc->u.f32 *= 0.65f;
+            if (g)
+                g->scale *= 0.65f;
             gore_add_vel(g, k_s[k][0] * 0.5f, k_s[k][1] * 0.5f);
         }
         return TR_TICK_OK;
@@ -3587,7 +3491,7 @@ static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int32_t slots[4];
     float ivx;
     float ivy;
-    tr_ck_value_t *obj;
+    tr_tick_gore_t *obj;
 
     /* Projectile.cs 54886-54943. Sound skipped under dedServ. Dust.NewDust
      * screen-culls before RNG. Gore.NewGore runs at netMode 0. */
@@ -4114,7 +4018,7 @@ static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int m;
     int32_t gt;
     int32_t slot;
-    tr_ck_value_t *obj;
+    tr_tick_gore_t *obj;
 
     /* Projectile.cs 50739-50783. Sound skipped under dedServ. Achievements
      * only when Y is at or above 16*offScreenRange; that branch stays
@@ -4341,25 +4245,22 @@ static int confetti_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t
     for (k = 0; k < ngore; k++) {
         int32_t slot = 600;
         int32_t gt = tr_rng_next_range(&sim->main_rand, 276, 283, 54136u);
-        tr_ck_value_t *g, *gv;
+        tr_tick_gore_t *g;
 
         rc = gore_new(sim, proj->position.x, proj->position.y, gvx, gvy, gt, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         g = gore_slot_obj(sim, slot);
-        gv = g ? ck_obj_field(g, "velocity") : NULL;
-        if (gv && gv->kind != TR_CK_KIND_VEC2)
-            gv = NULL;
         m = tr_rng_next_range(&sim->main_rand, -50, 51, 54138u);
         gore_add_vel(g, (float)m * 0.01f, 0.0f);
         m = tr_rng_next_range(&sim->main_rand, -50, 51, 54139u);
         gore_add_vel(g, 0.0f, (float)m * 0.01f);
         m = tr_rng_next_range(&sim->main_rand, -50, 51, 54140u);
-        if (gv)
-            gv->u.vec2.x *= 1.0f + (float)m * 0.01f;
+        if (g)
+            g->velocity[0] *= 1.0f + (float)m * 0.01f;
         m = tr_rng_next_range(&sim->main_rand, -50, 51, 54141u);
-        if (gv)
-            gv->u.vec2.y *= 1.0f + (float)m * 0.01f;
+        if (g)
+            g->velocity[1] *= 1.0f + (float)m * 0.01f;
         m = tr_rng_next_range(&sim->main_rand, -20, 21, 54143u);
         if (g)
             gore_mul_scale(g, 1.0f + (float)m * 0.01f);
@@ -5858,7 +5759,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (k = 0; k < 2; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
             int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55374u);
             int32_t gx, gy;
 
@@ -6219,7 +6120,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             for (j = 0; j < 4; j++) {
                 int32_t gs = 600;
                 int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55928u);
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
 
                 rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &gs);
                 if (rc != TR_TICK_OK)
@@ -6411,7 +6312,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
                 float m, gvx, gvy, sc;
                 int32_t gt, gs = 600;
-                tr_ck_value_t *g;
+                tr_tick_gore_t *g;
 
                 vx *= inv;
                 vy *= inv;
@@ -6432,7 +6333,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
                 g = gore_slot_obj(sim, gs);
                 if (g)
-                    ck_set_bool(g, "sticky", 0);
+                    g->sticky = 0;
             }
         } else {
             for (k = 0; k < 20; k++) {
@@ -7952,7 +7853,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             int32_t gore_type;
             float gore_scale;
             int32_t slot;
-            tr_ck_value_t *obj;
+            tr_tick_gore_t *obj;
             /* Projectile.cs 52330-52356. Sound skipped. Gore runs. */
             dust_type = 165;
             if (proj->ai[2] == 1.0f)
@@ -8775,17 +8676,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         for (k = 0; k < 3; k++) {
             int32_t gs = 600;
-            tr_ck_value_t *g;
-            tr_ck_value_t *tl;
+            tr_tick_gore_t *g;
 
             rc = gore_new(sim, cx, cy, proj->velocity.x * k_mul[k], proj->velocity.y * k_mul[k],
                           584 + k, 1.0f, &gs);
             if (rc != TR_TICK_OK)
                 return rc;
             g = gore_slot_obj(sim, gs);
-            tl = g ? tr_ck_obj_field_fast(g, "timeLeft") : NULL;
-            if (tl && tl->kind == TR_CK_KIND_I32)
-                tl->u.i32 /= 10;
+            if (g)
+                g->time_left /= 10;
         }
     } else if (proj->type == 442) {
         /* Electrosphere missile. Projectile.cs 53237-53258. Sound skipped. */
@@ -9278,7 +9177,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             int32_t gy = tr_rng_next_max(&sim->main_rand, 100, 52789u);
             int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 52789u);
             int32_t gs = 600;
-            tr_ck_value_t *g;
+            tr_tick_gore_t *g;
             double r1, r2;
             float c, s, ux, uy, m;
             rc = tr_npc_gore_new(sim,
@@ -9294,25 +9193,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             ux = 0.0f * c - 1.0f * s;
             uy = 0.0f * s + 1.0f * c;
             m = (float)tr_rng_next_double(&sim->main_rand, 52790u);
-            g = tr_npc_gore_obj(sim, gs);
+            g = tr_tick_gore_slot(sim, gs);
             {
                 float dvx = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52793u) * 0.05f;
                 float dvy = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52794u) * 0.05f;
                 if (g) {
-                    int32_t fi;
-                    for (fi = 0; fi < g->n; fi++) {
-                        tr_ck_value_t *f = &g->u.object.fields[fi];
-                        const char *nm = g->u.object.names[fi];
-                        if (!nm || f->kind != TR_CK_KIND_VEC2)
-                            continue;
-                        if (strcmp(nm, "position") == 0) {
-                            f->u.vec2.x = cx + ux * m * (float)proj->width / 2.0f;
-                            f->u.vec2.y = cy + uy * m * (float)proj->width / 2.0f;
-                        } else if (strcmp(nm, "velocity") == 0) {
-                            f->u.vec2.x = f->u.vec2.x * 0.3f + dvx;
-                            f->u.vec2.y = f->u.vec2.y * 0.3f + dvy;
-                        }
-                    }
+                    g->position[0] = cx + ux * m * (float)proj->width / 2.0f;
+                    g->position[1] = cy + uy * m * (float)proj->width / 2.0f;
+                    g->velocity[0] = g->velocity[0] * 0.3f + dvx;
+                    g->velocity[1] = g->velocity[1] * 0.3f + dvy;
                 }
             }
         }

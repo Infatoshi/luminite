@@ -516,66 +516,16 @@ static void vec2_normalize(float x, float y, float *out_x, float *out_y)
     *out_y = y * inv;
 }
 
-static void ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
-}
-
-static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
-}
-
-static void ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f)
-        return;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else if (f->kind == TR_CK_KIND_I8)
-        f->i8v = (int8_t)v;
-}
-
-static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_index)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
     int32_t dx;
     int32_t tx;
     int32_t ty;
-    float orig_vx;
-    float orig_vy;
 
     /* Gore.NewGore Gore.cs 1092-1260. Type 331 (love struck). ChildSafety.Disabled
      * defaults true. SpecialAI[331] is 0. */
@@ -590,14 +540,10 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore type=%d Gore.cs 1153",
                                 (int)type);
-    arr = collections_array(sim, "Main.gore");
-    if (!arr || !arr->u.seq.items)
-        return TR_TICK_OK;
     num = TR_NPC_BUFF_GORE_DUMMY;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&arr->u.seq.items[i], "active");
-
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
@@ -606,47 +552,43 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         *out_index = num;
     if (num == TR_NPC_BUFF_GORE_DUMMY)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
-    orig_vx = vx;
-    orig_vy = vy;
+    g = &sim->gores[num];
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    (void)orig_vx;
-    (void)orig_vy;
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", scale);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = scale;
     if (sim->world.gore_gore_time == 0) {
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     } else {
-        ck_set_bool(obj, "sticky", 1);
-        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        g->sticky = 1;
+        g->time_left = sim->world.gore_gore_time;
     }
-    ck_set_i32(obj, "realType", 0);
-    ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
+    g->real_type = 0;
+    g->draw_offset[0] = 0.0f;
+    g->draw_offset[1] = 0.0f;
     tx = (int32_t)(x / 16.0f);
     ty = (int32_t)(y / 16.0f);
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y)
-        ck_set_bool(obj, "active", 0);
+        g->active = 0;
     return TR_TICK_OK;
 }
 
@@ -1322,7 +1264,6 @@ static int vfx_light(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float r, floa
 int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     tr_ck_value_t *slot;
-    tr_ck_value_t *gore;
     int rc;
     int32_t gore_i;
     float nx;
@@ -1583,21 +1524,14 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 vfx_unoffset(npc);
                 return rc;
             }
-            gore = NULL;
             {
-                tr_ck_value_t *gores = collections_array(sim, "Main.gore");
+                tr_tick_gore_t *g = gore_i >= 0 && gore_i < 600
+                    ? &sim->gores[gore_i] : NULL;
 
-                if (gores && gores->u.seq.items && gore_i >= 0
-                    && gore_i < gores->n)
-                    gore = &gores->u.seq.items[gore_i];
-            }
-            ck_set_bool(gore, "sticky", 0);
-            if (gore) {
-                tr_ck_value_t *vel = ck_obj_field(gore, "velocity");
-
-                if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                    vel->u.vec2.x *= 0.4f;
-                    vel->u.vec2.y = vel->u.vec2.y * 0.4f - 0.6f;
+                if (g) {
+                    g->sticky = 0;
+                    g->velocity[0] *= 0.4f;
+                    g->velocity[1] = g->velocity[1] * 0.4f - 0.6f;
                 }
             }
         }
