@@ -202,8 +202,8 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
         return TR_TICK_OK;
     slot = NULL;
     for (i = 0; i < gores->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&gores->u.seq.items[i], "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             slot = &gores->u.seq.items[i];
             slot_i = i;
             break;

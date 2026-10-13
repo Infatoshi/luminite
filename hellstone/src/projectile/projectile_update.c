@@ -1705,10 +1705,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     arr = &f->value;
     num = 600;
     for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }

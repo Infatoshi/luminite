@@ -595,9 +595,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     num = TR_NPC_BUFF_GORE_DUMMY;
     for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&arr->u.seq.items[i], "active");
-
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }

@@ -2057,11 +2057,8 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     arr = &f->value;
     num = 600;
     for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
@@ -12628,9 +12625,8 @@ int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
 
     if (f && f->value.kind == TR_CK_KIND_ARRAY) {
         for (i = 0; i < f->value.n && i < 600; i++) {
-            tr_ck_value_t *a = ck_obj_field(&f->value.u.seq.items[i], "active");
-
-            if (a && a->kind == TR_CK_KIND_BOOL && !a->b) {
+            /* First inactive slot, read from the typed sim->gores pool. */
+            if (!sim->gores[i].active) {
                 slot = i;
                 break;
             }
@@ -13759,6 +13755,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
                 || ty >= sim->world.max_tiles_y) {
                 ck_set_bool(obj, "active", 0);
+                tr_tick_gore_slot_load(sim, i);
                 continue;
             }
             goto reset_gore;
