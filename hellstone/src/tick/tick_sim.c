@@ -1902,6 +1902,80 @@ int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index)
     return TR_TICK_OK;
 }
 
+/* Player.PurgeDD2EnergyCrystals over one world chest (Player.cs:25360-25393):
+ * Etherian Mana (3822) in the open chest turns to air. The live state comes
+ * from the typed copy (no per-tick tree read); the turn-to-air write mirrors
+ * through the tree item object, then the typed slot is zeroed so the next
+ * store agrees. */
+int tr_tick_sim_chest_purge_dd2(tr_tick_sim_t *sim, int32_t index)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr, *obj, *items;
+    tr_tick_chest_t *c;
+    int32_t j, rc;
+
+    if (!sim) return TR_TICK_ERR_ARG;
+    c = tr_tick_sim_chest_at(sim, index);
+    if (!c || !c->has_items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PurgeDD2EnergyCrystals container Player.cs:25360");
+    f = find_field_mut(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest missing (chest purge)");
+    arr = &f->value;
+    if (index < 0 || index >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] out of range (chest purge)",
+                                (int)index);
+    obj = chest_slot_obj(arr, index);
+    if (!obj)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.chest[%d] lost (chest purge)", (int)index);
+    items = obj_field_mut(obj, "item");
+    if (items && items->kind == TR_CK_KIND_NULLABLE) items = items->u.inner;
+    if (!items || items->kind != TR_CK_KIND_ARRAY || items->n < 40)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PurgeDD2EnergyCrystals container Player.cs:25360");
+    for (j = 0; j < 40; j++) {
+        tr_tick_chest_item_t *ti = &c->item[j];
+        tr_tick_item_t it;
+        tr_ck_value_t *io;
+
+        if (!ti->present)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals chest item Player.cs:25360");
+        if (ti->stack <= 0 || ti->type != 3822)
+            continue;
+        io = chest_slot_obj(items, j);
+        if (!io)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.chest[%d].item[%d] lost (chest purge)",
+                                    (int)index, (int)j);
+        rc = tr_tick_sim_load_item_object(sim, io, &it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Item.TurnToAir(fullReset: false). Item.cs:50735. */
+        it.type = 0;
+        it.stack = 0;
+        it.prefix = 0;
+        it.net_id = 0;
+        it.dye = 0;
+        it.shoot = 0;
+        it.mount_type = -1;
+        it.active = 0;
+        rc = tr_tick_sim_store_item_object(sim, &it, io);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ti->type = 0;
+        ti->stack = 0;
+        ti->prefix = 0;
+        ti->net_id = 0;
+        sim->chest.dirty = 1;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_tick_sim_chest_store(tr_tick_sim_t *sim)
 {
     tr_ck_field_t *f;
@@ -1982,9 +2056,13 @@ int tr_tick_sim_chest_store(tr_tick_sim_t *sim)
                                         "Main.chest[%d].item[%d] leaf (chest store)",
                                         (int)c->index, (int)j);
             leaf = obj_field_mut(it, "type");
-            if (leaf && leaf->kind == TR_CK_KIND_I32) leaf->u.i32 = ti->type;
+            if (leaf && leaf->kind == TR_CK_KIND_I32) {
+                leaf->u.i32 = ti->type;
+            }
             leaf = obj_field_mut(it, "stack");
-            if (leaf && leaf->kind == TR_CK_KIND_I32) leaf->u.i32 = ti->stack;
+            if (leaf && leaf->kind == TR_CK_KIND_I32) {
+                leaf->u.i32 = ti->stack;
+            }
             leaf = obj_field_mut(it, "prefix");
             if (leaf && leaf->kind == TR_CK_KIND_I32) leaf->u.i32 = ti->prefix;
             leaf = obj_field_mut(it, "netID");

@@ -591,6 +591,11 @@ int tr_tick_sim_chest_recapture(tr_tick_sim_t *sim, int32_t index);
 /* Typed-copy lookup by Main.chest index: the occupied slot with that index,
  * or NULL when the slot is null in the tree (Chest.cs 8-40). */
 tr_tick_chest_t *tr_tick_sim_chest_at(tr_tick_sim_t *sim, int32_t index);
+/* PurgeDD2EnergyCrystals over one world chest (Player.cs:25360-25393):
+ * Etherian Mana (3822) in Chest.item turns to air. Decides on the typed
+ * copy, writes the tree item object once per firing, mirrors the typed
+ * slot and marks the chest dirty. */
+int tr_tick_sim_chest_purge_dd2(tr_tick_sim_t *sim, int32_t index);
 /* Main.sign typed copy (sign lane): load fills sim->sign from the
  * checkpoint tree at the end of tr_tick_sim_load; store writes the captured
  * entries back in place before any pack or digest (only when dirty). */
