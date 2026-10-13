@@ -4,6 +4,7 @@
  * AI_001 at 38211, HandleMovement at 13654, Kill at 50708.
  */
 
+#include "terraria/world/dust_update.h"
 #include "terraria/world/update_world.h"
 #include "terraria/rotate.h"
 #include "terraria/projectile/projectile.h"
@@ -1824,7 +1825,9 @@ int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim)
     if (!v || v->kind != TR_CK_KIND_BOOL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
     v->b = 1;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, 6000);
 }
 
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
@@ -12282,6 +12285,9 @@ static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         ng = ck_obj_field(obj, "noGravity");
         if (ng && ng->kind == TR_CK_KIND_BOOL)
             ng->b = 1u;
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

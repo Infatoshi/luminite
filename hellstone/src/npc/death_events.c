@@ -18,6 +18,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/player/defense.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/world/hardmode_start.h"
 
 #include "terraria/item/item.h"
@@ -688,7 +689,9 @@ static int dust_dummy_perfect(tr_tick_sim_t *sim, float px, float py,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
     v->u.vec2.x = vx;
     v->u.vec2.y = vy;
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, 6000);
 }
 
 enum { TR_DUST_DUMMY = 6000, TR_DUST_NEW_SITE = 161u };
@@ -905,7 +908,9 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
                 ck_set_bool(dust, "active", 0);
         }
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,

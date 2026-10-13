@@ -12,6 +12,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -337,7 +338,9 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
                 ck_set_bool(dust, "active", 0);
         }
     }
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new(tr_tick_sim_t *sim, float pos_x, float pos_y, int32_t width,
@@ -505,6 +508,9 @@ static int splash_particles(tr_tick_sim_t *sim, float x, float y, int32_t width,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[%d].color missing Player.cs:23097",
                                     (int)idx);
+        rc = tr_world_dust_typed_sync_slot(sim, idx);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

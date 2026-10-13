@@ -11,6 +11,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/world/game_mode.h"
 #include "terraria/player/melee_hit.h"
 
@@ -497,7 +498,9 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Dust.NewDust type %d WetCollision Dust.cs:265",
                                 (int)type);
-    return TR_TICK_OK;
+    /* The tree pool is still the live copy; mirror the filled slot into
+     * sim->dust[] for the typed readers landing later. */
+    return tr_world_dust_typed_sync_slot(sim, index);
 }
 
 static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
@@ -708,6 +711,9 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 f->b = 1u;
             }
         }
+        rc = tr_world_dust_typed_sync_slot(sim, dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     gx = p->position.x + (float)(p->width / 2) - 24.0f;
