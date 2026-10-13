@@ -359,6 +359,8 @@ static int fc_export(const char *out)
             fwrite(fl, 1, ng, f);
             free(fl);
         }
+        printf("export: interned strings %d of %d, %d of %d bytes\n", (int)g_fc_sim->str_n, (int)TR_TICK_SIM_STR_CAP,
+               (int)g_fc_sim->str_used, (int)TR_TICK_SIM_STR_BYTES);
         printf("export: tree arena %zu bytes, static data %zu bytes, checkpoint struct %zu bytes\n",
                g_fc_arena.used, (size_t)(bhi - blo), sizeof(g_fc_ck));
     }

@@ -18,8 +18,8 @@
 #define TR_TICK_SIM_NPC_CAP 201
 #define TR_TICK_SIM_PROJECTILE_CAP 1001
 #define TR_TICK_SIM_ITEM_CAP 401
-#define TR_TICK_SIM_STR_CAP 8192
-#define TR_TICK_SIM_STR_BYTES 1048576
+#define TR_TICK_SIM_STR_CAP 2048
+#define TR_TICK_SIM_STR_BYTES 65536
 typedef struct { int32_t x, y; } tr_tick_point_t;
 typedef struct { int16_t x, y; } tr_tick_point16_t;
 typedef struct { int32_t x, y, w, h; } tr_tick_rect_t;

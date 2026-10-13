@@ -10,11 +10,12 @@
  * A column whose pointer is not the shared base (any other world) is a
  * plain array.
  *
- * The env's table (tg_tiles_t): open addressing on tile id + 1, records in
- * slot order, at most half full; a full table ends the env (cold site 4).
- * chunk[id >> 6] marks 64-tile column runs with any copied tile, so a read
- * of an untouched run goes straight to the base. full_gpu.cu owns the
- * tables (tg_tiles_dv, one per env thread).
+ * The env's table (tg_tiles_t): open addressing on tile id + 1, each key
+ * stored with its record, at most half full; a full table ends the env
+ * (cold site 4).
+ * One bit per 64-tile column run (chunk) marks runs with any copied tile,
+ * so a read of an untouched run goes straight to the base. full_gpu.cu owns the
+ * tables (one per env thread, found from tg_tc in constant memory).
  */
 #ifndef TG_TILES_H
 #define TG_TILES_H
@@ -31,45 +32,61 @@ typedef struct {
     tr_tile_state_t st;
 } tg_tile_rec_t;
 
+/* One table slot: the key and its record together, so a hit costs one
+ * memory round trip, not two. 20 bytes. */
+typedef struct {
+    uint32_t key;            /* 0 empty, else tile id + 1 */
+    tg_tile_rec_t r;
+} tg_tile_slot_t;
+
+/* Per env: its slots and chunk flags (host bookkeeping), and its record
+ * count (the device's only per-env header field). */
+typedef struct {
+    tg_tile_slot_t *slots;   /* cap slots */
+    uint8_t *chunk;          /* a bit per 64-tile run: 1 if it has a copied tile */
+    uint32_t cap, n;         /* cap is a power of two */
+} tg_tiles_t;
+
+/* What every env's lookup needs, the same for all envs: constant memory,
+ * so a lookup starts from registers and the constant cache instead of a
+ * chain of loads. Env e's slots are slots + e * cap and its run bits
+ * chunk + e * chunk_n bytes (full_gpu.cu allocates them that way). */
 typedef struct {
     const uint16_t *b_tt, *b_wt;
     const tr_liquid_t *b_liq;
     const uint8_t *b_vis;
     const tr_tile_state_t *b_st;
-    uint32_t *keys;          /* cap slots: 0 empty, else tile id + 1 */
-    tg_tile_rec_t *recs;     /* cap records, slot order */
-    uint8_t *chunk;          /* tiles / 64: 1 if the run has a copied tile */
-    uint32_t cap, n;         /* cap is a power of two */
-} tg_tiles_t;
+    tg_tile_slot_t *slots;
+    uint8_t *chunk;
+    tg_tiles_t *tables;
+    uint32_t cap, chunk_n;
+} tg_tiles_c_t;
 
-extern __device__ tg_tiles_t *tg_tiles_dv;
+extern __constant__ tg_tiles_c_t tg_tc;
 
 #ifdef __CUDA_ARCH__
-__device__ static inline tg_tiles_t *tg_tiles_env(void)
+__device__ static inline uint32_t tg_env(void)
 {
-    /* The table array never moves during a launch: a read-only load. */
-    tg_tiles_t *a = (tg_tiles_t *)__ldg((const unsigned long long *)&tg_tiles_dv);
-    return &a[blockIdx.x * blockDim.x + threadIdx.x];
+    return blockIdx.x * blockDim.x + threadIdx.x;
 }
 
-/* A table's fixed fields (set before the launch, never written by the
- * tick) through the read-only cache, so stores elsewhere do not force a
- * reload. */
-template <class P> __device__ static inline P tg_ro(P const *p)
+/* Whether env e has copied a tile of 64-tile run r. */
+__device__ static inline int tg_run_copied(size_t e, uint32_t r)
 {
-    return (P)__ldg((const unsigned long long *)p);
+    return (tg_tc.chunk[e * tg_tc.chunk_n + (r >> 3)] >> (r & 7u)) & 1u;
 }
 
-__device__ static inline tg_tile_rec_t *tg_tiles_find(const tg_tiles_t *T, uint32_t id)
+__device__ static inline tg_tile_rec_t *tg_tiles_find(uint32_t id)
 {
-    if (!tg_ro(&T->chunk)[id >> 6])
+    size_t e = tg_env();
+    if (!tg_run_copied(e, id >> 6))
         return nullptr;
-    uint32_t m = __ldg(&T->cap) - 1, h = (id * 2654435761u) & m;
-    uint32_t *keys = tg_ro(&T->keys);
+    uint32_t m = tg_tc.cap - 1, h = (id * 2654435761u) & m;
+    tg_tile_slot_t *slots = tg_tc.slots + e * tg_tc.cap;
     for (;;) {
-        uint32_t k = keys[h];
+        uint32_t k = slots[h].key;
         if (k == id + 1)
-            return &tg_ro(&T->recs)[h];
+            return &slots[h].r;
         if (!k)
             return nullptr;
         h = (h + 1) & m;
@@ -77,29 +94,32 @@ __device__ static inline tg_tile_rec_t *tg_tiles_find(const tg_tiles_t *T, uint3
 }
 
 /* The env's record of tile id, copied from the base on first use. */
-__device__ static inline tg_tile_rec_t *tg_tiles_get(tg_tiles_t *T, uint32_t id)
+__device__ static inline tg_tile_rec_t *tg_tiles_get(uint32_t id)
 {
-    uint32_t m = T->cap - 1, h = (id * 2654435761u) & m;
+    size_t e = tg_env();
+    uint32_t m = tg_tc.cap - 1, h = (id * 2654435761u) & m;
+    tg_tile_slot_t *slots = tg_tc.slots + e * tg_tc.cap;
     for (;;) {
-        uint32_t k = T->keys[h];
+        uint32_t k = slots[h].key;
         if (k == id + 1)
-            return &T->recs[h];
+            return &slots[h].r;
         if (!k)
             break;
         h = (h + 1) & m;
     }
-    if (2 * (T->n + 1) > T->cap)
+    tg_tiles_t *T = &tg_tc.tables[e];
+    if (2 * (T->n + 1) > tg_tc.cap)
         tg_cold(4u);
     T->n++;
-    T->keys[h] = id + 1;
-    tg_tile_rec_t *r = &T->recs[h];
-    r->tt = T->b_tt[id];
-    r->wt = T->b_wt[id];
-    r->liq = T->b_liq[id];
-    r->vis = T->b_vis[id];
+    slots[h].key = id + 1;
+    tg_tile_rec_t *r = &slots[h].r;
+    r->tt = tg_tc.b_tt[id];
+    r->wt = tg_tc.b_wt[id];
+    r->liq = tg_tc.b_liq[id];
+    r->vis = tg_tc.b_vis[id];
     r->pad = 0;
-    r->st = T->b_st[id];
-    T->chunk[id >> 6] = 1;
+    r->st = tg_tc.b_st[id];
+    tg_tc.chunk[e * tg_tc.chunk_n + (id >> 9)] |= (uint8_t)(1u << ((id >> 6) & 7u));
     return r;
 }
 
@@ -108,31 +128,30 @@ __device__ static inline tg_tile_rec_t *tg_tiles_get(tg_tiles_t *T, uint32_t id)
 template <int F> struct tg_fld;
 template <> struct tg_fld<0> {
     __device__ static uint16_t *rec(tg_tile_rec_t *r) { return &r->tt; }
-    __device__ static const uint16_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_tt); }
+    __device__ static const uint16_t *base() { return tg_tc.b_tt; }
 };
 template <> struct tg_fld<1> {
     __device__ static uint16_t *rec(tg_tile_rec_t *r) { return &r->wt; }
-    __device__ static const uint16_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_wt); }
+    __device__ static const uint16_t *base() { return tg_tc.b_wt; }
 };
 template <> struct tg_fld<2> {
     __device__ static tr_liquid_t *rec(tg_tile_rec_t *r) { return &r->liq; }
-    __device__ static const tr_liquid_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_liq); }
+    __device__ static const tr_liquid_t *base() { return tg_tc.b_liq; }
 };
 template <> struct tg_fld<3> {
     __device__ static uint8_t *rec(tg_tile_rec_t *r) { return &r->vis; }
-    __device__ static const uint8_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_vis); }
+    __device__ static const uint8_t *base() { return tg_tc.b_vis; }
 };
 template <> struct tg_fld<4> {
     __device__ static tr_tile_state_t *rec(tg_tile_rec_t *r) { return &r->st; }
-    __device__ static const tr_tile_state_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_st); }
+    __device__ static const tr_tile_state_t *base() { return tg_tc.b_st; }
 };
 
 /* Where element i of column p is read from / written to. */
 template <class T, int F> __device__ static inline const T *tg_rd(T *p, size_t i)
 {
-    const tg_tiles_t *T_ = tg_tiles_env();
-    if ((const T *)p == tg_fld<F>::base(T_)) {
-        tg_tile_rec_t *r = tg_tiles_find(T_, (uint32_t)i);
+    if ((const T *)p == tg_fld<F>::base()) {
+        tg_tile_rec_t *r = tg_tiles_find((uint32_t)i);
         if (r)
             return tg_fld<F>::rec(r);
     }
@@ -141,9 +160,8 @@ template <class T, int F> __device__ static inline const T *tg_rd(T *p, size_t i
 
 template <class T, int F> __device__ static inline T *tg_wr(T *p, size_t i)
 {
-    tg_tiles_t *T_ = tg_tiles_env();
-    if ((const T *)p == tg_fld<F>::base(T_))
-        return tg_fld<F>::rec(tg_tiles_get(T_, (uint32_t)i));
+    if ((const T *)p == tg_fld<F>::base())
+        return tg_fld<F>::rec(tg_tiles_get((uint32_t)i));
     return p + i;
 }
 
@@ -208,11 +226,10 @@ struct tg_state_el : tg_sref<tr_tile_state_t, 4> {
  * liq, vis, st): one table lookup, then independent loads. */
 template <class W, class O> __device__ static inline void tg_tile_load(const W *w, size_t id, O *o)
 {
-    const tg_tiles_t *T = tg_tiles_env();
     const tg_tile_rec_t *r = nullptr;
-    const uint16_t *b_tt = tg_ro(&T->b_tt);
+    const uint16_t *b_tt = tg_tc.b_tt;
     if ((const uint16_t *)w->tile_type.p == b_tt)
-        r = tg_tiles_find(T, (uint32_t)id);
+        r = tg_tiles_find((uint32_t)id);
     if (r) {
         o->type = r->tt;
         o->wall = r->wt;
@@ -221,10 +238,10 @@ template <class W, class O> __device__ static inline void tg_tile_load(const W *
         o->st = r->st;
     } else if ((const uint16_t *)w->tile_type.p == b_tt) {
         o->type = __ldg(&b_tt[id]);
-        o->wall = __ldg(&tg_ro(&T->b_wt)[id]);
-        o->liq = tg_ro(&T->b_liq)[id];
-        o->vis = __ldg(&tg_ro(&T->b_vis)[id]);
-        o->st = tg_ro(&T->b_st)[id];
+        o->wall = __ldg(&tg_tc.b_wt[id]);
+        o->liq = tg_tc.b_liq[id];
+        o->vis = __ldg(&tg_tc.b_vis[id]);
+        o->st = tg_tc.b_st[id];
     } else {
         o->type = w->tile_type.p[id];
         o->wall = w->wall_type.p[id];
@@ -240,17 +257,16 @@ template <class W, class O> __device__ static inline void tg_tile_load(const W *
  * every load issued before any is used. */
 template <class W, class O> __device__ static inline void tg_tile_load_run(const W *w, size_t id0, int n, O *o)
 {
-    const tg_tiles_t *T = tg_tiles_env();
-    const uint16_t *b_tt = tg_ro(&T->b_tt);
+    const uint16_t *b_tt = tg_tc.b_tt;
     if (n <= 0)
         return;
     if ((const uint16_t *)w->tile_type.p == b_tt) {
-        const uint8_t *ch = tg_ro(&T->chunk);
-        if (!ch[id0 >> 6] && !ch[(id0 + (size_t)n - 1) >> 6]) {
-            const uint16_t *b_wt = tg_ro(&T->b_wt);
-            const tr_liquid_t *b_liq = tg_ro(&T->b_liq);
-            const uint8_t *b_vis = tg_ro(&T->b_vis);
-            const tr_tile_state_t *b_st = tg_ro(&T->b_st);
+        size_t e = tg_env();
+        if (!tg_run_copied(e, (uint32_t)(id0 >> 6)) && !tg_run_copied(e, (uint32_t)((id0 + (size_t)n - 1) >> 6))) {
+            const uint16_t *b_wt = tg_tc.b_wt;
+            const tr_liquid_t *b_liq = tg_tc.b_liq;
+            const uint8_t *b_vis = tg_tc.b_vis;
+            const tr_tile_state_t *b_st = tg_tc.b_st;
 #pragma unroll 4
             for (int k = 0; k < n; k++) {
                 o[k].type = __ldg(&b_tt[id0 + k]);

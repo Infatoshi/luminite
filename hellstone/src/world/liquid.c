@@ -34,10 +34,12 @@ static void tiles_ignore_water(tr_tick_sim_t *sim, int ignore)
 static int blocked_down(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);
-    uint16_t t;
-    if (!wu_nactive(w, x, y)) return 0;
-    t = wu_type(w, x, y);
-    return wu_solid(sim, t) && !wu_solid_top(sim, t);
+    wu_tile_t t;
+    if (!wu_in_array(w, x, y)) return 0;
+    /* The tile read once (wu_load): active, not actuated, solid. */
+    wu_load(w, wu_id(w, x, y), &t);
+    if (!(t.st.bits & TR_STATE_ACTIVE) || (t.st.bits & TR_STATE_ACTUATED)) return 0;
+    return wu_solid(sim, t.type) && !wu_solid_top(sim, t.type);
 }
 
 static uint8_t round_u8(float v)
@@ -173,14 +175,19 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (!sim) return TR_TICK_ERR_ARG;
     w = wu_w(sim);
     if (!wu_in_array(w, x, y)) return TR_TICK_OK;
-    if (wu_checking(w, x, y)) return TR_TICK_OK;
-    if (x >= sim->world.max_tiles_x - 5 || y >= sim->world.max_tiles_y - 5
-        || x < 5 || y < 5)
-        return TR_TICK_OK;
-    if (wu_liq(w, x, y) == 0) return TR_TICK_OK;
-    if (wu_nactive(w, x, y) && wu_solid(sim, wu_type(w, x, y))
-        && wu_type(w, x, y) != 546 && !wu_solid_top(sim, wu_type(w, x, y)))
-        return TR_TICK_OK;
+    {
+        /* The tests before any write, on one read of the tile (wu_load). */
+        wu_tile_t t;
+        wu_load(w, wu_id(w, x, y), &t);
+        if (t.liq.flags & TR_LIQUID_CHECKING) return TR_TICK_OK;
+        if (x >= sim->world.max_tiles_x - 5 || y >= sim->world.max_tiles_y - 5
+            || x < 5 || y < 5)
+            return TR_TICK_OK;
+        if (t.liq.amount == 0) return TR_TICK_OK;
+        if ((t.st.bits & TR_STATE_ACTIVE) && !(t.st.bits & TR_STATE_ACTUATED)
+            && wu_solid(sim, t.type) && t.type != 546 && !wu_solid_top(sim, t.type))
+            return TR_TICK_OK;
+    }
     num = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
     cur = wu_work_i32(sim, TR_WU_FLD_CUR_MAX);
     if (num >= cur - 1)

@@ -28,7 +28,7 @@
 
 __device__ int *tg_cold_site;
 /* Per env: its changed tiles over the shared base world (tg_tiles.h). */
-__device__ tg_tiles_t *tg_tiles_dv;
+__constant__ tg_tiles_c_t tg_tc;
 __device__ int *tg_fail_site;
 /* Census mode: hits per cold site (open addressing on the site number). */
 #define TG_CENSUS_CAP 8192
@@ -625,24 +625,32 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         }
         d.tile_cap = getenv("FP_TILE_CAP") ? (uint32_t)atoi(getenv("FP_TILE_CAP")) : (1u << 17);
         d.tiles.resize((size_t)n);
+        /* All envs' slots in one array and all run bits in another, env e
+         * at e * cap and e * chunk_n bytes (tg_tiles.h tg_tc). */
+        tg_tiles_c_t tc;
+        memset(&tc, 0, sizeof(tc));
+        tc.b_tt = (const uint16_t *)d.base[0];
+        tc.b_wt = (const uint16_t *)d.base[1];
+        tc.b_liq = (const tr_liquid_t *)d.base[2];
+        tc.b_vis = (const uint8_t *)d.base[3];
+        tc.b_st = (const tr_tile_state_t *)d.base[4];
+        tc.cap = d.tile_cap;
+        tc.chunk_n = (uint32_t)((tiles / 64 + 1 + 31) / 32 * 4);
+        CK(cudaMalloc(&tc.slots, sizeof(tg_tile_slot_t) * tc.cap * (size_t)n));
+        CK(cudaMalloc(&tc.chunk, (size_t)tc.chunk_n * (size_t)n));
         for (int i = 0; i < n; i++) {
             tg_tiles_t &T = d.tiles[i];
             memset(&T, 0, sizeof(T));
-            T.b_tt = (const uint16_t *)d.base[0];
-            T.b_wt = (const uint16_t *)d.base[1];
-            T.b_liq = (const tr_liquid_t *)d.base[2];
-            T.b_vis = (const uint8_t *)d.base[3];
-            T.b_st = (const tr_tile_state_t *)d.base[4];
             T.cap = d.tile_cap;
-            CK(cudaMalloc(&T.keys, sizeof(uint32_t) * T.cap));
-            CK(cudaMalloc(&T.recs, sizeof(tg_tile_rec_t) * T.cap));
-            CK(cudaMalloc(&T.chunk, tiles / 64 + 1));
+            T.slots = tc.slots + (size_t)i * tc.cap;
+            T.chunk = tc.chunk + (size_t)i * tc.chunk_n;
         }
         CK(cudaMalloc(&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n));
-        CK(cudaMemcpyToSymbol(tg_tiles_dv, &d.d_tiles, sizeof(d.d_tiles)));
+        tc.tables = d.d_tiles;
+        CK(cudaMemcpyToSymbol(tg_tc, &tc, sizeof(tc)));
         printf("tiles: base world %zu MB once, %zu MB per env table (%u slots)\n",
                (bl.arr[0].size() + bl.arr[1].size() + bl.arr[2].size() + bl.arr[3].size() + bl.arr[4].size()) >> 20,
-               ((size_t)d.tile_cap * (4 + sizeof(tg_tile_rec_t)) + tiles / 64) >> 20, d.tile_cap);
+               ((size_t)d.tile_cap * sizeof(tg_tile_slot_t) + tiles / 512) >> 20, d.tile_cap);
         if (!bl.priv.empty()) {
             /* Shared tree: one arena copy, each env only its own blocks,
              * packed with their offsets mod 16 kept. */
@@ -780,8 +788,8 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         /* An empty tile table: the env's world is the base. */
         tg_tiles_t &T = d.tiles[i];
         T.n = 0;
-        CK(cudaMemset(T.keys, 0, sizeof(uint32_t) * T.cap));
-        CK(cudaMemset(T.chunk, 0, tiles / 64 + 1));
+        CK(cudaMemset(T.slots, 0, sizeof(tg_tile_slot_t) * T.cap));
+        CK(cudaMemset(T.chunk, 0, (tiles / 64 + 1 + 31) / 32 * 4));
     }
     CK(cudaMemcpy(d.d_tiles, d.tiles.data(), sizeof(tg_tiles_t) * (size_t)n, cudaMemcpyHostToDevice));
     (void)tiles;
@@ -806,22 +814,22 @@ __global__ void k_free_pools(tr_tick_sim_t *const *sims, int n, unsigned long lo
 
 /* The world hash fp_fnv gives the CPU's five arrays, for env i: the base
  * arrays with the env's table applied. *used: the table's record count. */
+static std::vector<uint32_t> g_strips; /* per env: 64-tile column strips holding a copied tile */
+
 static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
 {
     const tg_tiles_t &T = d.tiles[i];
-    std::vector<uint32_t> keys(T.cap);
-    std::vector<tg_tile_rec_t> recs(T.cap);
-    CK(cudaMemcpy(keys.data(), T.keys, sizeof(uint32_t) * T.cap, cudaMemcpyDeviceToHost));
-    CK(cudaMemcpy(recs.data(), T.recs, sizeof(tg_tile_rec_t) * T.cap, cudaMemcpyDeviceToHost));
+    std::vector<tg_tile_slot_t> slots(T.cap);
+    CK(cudaMemcpy(slots.data(), T.slots, sizeof(tg_tile_slot_t) * T.cap, cudaMemcpyDeviceToHost));
     std::vector<uint8_t> a[5];
     for (int k = 0; k < 5; k++)
         a[k] = bl.arr[k];
     uint32_t n = 0;
     for (uint32_t h = 0; h < T.cap; h++) {
-        if (!keys[h])
+        if (!slots[h].key)
             continue;
-        size_t id = keys[h] - 1;
-        const tg_tile_rec_t &r = recs[h];
+        size_t id = slots[h].key - 1;
+        const tg_tile_rec_t &r = slots[h].r;
         n++;
         memcpy(&a[0][id * 2], &r.tt, 2);
         memcpy(&a[1][id * 2], &r.wt, 2);
@@ -830,6 +838,16 @@ static uint64_t world_hash(const Blob &bl, const Dev &d, int i, uint32_t *used)
         memcpy(&a[4][id * 8], &r.st, 8);
     }
     *used = n;
+    {
+        std::vector<uint32_t> pg;
+        for (uint32_t h = 0; h < T.cap; h++)
+            if (slots[h].key)
+                pg.push_back((slots[h].key - 1) >> 6);
+        std::sort(pg.begin(), pg.end());
+        if (g_strips.size() <= (size_t)i)
+            g_strips.resize((size_t)i + 1);
+        g_strips[i] = (uint32_t)(std::unique(pg.begin(), pg.end()) - pg.begin());
+    }
     uint64_t hsh = 1469598103934665603ull;
     for (int k = 0; k < 5; k++)
         hsh = fp_fnv(hsh, a[k].data(), a[k].size());
@@ -1143,6 +1161,7 @@ int main(int argc, char **argv)
             sum += tiles_used[i];
             mx = std::max(mx, tiles_used[i]);
         }
+        printf("tiles: in 64-tile strips per env max %u\n", *std::max_element(g_strips.begin(), g_strips.end()));
         printf("tiles: changed or addressed per env mean %.0f, max %u (table %u slots)\n", (double)sum / n, mx,
                d.tile_cap);
         printf("heap: side pools per env max %llu KB\n",

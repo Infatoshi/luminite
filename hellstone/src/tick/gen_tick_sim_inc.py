@@ -1261,8 +1261,12 @@ def emit_files(
         "#define TR_TICK_SIM_NPC_CAP %d" % caps["npc"],
         "#define TR_TICK_SIM_PROJECTILE_CAP %d" % caps["projectile"],
         "#define TR_TICK_SIM_ITEM_CAP %d" % caps["item"],
-        "#define TR_TICK_SIM_STR_CAP 8192",
-        "#define TR_TICK_SIM_STR_BYTES 1048576",
+        # Saves intern about 40 strings and 400 bytes; the tick adds a few
+        # (death texts, set bonuses, deduplicated). Past the cap, interning
+        # fails closed. Smaller caps keep the GPU env's own sim pieces at
+        # four 2 MB granules (stardust/world).
+        "#define TR_TICK_SIM_STR_CAP 2048",
+        "#define TR_TICK_SIM_STR_BYTES 65536",
     ]
 
     helper = """typedef struct { int32_t x, y; } tr_tick_point_t;

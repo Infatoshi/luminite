@@ -326,6 +326,23 @@ static void sc_load(const tr_world_t *w, size_t id, sc_tile_t *t)
     }
 }
 
+/* Tiles id0 .. id0 + n - 1 (n <= SC_RUN) of a column, read ahead of use:
+ * the device has the whole run's loads in flight at once. */
+enum { SC_RUN = 16 };
+
+static void sc_load_run(const tr_world_t *w, size_t id0, int32_t n, sc_tile_t *o)
+{
+    int32_t k;
+#ifdef TG_TILE_LOAD_RUN
+    if (w->liquid && w->visibility) {
+        TG_TILE_LOAD_RUN(w, id0, n, o);
+        return;
+    }
+#endif
+    for (k = 0; k < n; k++)
+        sc_load(w, id0 + (size_t)k, &o[k]);
+}
+
 static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
                           const scene_rect_t *r, int32_t sign, scene_acc_t *acc)
 {
@@ -337,13 +354,20 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
     int32_t j;
     for (i = r->x0; i < r->x1; i++) {
         size_t col = (size_t)i * (size_t)w->height;
+        sc_tile_t run[SC_RUN];
+        int32_t rq = 0, rn = 0;
         for (j = r->y0; j < r->y1; j++) {
             size_t id = col + (size_t)j;
             uint16_t type;
             int16_t frame_x;
             int16_t frame_y;
             sc_tile_t tl;
-            sc_load(w, id, &tl);
+            if (rq == rn) {
+                rn = r->y1 - j < SC_RUN ? r->y1 - j : SC_RUN;
+                sc_load_run(w, id, rn, run);
+                rq = 0;
+            }
+            tl = run[rq++];
             if (!(tl.st.bits & TR_STATE_ACTIVE)) {
                 if (tl.liq.amount > 0) {
                     uint8_t lt = (uint8_t)(tl.liq.flags
@@ -597,6 +621,8 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         /* Columns repeat tile types; cache the desert-sand lookup. */
         int32_t last_type = -1;
         int last_desert = 0;
+        sc_tile_t run[SC_RUN];
+        int32_t rq = 0, rn = 0;
         for (j = top; j < bottom; j++) {
             size_t id = col + (size_t)j;
             uint16_t type;
@@ -604,7 +630,12 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
             int16_t frame_y;
             sc_tile_t tl;
 
-            sc_load(w, id, &tl);
+            if (rq == rn) {
+                rn = bottom - j < SC_RUN ? bottom - j : SC_RUN;
+                sc_load_run(w, id, rn, run);
+                rq = 0;
+            }
+            tl = run[rq++];
             if (!(tl.st.bits & TR_STATE_ACTIVE)) {
                 uint8_t liq_amt = tl.liq.amount;
                 uint8_t liq_type = (uint8_t)(tl.liq.flags & TR_LIQUID_TYPE_MASK);
@@ -893,12 +924,19 @@ static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
     b = b < my ? b : my; b = b > 0 ? b : 0;
     for (k = l; k < r; k++) {
         size_t col = (size_t)k * (size_t)w->height;
+        sc_tile_t run[SC_RUN];
+        int32_t rq = 0, rn = 0;
         for (m = t; m < b; m++) {
             size_t id = col + (size_t)m;
             uint16_t type;
             int16_t fx, fy;
             sc_tile_t tl;
-            sc_load(w, id, &tl);
+            if (rq == rn) {
+                rn = b - m < SC_RUN ? b - m : SC_RUN;
+                sc_load_run(w, id, rn, run);
+                rq = 0;
+            }
+            tl = run[rq++];
             if (!(tl.st.bits & TR_STATE_ACTIVE))
                 continue;
             type = tl.type;
