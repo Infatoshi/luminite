@@ -916,6 +916,7 @@ static int emit_enchantment_visuals_at(tr_tick_sim_t *sim,
                 gore_add_vel(obj, (float)n * 0.05f, 0.0f);
                 n = tr_rng_next_range(&sim->main_rand, -50, 51, 13643u);
                 gore_add_vel(obj, 0.0f, (float)n * 0.05f);
+                tr_tick_gore_slot_load(sim, slot);
             }
         } else if (pl->melee_enchant == 8
                    && tr_rng_next_max(&sim->main_rand, 4, 13646u) == 0) {
@@ -2641,6 +2642,7 @@ static int kill_fluid_rocket(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int
             g = gore_slot_obj(sim, gs);
             gore_mul_vel(g, n == 1 ? 0.4f : 0.8f);
             gore_add_vel(g, k_s[k][0], k_s[k][1]);
+            tr_tick_gore_slot_load(sim, gs);
         }
     }
     if (sim->world.net_mode == 1)
@@ -2703,6 +2705,7 @@ static int kill_dirt_bomb(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             g = gore_slot_obj(sim, gs);
             gore_mul_vel(g, n == 1 ? 0.4f : 0.8f);
             gore_add_vel(g, k_s[k][0], k_s[k][1]);
+            tr_tick_gore_slot_load(sim, gs);
         }
     }
     if (sim->world.net_mode == 1)
@@ -2864,6 +2867,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     gore_mul_vel(g, 0.5f);
                     gore_add_vel(g, v74.x * 3.0f, v74.y * 3.0f);
                     gore_add_vel(g, (float)gx * 0.2f, (float)gy * 0.2f);
+                    tr_tick_gore_slot_load(sim, gs);
                 }
             }
         }
@@ -2927,6 +2931,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             g = gore_slot_obj(sim, slot);
             gore_mul_vel(g, 0.4f);
             gore_add_vel(g, k_hg[n][0], k_hg[n][1]);
+            tr_tick_gore_slot_load(sim, slot);
         }
         return TR_TICK_OK;
     }
@@ -3069,8 +3074,10 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        for (gi = 0; gi < 8; gi++)
+        for (gi = 0; gi < 8; gi++) {
             gore_add_vel(gore_slot_obj(sim, slots[gi]), dv[gi][0], dv[gi][1]);
+            tr_tick_gore_slot_load(sim, slots[gi]);
+        }
         tr_projectile_resize(proj, 10, 10);
         return TR_TICK_OK;
     }
@@ -3134,6 +3141,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 g = gore_slot_obj(sim, gs);
                 gore_mul_vel(g, k_bs[n]);
                 gore_add_vel(g, k_bx[k], k_by[k]);
+                tr_tick_gore_slot_load(sim, gs);
             }
         }
         tr_projectile_resize(proj, 10, 10);
@@ -3190,6 +3198,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 g = gore_slot_obj(sim, gs);
                 gore_mul_vel(g, num908);
                 gore_add_vel(g, sx[k], sy[k]);
+                tr_tick_gore_slot_load(sim, gs);
             }
         }
         return TR_TICK_OK;
@@ -3255,6 +3264,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             g = gore_slot_obj(sim, gs);
             gore_mul_vel(g, 0.8f);
             gore_add_vel(g, k_s[k][0], k_s[k][1]);
+            tr_tick_gore_slot_load(sim, gs);
         }
         if (proj->owner == sim->world.my_player) {
             /* Projectile.cs 56352-56369: six fragments, damage / 2, from this. */
@@ -3499,6 +3509,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 g = gore_slot_obj(sim, gs);
                 gore_mul_vel(g, (float)n / 3.0f);
                 gore_add_vel(g, k_s[k][0], k_s[k][1]);
+                tr_tick_gore_slot_load(sim, gs);
             }
         }
         tr_projectile_resize(proj, 10, 10);
@@ -3572,6 +3583,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (sc && sc->kind == TR_CK_KIND_F32)
                 sc->u.f32 *= 0.65f;
             gore_add_vel(g, k_s[k][0] * 0.5f, k_s[k][1] * 0.5f);
+            tr_tick_gore_slot_load(sim, gs);
         }
         return TR_TICK_OK;
     }
@@ -3604,6 +3616,7 @@ static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
     gore_add_vel(gore_slot_obj(sim, slot),
                  -(proj->velocity.x * 0.5f), -(proj->velocity.y * 0.5f));
+    tr_tick_gore_slot_load(sim, slot);
     ivx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54892u) * 0.2f;
     ivy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54892u) * 0.2f;
     rc = gore_new(sim, proj->position.x, proj->position.y, ivx, ivy, 77, 1.0f,
@@ -3612,6 +3625,7 @@ static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return rc;
     gore_add_vel(gore_slot_obj(sim, slot),
                  -(proj->velocity.x * 0.5f), -(proj->velocity.y * 0.5f));
+    tr_tick_gore_slot_load(sim, slot);
     for (n = 0; n < 20; n++) {
         int32_t ds = 6000;
 
@@ -3659,6 +3673,7 @@ static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             gore_add_vel(obj, 1.0f, -1.0f);
         else
             gore_add_vel(obj, -1.0f, -1.0f);
+        tr_tick_gore_slot_load(sim, slots[n]);
     }
     if (proj->damage > 0) {
         /* Projectile.cs 54932-54942. */
@@ -4188,6 +4203,7 @@ static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             gore_mul_vel(obj, 0.2f);
             gore_mul_scale(obj, 0.65f);
             gore_add_vel(obj, (float)l * 0.5f, (float)m * 0.5f);
+            tr_tick_gore_slot_load(sim, slot);
         }
     }
     return TR_TICK_OK;
@@ -4369,6 +4385,7 @@ static int confetti_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t
         gore_add_vel(g, (float)m * 0.05f, 0.0f);
         m = tr_rng_next_range(&sim->main_rand, -50, 51, 54145u);
         gore_add_vel(g, 0.0f, (float)m * 0.05f);
+        tr_tick_gore_slot_load(sim, slot);
     }
     return TR_TICK_OK;
 }
@@ -5873,6 +5890,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             gore_add_vel(g, (float)gx * 0.1f, 0.0f);
             gy = tr_rng_next_range(&sim->main_rand, -10, 11, 55378u);
             gore_add_vel(g, 0.0f, (float)gy * 0.1f);
+            tr_tick_gore_slot_load(sim, gs);
         }
         if (proj->owner == sim->world.my_player) {
             proj->penetrate = -1;
@@ -6229,6 +6247,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 g = gore_slot_obj(sim, gs);
                 gore_mul_vel(g, m);
                 gore_add_vel(g, k_s[j][0], k_s[j][1]);
+                tr_tick_gore_slot_load(sim, gs);
             }
         }
         proj->position.x += (float)(proj->width / 2);
@@ -6435,6 +6454,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 g = gore_slot_obj(sim, gs);
                 if (g)
                     ck_set_bool(g, "sticky", 0);
+                tr_tick_gore_slot_load(sim, gs);
             }
         } else {
             for (k = 0; k < 20; k++) {
@@ -7982,18 +8002,21 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
             obj = gore_slot_obj(sim, slot);
             gore_mul_vel(obj, 0.3f);
+            tr_tick_gore_slot_load(sim, slot);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
                           gore_type + 1, gore_scale, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             obj = gore_slot_obj(sim, slot);
             gore_mul_vel(obj, 0.3f);
+            tr_tick_gore_slot_load(sim, slot);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
                           gore_type + 2, gore_scale, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             obj = gore_slot_obj(sim, slot);
             gore_mul_vel(obj, 0.3f);
+            tr_tick_gore_slot_load(sim, slot);
         }
         if (proj->type == 836) {
             int n;
@@ -8788,6 +8811,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             tl = g ? tr_ck_obj_field_fast(g, "timeLeft") : NULL;
             if (tl && tl->kind == TR_CK_KIND_I32)
                 tl->u.i32 /= 10;
+            tr_tick_gore_slot_load(sim, gs);
         }
     } else if (proj->type == 442) {
         /* Electrosphere missile. Projectile.cs 53237-53258. Sound skipped. */
