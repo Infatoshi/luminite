@@ -10594,3 +10594,20 @@ pointers. Tree-path attribution for s4 Main.liquid drops 692 pages
 statelog encode path, not tick access (arena-eow-day, wl-bloodmoon).
 71-run sample sweep clean; liq-gap-800 replays PASS.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-12: typed Main.chest and Main.sign (GLM chest lane, merged by the coordinator)
+
+The chest lane (GLM-5.3, branch glm/chest) moved Main.chest and Main.sign
+into typed copies in tr_tick_sim_t: loaded in tr_tick_sim_load, written
+back at the store boundary, and read and written by chest.c, find_recipes.c
+(Recipe.CollectItems), ai_style_017.c, ai_style_105.c and
+player_update_full.c instead of the checkpoint tree. Attribution (fk-golem,
+1000 ticks x 8 envs): Main.chest 324 to 2 pages and Main.sign 11 to 0; the
+2 remaining pages are page sharing with Main.dust (a block-exact trace shows
+no tick-time chest or sign access). Lane evidence: make test 462 PASS, sample
+sweep clean, tape-replay fk-golem and wl-bloodmoon PASS. The lane had
+replaced the repo PROGRESS.md with its own notes; the merge keeps the shared
+file.
+<!-- /ai -->
+

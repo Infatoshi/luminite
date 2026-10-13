@@ -297,6 +297,7 @@ static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
     tr_ck_section_t *sec;
     tr_ck_value_t *arr = NULL;
     int32_t p, f, j;
+    int rc;
 
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
@@ -304,6 +305,7 @@ static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
     for (p = 0; p < sim->player_count && p < TR_TICK_SIM_PLAYER_CAP; p++) {
         int32_t c = sim->players[p].chest;
         tr_ck_value_t *chest, *items;
+        int wrote = 0;
         if (c <= -1)
             continue;
         if (!arr) {
@@ -324,7 +326,6 @@ static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
         for (j = 0; j < items->n && j < 40; j++) {
             tr_ck_value_t *io = dd2_unwrap(&items->u.seq.items[j]);
             tr_tick_item_t it;
-            int rc;
             if (!io)
                 continue;
             rc = tr_tick_sim_load_item_object(sim, io, &it);
@@ -344,6 +345,13 @@ static int dd2_clear_crystals_in_chests(tr_tick_sim_t *sim)
             if (rc != TR_TICK_OK)
                 return rc;
             tr_tick_collections_touch(sim->ck, "Main.chest");
+            wrote = 1;
+        }
+        if (wrote) {
+            /* Tree write mirrors into the typed copy (chest lane). */
+            rc = tr_tick_sim_chest_recapture(sim, c);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;

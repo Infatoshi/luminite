@@ -149,6 +149,12 @@ static int purge_dd2_energy_crystals(tr_tick_sim_t *sim, tr_tick_player_t *p, in
         rc = purge_container(sim, box);
         if (rc != TR_TICK_OK)
             return rc;
+        if (box && p->chest > -1) {
+            /* Tree write mirrors into the typed copy (chest lane). */
+            rc = tr_tick_sim_chest_recapture(sim, p->chest);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
