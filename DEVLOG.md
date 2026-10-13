@@ -10718,3 +10718,71 @@ x 300 ticks match the CPU (307,200 ticks). Ten scenarios at 32 x 300 match
 s_ammo_prop_fresh. Per world now: sim 12 MB, device heap side pools about
 4 MB, tile table 1.3 MB, scratch 0.9 MB, tree 0.17 MB.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: 1,920 GPU worlds at 23,431 world-ticks/s; where the tick time goes
+
+Two follow-ups to the shared-world layout (stardust/world, commits
+d3c2f352, 53ac60a3, 97fca367): fewer bytes per world and a faster tick.
+Everything below is base-v2 on the 3090 at O3, and base-v2 plus ten
+scenarios at 32 worlds x 300 ticks match the CPU byte for byte after
+every step.
+
+Bytes per world, from about 18 MB to about 10.3 MB:
+
+- Device heap side pools 3,962 KB to 126 KB. Three pools were allocated
+  for every world whether used or not: the display-doll players (2.6 MB,
+  now pool 51, made by the first doll), the pressure-plate dictionary
+  mirror (650 KB, now apart from the per-tick last positions, pool 61),
+  and a world-sized spelunker bitmap (615 KB) that was also cleared every
+  10 ticks; it is now made by the first projectile that checks tiles.
+- Sim 12 MB to 8 MB. The large arrays moved to the end of tr_tick_sim_t
+  and the GPU shares only the 2 MB pieces wholly past players[0] (empty
+  player slots, RNG draw logs). The earlier rule shared whatever the
+  export's scripted run left unchanged; a policy that fired a projectile
+  or interned a string the script did not would write a shared piece and
+  void the whole batch. FP_SIM_SHARE_DATA=1 keeps the old rule for parity
+  runs. Interned-string caps went from 8,192 and 1 MB to 2,048 and 64 KB
+  (40 sampled saves use about 40 strings and 400 bytes; overflow fails
+  closed), which puts players[0] under 8 MB, four pieces.
+- 1,920 worlds fit (22.7 GB); 2,048 do not. Stack reservation is 2 GB
+  (16 KB x every thread the card could hold); 8 KB overflows.
+
+Throughput, 1,024 worlds x 100 ticks, in order:
+
+| step | world-ticks/s |
+|---|---|
+| start (32 worlds per block) | 7,950 |
+| 8 worlds per block (FP_BS, all 82 SMs) | 10,256 |
+| light scan reads each cell once | 11,583 |
+| biome scan cache on the GPU (FP_SCENE_CACHE) | 11,975 |
+| pools, sim layout, biome scans read once, drama-list index | 12,695 |
+| table key and record in one slot | 13,208 |
+| table header in constant memory | 13,979 |
+| liquid tests read once, run bits, string caps | 14,210 |
+
+1,920 worlds: 23,431 world-ticks/s (from 8,444 at 1,024 worlds before this
+round).
+
+Where the time goes. Nsight Compute's sampling (with or without the SASS
+counters) put the light scan at 46 to 49% of k_run, but under ncu the
+kernel ran 12x slower and the numbers did not hold: running the light
+scan twice per call added 9% to wall time, the biome step twice 2%.
+Stubbing one function at a time (timing-only builds) gives the breakdown
+at 1,024 x 100: the world update 56%, almost all of it Liquid.UpdateLiquid
+(53%: about 3,300 entries every tick per world, 140,000 to 180,000 tile
+reads per tick); the client frame about 30%; the full Player.Update tail
+20%; NPCs, projectiles, items, dust, gore 1 to 3% each. Batched loads,
+prefetching the next liquid entry, a per-world memo of recent lookups in
+shared memory and one bit per run all measured within noise, so liquid is
+not bound by tile-lookup latency. The card sits at about 5% (memory 5.9%,
+compute 5.0%, 1.6 warps per SM): each world is a serial chain of about
+75 ms per tick, and throughput is worlds held times one over that.
+
+Two findings for the RL loop: every scenario changes the same 22,362
+tiles in 300 ticks (world-wide liquid settling from the same save, spread
+thin over 8,547 64-tile strips, so paged copy-on-write would cost about
+8.7 MB per world), and long scripted runs slow down and hit the cold
+s_ammo_prop_fresh site: at 512 worlds, 8,633 world-ticks/s over 300
+ticks, 6,519 over 2,000, with 258 of 512 worlds stopped there by 2,000.
+<!-- /ai -->

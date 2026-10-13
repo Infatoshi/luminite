@@ -122,3 +122,13 @@ map one physical copy. A run fails closed if a shared copy changes.
 Throughput grows linearly with worlds (110 ms per world-tick on one
 thread), so the next levers are fewer bytes per world and a faster tick.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Status 2026-10-13, later: 1,920 worlds fit on the 3090 at about 10.3 MB
+each (sim 8 MB, tile table 1.3 MB, scratch 0.9 MB, heap 126 KB) and run at
+23,431 world-ticks/s, byte-identical to the CPU. Shared sim pieces are now
+only those a policy cannot write (empty player slots, draw logs). The
+tick's cost is half world-wide liquid; the next levers are the cold
+s_ammo_prop_fresh site (half the scripted worlds reach it within 2,000
+ticks) and fewer instructions per liquid entry.
+<!-- /ai -->
