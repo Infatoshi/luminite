@@ -24,7 +24,7 @@ inc="-I$here -I$gen/hs/include -I$gen/hs/src/tick -I$gen/hs/src/collision -I$gen
     while read -r u; do
         [ -n "$u" ] || continue
         o="$obj/$u.o"
-        echo "$o: $gen/hs/$u.cu $here/tg_full_pre.h $here/tg_full_post.h \$(HDRS)"
+        echo "$o: $gen/hs/$u.cu $here/tg_full_pre.h $here/tg_full_post.h $here/tg_tiles.h \$(HDRS)"
         echo "	@mkdir -p $(dirname "$o"); $nv $inc -I$gen/hs/$(dirname "$u") -dc $gen/hs/$u.cu -o $o > $obj/$(echo "$u" | tr / _).log 2>&1 || (rm -f $o; echo FAIL $u; true)"
         objs="$objs $o"
     done < "$gen/units.txt"

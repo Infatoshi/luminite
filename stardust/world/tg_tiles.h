@@ -47,18 +47,29 @@ extern __device__ tg_tiles_t *tg_tiles_dv;
 #ifdef __CUDA_ARCH__
 __device__ static inline tg_tiles_t *tg_tiles_env(void)
 {
-    return &tg_tiles_dv[blockIdx.x * blockDim.x + threadIdx.x];
+    /* The table array never moves during a launch: a read-only load. */
+    tg_tiles_t *a = (tg_tiles_t *)__ldg((const unsigned long long *)&tg_tiles_dv);
+    return &a[blockIdx.x * blockDim.x + threadIdx.x];
+}
+
+/* A table's fixed fields (set before the launch, never written by the
+ * tick) through the read-only cache, so stores elsewhere do not force a
+ * reload. */
+template <class P> __device__ static inline P tg_ro(P const *p)
+{
+    return (P)__ldg((const unsigned long long *)p);
 }
 
 __device__ static inline tg_tile_rec_t *tg_tiles_find(const tg_tiles_t *T, uint32_t id)
 {
-    if (!T->chunk[id >> 6])
+    if (!tg_ro(&T->chunk)[id >> 6])
         return nullptr;
-    uint32_t m = T->cap - 1, h = (id * 2654435761u) & m;
+    uint32_t m = __ldg(&T->cap) - 1, h = (id * 2654435761u) & m;
+    uint32_t *keys = tg_ro(&T->keys);
     for (;;) {
-        uint32_t k = T->keys[h];
+        uint32_t k = keys[h];
         if (k == id + 1)
-            return &T->recs[h];
+            return &tg_ro(&T->recs)[h];
         if (!k)
             return nullptr;
         h = (h + 1) & m;
@@ -97,23 +108,23 @@ __device__ static inline tg_tile_rec_t *tg_tiles_get(tg_tiles_t *T, uint32_t id)
 template <int F> struct tg_fld;
 template <> struct tg_fld<0> {
     __device__ static uint16_t *rec(tg_tile_rec_t *r) { return &r->tt; }
-    __device__ static const uint16_t *base(const tg_tiles_t *T) { return T->b_tt; }
+    __device__ static const uint16_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_tt); }
 };
 template <> struct tg_fld<1> {
     __device__ static uint16_t *rec(tg_tile_rec_t *r) { return &r->wt; }
-    __device__ static const uint16_t *base(const tg_tiles_t *T) { return T->b_wt; }
+    __device__ static const uint16_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_wt); }
 };
 template <> struct tg_fld<2> {
     __device__ static tr_liquid_t *rec(tg_tile_rec_t *r) { return &r->liq; }
-    __device__ static const tr_liquid_t *base(const tg_tiles_t *T) { return T->b_liq; }
+    __device__ static const tr_liquid_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_liq); }
 };
 template <> struct tg_fld<3> {
     __device__ static uint8_t *rec(tg_tile_rec_t *r) { return &r->vis; }
-    __device__ static const uint8_t *base(const tg_tiles_t *T) { return T->b_vis; }
+    __device__ static const uint8_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_vis); }
 };
 template <> struct tg_fld<4> {
     __device__ static tr_tile_state_t *rec(tg_tile_rec_t *r) { return &r->st; }
-    __device__ static const tr_tile_state_t *base(const tg_tiles_t *T) { return T->b_st; }
+    __device__ static const tr_tile_state_t *base(const tg_tiles_t *T) { return tg_ro(&T->b_st); }
 };
 
 /* Where element i of column p is read from / written to. */
