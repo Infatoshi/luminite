@@ -430,6 +430,7 @@ static int sroller_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 20795u) * 0.05f;
                     if (v && v->kind == TR_CK_KIND_VEC2)
                         v->u.vec2.y += ay;
+                    tr_tick_gore_slot_load(sim, gs);
                 }
             }
         }

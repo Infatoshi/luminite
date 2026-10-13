@@ -198,6 +198,7 @@ int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
         ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52698u) * 0.05f;
         if (v && v->kind == TR_CK_KIND_VEC2)
             v->u.vec2.y += ay;
+        tr_tick_gore_slot_load(sim, gs);
     }
     return TR_TICK_OK;
 }
@@ -357,6 +358,7 @@ int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
         ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52738u) * 0.05f;
         if (v && v->kind == TR_CK_KIND_VEC2)
             v->u.vec2.y += ay;
+        tr_tick_gore_slot_load(sim, gs);
     }
     return TR_TICK_OK;
 }

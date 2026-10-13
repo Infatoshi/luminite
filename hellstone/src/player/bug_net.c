@@ -59,6 +59,7 @@ static int poof_of_smoke(tr_tick_sim_t *sim, float px, float py)
         if (!f || f->kind != TR_CK_KIND_F32)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "PoofOfSmoke gore scale Utils.cs:649");
         f->u.f32 = 0.7f;
+        tr_tick_gore_slot_load(sim, gs);
         rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
         if (rc == TR_TICK_OK)
             rc = tr_npc_gore_set_vec2(sim, gs, "velocity", vx * 0.5f, vy * 0.5f);

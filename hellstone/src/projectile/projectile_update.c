@@ -9340,6 +9340,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                         }
                     }
                 }
+                tr_tick_gore_slot_load(sim, gs);
             }
         }
     } else if (proj->type == 920 || proj->type == 921 || proj->type == 926) {
