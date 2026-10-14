@@ -10988,3 +10988,39 @@ gives 77,544 at 4 and 71,042 at 2: past about 8 warps per SM more warps do
 not help. Default is now 4. full_gpu RESULTS "-" times pass 1 only
 (no replay, no results file).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-14: GPU field-lookup caches (2.05x), collision reads, in-kernel profilers; 238,000 world-ticks/s
+
+Commits 64b3a18d (caches, profilers), 83119ebe (collision), fe0026d2.
+
+ncu at 2,560 worlds, 4 per warp (before the caches): 15.4% of issue slots
+used, 1.93 active warps per scheduler (255 registers, 8 warps per SM),
+0.16 eligible, 12.6 cycles per instruction of which 54% waiting on L1, 3.87
+of 4 threads active per warp, 3.31 million thread instructions per
+world-tick. Latency-bound, not divergence- or bandwidth-bound. ncu's
+per-function source view put 80% of instructions in strcmp and
+tr_ck_obj_field_fast; with -rdc it misattributes code ranges, so the split
+now comes from inside the kernel: -DTG_TPROF (hellstone's tprof phase
+markers as per-world clock64 counters) and gen_full TG_FPROF_DIRS with
+-DTG_FPROF_ON (inclusive cycles and calls per function).
+
+The function counters found it: gen_full replaced tr_ck_obj_field_fast
+and tr_ck_section_field_fast with uncached scans on the device, so 619
+save-tree field lookups by name per world-tick (armor refreshes, item
+fields) cost about 42,000 cycles each, half the GPU tick. With the caches
+per world (ENV_GLOBALS, 256 entries) the device runs the CPU's cached code:
+107,775 to 220,638 world-ticks/s. Collision then read each tile once per
+loop body: 219,741 to 238,279.
+
+After both (ncu, 30 ticks): 0.73 million thread instructions per
+world-tick (4.5x fewer), 23 cycles per instruction (72% waiting on L1),
+8.4% of issue slots, DRAM 0.94 MB per world-tick (about as before) at 23%
+of bandwidth. The kernel is now memory-bound on per-world data that does
+not stay in the 6 MB L2. Phase split (clock64, 237,425 world-ticks/s):
+player 39.9%, world update 24.3% (liquid 4.8%; chest frames walk every
+chest every tick), NPCs 7.2%, dust 5.6%, projectiles 4.7%, items 4.1%.
+A 128-register cap is within noise; one Anvil core runs the headless tick
+in 27.3 us (36,600 world-ticks/s), so the 3090 is worth about 6.5 cores,
+up from about 4 at the start of the day.
+<!-- /ai -->
