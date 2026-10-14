@@ -10,6 +10,11 @@
  * fail-closed site). Pass 2 reruns every env from the blob for exactly its
  * complete ticks and writes the sims and world hashes to RESULTS for
  * `full_cpu cmp`. Prints the stop sites by count.
+ *
+ * FP_DEVRESET=N: after the upload, run N scripted ticks, then put every env
+ * back with the training env's device reset (fg_reset_launch) before the
+ * run, so `full_cpu cmp` checks that reset byte for byte. FG_NO_MAIN
+ * leaves out main (fg_env.cu includes this file).
  */
 #include "tg_full_pre.h"
 #include <cuda.h>
@@ -793,6 +798,7 @@ struct Dev {
     std::vector<uint8_t> shared_pristine;
     uint8_t *lq_dirty = nullptr;   /* per env: a tile changed (tg_tiles.h) */
     fp_lq_t lq = {};               /* shared liquid (fp_liq.h); lq.sync null: off */
+    std::vector<void *> pool_dev;  /* per env, per blob pool: its device copy (env-major) */
 };
 
 /* Shared tree: each private block's offset in an env's private buffer,
@@ -1181,9 +1187,13 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         k_reloc<<<64, 256>>>((uint64_t *)&d.cks[i], bl.ck.size() / 8, rd);
         CK(cudaGetLastError());
         /* Side pools may hold tree pointers too (rebased the same way). */
-        for (auto &pl : bl.pools) {
+        if (d.pool_dev.size() < (size_t)n * bl.pools.size())
+            d.pool_dev.resize((size_t)n * bl.pools.size());
+        for (size_t q = 0; q < bl.pools.size(); q++) {
+            auto &pl = bl.pools[q];
             void *dp;
             CK(led_malloc((void **)&dp, pl.second.size(), "dp"));
+            d.pool_dev[(size_t)i * bl.pools.size() + q] = dp;
             CK(led_memcpy(dp, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice, "dp"));
             k_reloc<<<64, 256>>>((uint64_t *)dp, pl.second.size() / 8, rd);
             s->pool_ptr[pl.first] = dp;
@@ -1331,6 +1341,295 @@ __global__ void k_seed(tr_tick_sim_t *const *sims, int n, int seed0, int scene_c
     sims[i]->scene_scan_cache = scene_cache;
 }
 
+/* Device reset (training mode, stardust/world/fg_env.cu; FP_DEVRESET in
+ * main checks it): a world flagged in need[] gets back the state upload()
+ * and k_seed give it, from device templates, without the host. The
+ * templates are the blob's bytes before relocation (the sim with its pool
+ * pointers cleared, the checkpoint struct, the world's packed private
+ * tree blocks, the side pools); each world copies them and rebases every
+ * pointer word with its own Reloc, as upload() does. Shared pieces (sim
+ * granules, the tree, the base world) are never written, so they need
+ * nothing. The world's changed tiles, side pools from the device heap,
+ * scratch globals and shared-liquid state are cleared. */
+__device__ void tg_envzero_all(int t);
+
+struct fg_reset_t {
+    const uint8_t *sim0;        /* the sim as upload() writes it, before the per-world pointers */
+    const uint64_t *spans;      /* the world's own sim bytes: [lo, hi) pairs */
+    int nspans;
+    const uint8_t *ck0;         /* checkpoint struct (blob bytes) */
+    size_t ck_bytes;
+    const uint8_t *priv0;       /* the private tree blocks, packed (g_pdst) */
+    size_t priv_bytes;
+    int npools;
+    const int32_t *pool_id;     /* blob pool ids */
+    const uint8_t *const *pool0;/* blob pool bytes */
+    const uint64_t *pool_bytes;
+    void *const *pool_dev;      /* per world, per blob pool: its device copy */
+    unsigned long long blob_mask;
+    const Reloc *rel;           /* per world, device block map */
+    tr_tick_checkpoint_t *cks;
+    uint8_t *const *arenas;     /* per world: its private blocks */
+    tg_tiles_t *tiles;          /* device tile tables */
+    int scene_cache;
+};
+
+__device__ static void fg_copy8(uint8_t *dst, const uint8_t *src, size_t n)
+{
+    size_t w = n / 8;
+    for (size_t k = threadIdx.x; k < w; k += blockDim.x)
+        ((uint64_t *)dst)[k] = ((const uint64_t *)src)[k];
+    for (size_t k = w * 8 + threadIdx.x; k < n; k += blockDim.x)
+        dst[k] = src[k];
+}
+
+__device__ static void fg_reloc8(uint8_t *p, size_t n, const Reloc &r)
+{
+    for (size_t k = threadIdx.x; k < n / 8; k += blockDim.x)
+        ((uint64_t *)p)[k] = reloc_word(r, ((uint64_t *)p)[k]);
+}
+
+__device__ static void fg_zero4(void *p, size_t n)
+{
+    for (size_t k = threadIdx.x; k < n / 4; k += blockDim.x)
+        ((uint32_t *)p)[k] = 0u;
+}
+
+/* One block per world: the copies. */
+__global__ void k_reset_copy(tr_tick_sim_t *const *sims, int n, const uint8_t *need, fg_reset_t R)
+{
+    int e = blockIdx.x;
+    if (e >= n || !need[e])
+        return;
+    tr_tick_sim_t *s = sims[e];
+    const Reloc &r = R.rel[e];
+    if (threadIdx.x == 0)
+        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
+            if (s->pool_ptr[k] && !((R.blob_mask >> k) & 1ull))
+                free(s->pool_ptr[k]);
+            s->pool_ptr[k] = nullptr;
+        }
+    __syncthreads();
+    for (int q = 0; q < R.nspans; q++) {
+        size_t lo = R.spans[2 * q], hi = R.spans[2 * q + 1];
+        fg_copy8((uint8_t *)s + lo, R.sim0 + lo, hi - lo);
+    }
+    fg_copy8((uint8_t *)&R.cks[e], R.ck0, R.ck_bytes);
+    fg_copy8(R.arenas[e], R.priv0, R.priv_bytes);
+    for (int q = 0; q < R.npools; q++)
+        fg_copy8((uint8_t *)R.pool_dev[(size_t)e * R.npools + q], R.pool0[q], R.pool_bytes[q]);
+    fg_zero4(tg_tc.slots + (size_t)e * tg_tc.cap, sizeof(tg_tile_slot_t) * tg_tc.cap);
+    fg_zero4(tg_tc.chunk + (size_t)e * tg_tc.chunk_n, tg_tc.chunk_n);
+    fg_zero4(tg_tc.lslots + (size_t)e * tg_tc.lcap, sizeof(tg_liq_slot_t) * tg_tc.lcap);
+    __syncthreads();
+    fg_reloc8((uint8_t *)&R.cks[e], R.ck_bytes, r);
+    fg_reloc8(R.arenas[e], R.priv_bytes, r);
+    for (int q = 0; q < R.npools; q++)
+        fg_reloc8((uint8_t *)R.pool_dev[(size_t)e * R.npools + q], R.pool_bytes[q], r);
+    if (threadIdx.x == 0) {
+        s->ck = (tr_tick_checkpoint_t *)reloc_word(r, (uint64_t)s->ck);
+        for (size_t q = 0; q < sizeof(s->world_bind_fp) / sizeof(s->world_bind_fp[0]); q++)
+            s->world_bind_fp[q] = (tr_ck_field_t *)reloc_word(r, (uint64_t)s->world_bind_fp[q]);
+        for (int q = 0; q < R.npools; q++)
+            s->pool_ptr[R.pool_id[q]] = R.pool_dev[(size_t)e * R.npools + q];
+        R.tiles[e].n = 0;
+        R.tiles[e].ln = 0;
+    }
+}
+
+/* One thread per world, the launch shape of k_run (the scratch globals
+ * and tile tables are found by thread index): what k_seed does, and the
+ * per-world run state. seed_hash 0: main_rand seed is seed0 + e (k_seed's);
+ * else a hash of (seed0, e, episode[e]). */
+__global__ void k_reset_seed(tr_tick_sim_t *const *sims, int n, const uint8_t *need, int seed0, int seed_hash,
+                             const uint32_t *episode, int scene_cache)
+{
+    int e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n || !need[e])
+        return;
+    tr_tick_sim_t *s = sims[e];
+    tg_envzero_all(e);
+    tg_envinit_all(e);
+    tr_collision_set_live_tables(s->world.tile_solid, s->world.tile_solid_top);
+    tr_item_ammo_prop_fresh_reset();
+    int32_t seed = seed0 + e;
+    if (seed_hash)
+        seed = (int32_t)(fp_hash((uint32_t)seed0 * 0x9e3779b9u ^ (uint32_t)e, episode ? episode[e] : 0u) & 0x7fffffffu);
+    tr_rng_stream_seed(&s->main_rand, seed);
+    s->main_rand.verify = 0;
+    s->main_rand.calls = nullptr;
+    s->scene_scan_cache = scene_cache;
+    if (tg_lq.sync) {
+        tg_lq.sync[e] = 1;
+        tg_lq.step[e] = 0;
+    }
+    tg_tc.lq_dirty[e] = 0;
+    tg_cold_site[e] = 0;
+    tg_fail_site[e] = 0;
+}
+
+/* The templates on the device (once). Needs the shared tree (PBLK). */
+static fg_reset_t fg_reset_setup(const Blob &bl, Dev &d, int n, int scene_cache)
+{
+    fg_reset_t R;
+    memset(&R, 0, sizeof(R));
+    if (!d.shared) {
+        fprintf(stderr, "device reset needs a shared-tree blob (FP_TREE_SHARED=1 export)\n");
+        exit(1);
+    }
+    std::vector<uint8_t> host(bl.sim);
+    tr_tick_sim_t *hs = (tr_tick_sim_t *)host.data();
+    hs->scene_scan_cache = 0;
+    for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++)
+        hs->pool_ptr[k] = nullptr;
+    uint8_t *p;
+    CK(led_malloc((void **)&p, host.size(), "reset: sim template"));
+    CK(led_memcpy(p, host.data(), host.size(), cudaMemcpyHostToDevice, "reset: sim template"));
+    R.sim0 = p;
+    std::vector<uint64_t> sp;
+    size_t at = 0;
+    std::vector<std::pair<size_t, size_t>> sh(d.sim_shared);
+    std::sort(sh.begin(), sh.end());
+    for (auto &x : sh) {
+        if (x.first > at) {
+            sp.push_back(at);
+            sp.push_back(x.first);
+        }
+        at = std::max(at, x.second);
+    }
+    if (at < host.size()) {
+        sp.push_back(at);
+        sp.push_back(host.size());
+    }
+    uint64_t *dsp;
+    CK(led_malloc((void **)&dsp, sizeof(uint64_t) * sp.size(), "reset: sim spans"));
+    CK(led_memcpy(dsp, sp.data(), sizeof(uint64_t) * sp.size(), cudaMemcpyHostToDevice, "reset: sim spans"));
+    R.spans = dsp;
+    R.nspans = (int)(sp.size() / 2);
+    CK(led_malloc((void **)&p, bl.ck.size(), "reset: checkpoint template"));
+    CK(led_memcpy(p, bl.ck.data(), bl.ck.size(), cudaMemcpyHostToDevice, "reset: checkpoint template"));
+    R.ck0 = p;
+    R.ck_bytes = bl.ck.size();
+    {
+        std::vector<uint8_t> pp(g_priv_bytes, 0);
+        for (size_t q = 0; q < g_pdst.size(); q++)
+            memcpy(pp.data() + g_pdst[q], bl.arena.data() + bl.priv[2 * q],
+                   (size_t)(bl.priv[2 * q + 1] - bl.priv[2 * q]));
+        CK(led_malloc((void **)&p, pp.size(), "reset: private tree template"));
+        CK(led_memcpy(p, pp.data(), pp.size(), cudaMemcpyHostToDevice, "reset: private tree template"));
+        R.priv0 = p;
+        R.priv_bytes = pp.size();
+    }
+    R.npools = (int)bl.pools.size();
+    {
+        std::vector<int32_t> ids;
+        std::vector<const uint8_t *> pz;
+        std::vector<uint64_t> by;
+        for (auto &pl : bl.pools) {
+            ids.push_back(pl.first);
+            CK(led_malloc((void **)&p, pl.second.size(), "reset: pool templates"));
+            CK(led_memcpy(p, pl.second.data(), pl.second.size(), cudaMemcpyHostToDevice, "reset: pool templates"));
+            pz.push_back(p);
+            by.push_back(pl.second.size());
+            R.blob_mask |= 1ull << pl.first;
+        }
+        int32_t *a;
+        const uint8_t **b;
+        uint64_t *c;
+        void **pd;
+        size_t m = std::max<size_t>(1, ids.size());
+        CK(led_malloc((void **)&a, sizeof(int32_t) * m, "reset: pool table"));
+        CK(led_malloc((void **)&b, sizeof(void *) * m, "reset: pool table"));
+        CK(led_malloc((void **)&c, sizeof(uint64_t) * m, "reset: pool table"));
+        CK(led_malloc((void **)&pd, sizeof(void *) * std::max<size_t>(1, d.pool_dev.size()), "reset: pool table"));
+        if (!ids.empty()) {
+            CK(led_memcpy(a, ids.data(), sizeof(int32_t) * ids.size(), cudaMemcpyHostToDevice, "reset: pool table"));
+            CK(led_memcpy(b, pz.data(), sizeof(void *) * ids.size(), cudaMemcpyHostToDevice, "reset: pool table"));
+            CK(led_memcpy(c, by.data(), sizeof(uint64_t) * ids.size(), cudaMemcpyHostToDevice, "reset: pool table"));
+            CK(led_memcpy(pd, d.pool_dev.data(), sizeof(void *) * d.pool_dev.size(), cudaMemcpyHostToDevice,
+                          "reset: pool table"));
+        }
+        R.pool_id = a;
+        R.pool0 = b;
+        R.pool_bytes = c;
+        R.pool_dev = pd;
+    }
+    {
+        std::vector<Reloc> rel(d.relocs);
+        for (auto &x : rel) {
+            x.pb = g_pb_dev;
+            x.pdst = g_pdst_dev;
+        }
+        Reloc *dr;
+        CK(led_malloc((void **)&dr, sizeof(Reloc) * (size_t)n, "reset: relocs"));
+        CK(led_memcpy(dr, rel.data(), sizeof(Reloc) * (size_t)n, cudaMemcpyHostToDevice, "reset: relocs"));
+        R.rel = dr;
+        uint8_t **ar;
+        CK(led_malloc((void **)&ar, sizeof(uint8_t *) * (size_t)n, "reset: arenas"));
+        CK(led_memcpy(ar, d.arenas.data(), sizeof(uint8_t *) * (size_t)n, cudaMemcpyHostToDevice, "reset: arenas"));
+        R.arenas = ar;
+    }
+    R.cks = d.cks;
+    R.tiles = d.d_tiles;
+    R.scene_cache = scene_cache;
+    return R;
+}
+
+/* Reset the flagged worlds (bs worlds per block, as k_run). */
+static void fg_reset_launch(const fg_reset_t &R, Dev &d, int n, const uint8_t *need, int seed0, int seed_hash,
+                            const uint32_t *episode, int bs, cudaStream_t st)
+{
+    k_reset_copy<<<n, 256, 0, st>>>(d.sims, n, need, R);
+    k_reset_seed<<<(n + bs - 1) / bs, bs, 0, st>>>(d.sims, n, need, seed0, seed_hash, episode, R.scene_cache);
+}
+
+/* Every env's copies of the per-call scratch globals (gen_full.py
+ * ENV_GLOBALS), one buffer for the launch. */
+static void fg_env_pool(int n, char **env_pool, size_t *env_pool_bytes)
+{
+    size_t *d_sz, sz = 0;
+    char *pool;
+    CK(led_malloc((void **)&d_sz, sizeof(size_t), "d_sz"));
+    k_envsize<<<1, 1>>>(d_sz);
+    CK(led_memcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost, "d_sz"));
+    CK(led_malloc((void **)&pool, sz * (size_t)n, "pool"));
+    CK(cudaMemset(pool, 0, sz * (size_t)n));
+    *env_pool = pool;
+    *env_pool_bytes = sz * (size_t)n;
+    k_envbind<<<1, 1>>>(pool, n);
+    CK(cudaDeviceSynchronize());
+    printf("env scratch globals: %zu KB per env\n", sz >> 10);
+}
+
+/* Shared liquid (fp_liq.h; FP_LIQ_SHARE=0 turns it off): the reference's
+ * records once, and per env its follow state. */
+static void fg_liquid_setup(const Blob &bl, Dev &d, int n)
+{
+    if (bl.lref.empty() || (getenv("FP_LIQ_SHARE") && !atoi(getenv("FP_LIQ_SHARE"))))
+        return;
+    std::vector<uint64_t> off;
+    size_t o = 0;
+    for (int32_t st = 0; st < bl.lref_nt && o + sizeof(fp_lref_hdr_t) <= bl.lref.size(); st++) {
+        fp_lref_hdr_t h;
+        memcpy(&h, bl.lref.data() + o, sizeof(h));
+        off.push_back(o);
+        o += h.bytes;
+    }
+    uint8_t *buf;
+    uint64_t *doff;
+    CK(led_malloc((void **)&buf, bl.lref.size(), "lq.buf"));
+    CK(led_memcpy(buf, bl.lref.data(), bl.lref.size(), cudaMemcpyHostToDevice, "lq.buf"));
+    CK(led_malloc((void **)&doff, sizeof(uint64_t) * (off.size() + 1), "lq.off"));
+    CK(led_memcpy(doff, off.data(), sizeof(uint64_t) * off.size(), cudaMemcpyHostToDevice, "lq.off"));
+    d.lq.buf = buf;
+    d.lq.off = doff;
+    d.lq.nt = (int32_t)off.size();
+    CK(led_malloc((void **)&d.lq.sync, (size_t)n, "lq.sync"));
+    CK(led_malloc((void **)&d.lq.step, sizeof(int32_t) * (size_t)n, "lq.step"));
+    CK(cudaMemcpyToSymbol(tg_lq, &d.lq, sizeof(d.lq)));
+    printf("liquid: shared reference of %d steps (%zu KB, once)\n", d.lq.nt, bl.lref.size() >> 10);
+}
+
 static std::map<int, std::string> cold_names(const char *path)
 {
     std::map<int, std::string> m;
@@ -1350,6 +1649,7 @@ static std::map<int, std::string> cold_names(const char *path)
     return m;
 }
 
+#ifndef FG_NO_MAIN
 int main(int argc, char **argv)
 {
     if (argc < 3) {
@@ -1363,6 +1663,7 @@ int main(int argc, char **argv)
      * state is no longer exact after the first one); prints the sites by
      * hits and stops after pass 1. */
     int census = getenv("FP_CENSUS") ? atoi(getenv("FP_CENSUS")) : 0;
+    int devreset = getenv("FP_DEVRESET") ? atoi(getenv("FP_DEVRESET")) : -1;
     Blob bl;
     load_blob(argv[1], bl);
     if (getenv("FP_DEBUG")) {
@@ -1402,47 +1703,8 @@ int main(int argc, char **argv)
 
     char *env_pool = nullptr;
     size_t env_pool_bytes = 0;
-    {
-        /* Every env's copies of the per-call scratch globals (gen_full.py
-         * ENV_GLOBALS), one buffer for the launch. */
-        size_t *d_sz, sz = 0;
-        char *pool;
-        CK(led_malloc((void **)&d_sz, sizeof(size_t), "d_sz"));
-        k_envsize<<<1, 1>>>(d_sz);
-        CK(led_memcpy(&sz, d_sz, sizeof(size_t), cudaMemcpyDeviceToHost, "d_sz"));
-        CK(led_malloc((void **)&pool, sz * (size_t)n, "pool"));
-        CK(cudaMemset(pool, 0, sz * (size_t)n));
-        env_pool = pool;
-        env_pool_bytes = sz * (size_t)n;
-        k_envbind<<<1, 1>>>(pool, n);
-        CK(cudaDeviceSynchronize());
-        printf("env scratch globals: %zu KB per env\n", sz >> 10);
-    }
-    if (!bl.lref.empty() && !(getenv("FP_LIQ_SHARE") && !atoi(getenv("FP_LIQ_SHARE")))) {
-        /* Shared liquid (fp_liq.h; FP_LIQ_SHARE=0 turns it off): the
-         * reference's records once, and per env its follow state. */
-        std::vector<uint64_t> off;
-        size_t o = 0;
-        for (int32_t st = 0; st < bl.lref_nt && o + sizeof(fp_lref_hdr_t) <= bl.lref.size(); st++) {
-            fp_lref_hdr_t h;
-            memcpy(&h, bl.lref.data() + o, sizeof(h));
-            off.push_back(o);
-            o += h.bytes;
-        }
-        uint8_t *buf;
-        uint64_t *doff;
-        CK(led_malloc((void **)&buf, bl.lref.size(), "lq.buf"));
-        CK(led_memcpy(buf, bl.lref.data(), bl.lref.size(), cudaMemcpyHostToDevice, "lq.buf"));
-        CK(led_malloc((void **)&doff, sizeof(uint64_t) * (off.size() + 1), "lq.off"));
-        CK(led_memcpy(doff, off.data(), sizeof(uint64_t) * off.size(), cudaMemcpyHostToDevice, "lq.off"));
-        d.lq.buf = buf;
-        d.lq.off = doff;
-        d.lq.nt = (int32_t)off.size();
-        CK(led_malloc((void **)&d.lq.sync, (size_t)n, "lq.sync"));
-        CK(led_malloc((void **)&d.lq.step, sizeof(int32_t) * (size_t)n, "lq.step"));
-        CK(cudaMemcpyToSymbol(tg_lq, &d.lq, sizeof(d.lq)));
-        printf("liquid: shared reference of %d steps (%zu KB, once)\n", d.lq.nt, bl.lref.size() >> 10);
-    }
+    fg_env_pool(n, &env_pool, &env_pool_bytes);
+    fg_liquid_setup(bl, d, n);
 #ifdef TG_FPROF_ON
     unsigned long long *fp_dev;
     size_t fp_bytes = sizeof(unsigned long long) * 2 * TG_FPROF_N * (size_t)n;
@@ -1496,6 +1758,26 @@ int main(int argc, char **argv)
         }
         k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
         CK(cudaGetLastError());
+        if (devreset >= 0) {
+            /* FP_DEVRESET=N: run N scripted ticks, then put every env back
+             * with the device reset (fg_reset_launch) before the measured
+             * run, so the parity check covers the training env's reset. */
+            if (devreset > 0) {
+                k_run<<<(n + bs - 1) / bs, bs>>>(d.sims, n, devreset, nullptr, d_done, d_rc);
+                CK(cudaGetLastError());
+                CK(cudaDeviceSynchronize());
+            }
+            fg_reset_t R = fg_reset_setup(bl, d, n, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
+            uint8_t *need;
+            CK(cudaMalloc((void **)&need, (size_t)n));
+            CK(cudaMemset(need, 1, (size_t)n));
+            fg_reset_launch(R, d, n, need, seed0, 0, nullptr, bs, 0);
+            CK(cudaGetLastError());
+            CK(cudaDeviceSynchronize());
+            CK(cudaFree(need));
+            if (pass == 1)
+                printf("device reset: every env reset after %d scripted ticks\n", devreset);
+        }
         std::vector<uint8_t> sim_pristine;
         for (auto &sp : d.sim_shared) {
             size_t o = sim_pristine.size();
@@ -1752,3 +2034,4 @@ int main(int argc, char **argv)
     led_print(n);
     return 0;
 }
+#endif /* FG_NO_MAIN */

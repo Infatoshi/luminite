@@ -630,10 +630,12 @@ def emit_file(path, its, is_header):
     if env_names:
         uid = len(units) + 1
         out.append("#ifdef __CUDACC__\n__device__ size_t tg_envsize_%d(void)\n{\n    return %s;\n}\n"
-                   "__device__ char *tg_envbind_%d(char *p, int n)\n{\n%s    return p;\n}\n#endif" % (
+                   "__device__ char *tg_envbind_%d(char *p, int n)\n{\n%s    return p;\n}\n"
+                   "__device__ void tg_envzero_%d(int t)\n{\n%s}\n#endif" % (
                        uid, " + ".join("((sizeof(%s) + 15) & ~(size_t)15)" % nm for nm in env_names), uid,
                        "".join("    %s_dv = (decltype(%s_dv))p;\n    p += ((sizeof(%s) + 15) & ~(size_t)15) * (size_t)n;\n"
-                               % (nm, nm, nm) for nm in env_names)))
+                               % (nm, nm, nm) for nm in env_names), uid,
+                       "".join("    memset((void *)&%s_dv[t], 0, sizeof(%s));\n" % (nm, nm) for nm in env_names)))
         ENV_UNITS.append(uid)
     if env_inits:
         # this env's copies of the initialized scratch globals, from
@@ -711,12 +713,15 @@ write_if_changed(os.path.join(OUT, "hs", "envinit.cu"),
                  + "__device__ void tg_envinit_all(int t)\n{\n"
                  + "".join("    tg_envinit_%d(t);\n" % u for u in ENV_INITS) + "}\n"
                  + "".join("__device__ size_t tg_envsize_%d(void);\n__device__ char *tg_envbind_%d(char *p, int n);\n"
-                           % (u, u) for u in ENV_UNITS)
+                           "__device__ void tg_envzero_%d(int t);\n" % (u, u, u) for u in ENV_UNITS)
                  + "/* Bytes of one env's scratch globals, and binding n envs' copies to a buffer. */\n"
                  + "__device__ size_t tg_envsize_all(void)\n{\n    return 0"
                  + "".join("\n        + tg_envsize_%d()" % u for u in ENV_UNITS) + ";\n}\n"
                  + "__device__ void tg_envbind_all(char *p, int n)\n{\n"
-                 + "".join("    p = tg_envbind_%d(p, n);\n" % u for u in ENV_UNITS) + "}\n")
+                 + "".join("    p = tg_envbind_%d(p, n);\n" % u for u in ENV_UNITS) + "}\n"
+                 + "/* Zero env t's copies (a training env's reset; tg_envinit_all after). */\n"
+                 + "__device__ void tg_envzero_all(int t)\n{\n"
+                 + "".join("    tg_envzero_%d(t);\n" % u for u in ENV_UNITS) + "}\n")
 units.append("envinit")
 write_if_changed(os.path.join(OUT, "units.txt"), "\n".join(units) + "\n")
 write_if_changed(os.path.join(OUT, "fprof.h"), "#define TG_FPROF_N %d\n" % max(1, len(fprof_names)))

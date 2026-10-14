@@ -33,8 +33,10 @@ inc="-I$here -I$gen/hs/include -I$gen/hs/src/tick -I$gen/hs/src/collision -I$gen
 make -s -j"${JOBS:-24}" -f "$obj/Makefile" units
 echo "units: $(ls "$obj"/*.log | wc -l) logs, $(grep -l ' error' "$obj"/*.log | wc -l) with errors"
 if [ $# -ge 2 ]; then
-    $nv $inc -dc "$1" -o "$obj/main.o"
+    # MAIN_FLAGS: extra flags for MAIN only (fg_env.cu: -DFG_ENV_MAIN).
+    main_o="$obj/main-$(basename "$2").o"
+    $nv $inc ${MAIN_FLAGS:-} -dc "$1" -o "$main_o"
     objs="$(sed "s#^#$obj/#; s#\$#.o#" "$gen/units.txt" | while read -r o; do [ -f "$o" ] && echo "$o"; done)"
-    nvcc -arch="$arch" -rdc=true "$obj/main.o" $objs -o "$2" -lcuda -lcrypto -lzstd -lm -lpthread -Xlinker --unresolved-symbols=ignore-in-object-files
+    nvcc -arch="$arch" -rdc=true "$main_o" $objs -o "$2" -lcuda -lcrypto -lzstd -lm -lpthread -Xlinker --unresolved-symbols=ignore-in-object-files
     echo "built $2"
 fi
