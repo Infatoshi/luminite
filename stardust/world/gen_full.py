@@ -319,17 +319,6 @@ OVERRIDES = {
     "tr_tick_dirty_bind": "(void)sim; return;",
     "tr_tick_dirty_unbind": "return;",
     "tr_tick_dirty_xy": "(void)x; (void)y; return;",
-    # checkpoint.c: the name-lookup caches are thread-local accelerators
-    # checked by name; the device takes the scan they fall back to (the same
-    # first match).
-    "tr_ck_obj_field_fast": "int32_t i; if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL; "
-                            "for (i = 0; i < obj->n; i++) if (obj->u.object.names[i] "
-                            "&& strcmp(obj->u.object.names[i], name) == 0) return &obj->u.object.fields[i]; "
-                            "return NULL;",
-    "tr_ck_section_field_fast": "int32_t i; if (!sec || !name) return NULL; "
-                                "for (i = 0; i < sec->field_count; i++) if (sec->fields[i].name "
-                                "&& strcmp(sec->fields[i].name, name) == 0) return &sec->fields[i]; "
-                                "return NULL;",
     # tick_sim.c: the per-sim side pools, from the device heap (calloc on
     # the host). The same lookup and size check.
     "tr_tick_sim_pool": "if (!sim || id < 0 || id >= TR_TICK_SIM_POOL_IDS || size == 0) return NULL; "
@@ -362,6 +351,10 @@ def cold_file(path):
 # global. The name must be reset within the tick before it is read.
 ENV_GLOBALS = {
     "s_players", "s_npcs", "s_sleepers",  # sitting.c anchors, cleared in DoUpdate
+    # checkpoint.c's name-lookup caches (checked by name pointer before use):
+    # per world, since tree and section addresses differ between worlds; the
+    # GPU build sizes the field cache with TR_CK_FIELD_CACHE
+    "g_ck_field_cache", "g_ck_sec_cache",
     # hurt.c: the Hurt call's context, set by the caller and reset to these
     # initial values after every Hurt
     "s_hurt_incoming_mul", "s_hurt_source_mul", "s_hurt_pvp", "s_hurt_death_player",
@@ -517,6 +510,13 @@ def col_locals(body):
     return body
 
 
+# TG_FPROF_DIRS=src/player,src/collision: time every non-inline function
+# defined under those directories (gen/fprof.h, gen/fprof_names.txt).
+FPROF_DIRS = [d for d in os.environ.get("TG_FPROF_DIRS", "").split(",") if d]
+fprof_names = []
+CUR_FILE = ""
+
+
 def emit_fn(name, text, tables, cold_ok=True, whole_cold=False):
     text = text[:text.find("{")] + col_locals(text[text.find("{"):]) if "{" in text else text
     head = fn_head(text)
@@ -531,6 +531,11 @@ def emit_fn(name, text, tables, cold_ok=True, whole_cold=False):
     if is_variadic(head):
         return "#ifndef __CUDA_ARCH__\n%s\n#endif" % text
     head_hd = "TG_HD " + head.strip()
+    if FPROF_DIRS and any(CUR_FILE.startswith(d) for d in FPROF_DIRS) and "{" in body \
+            and not re.search(r"\binline\b", head):
+        # TG_FPROF_DIRS: a scoped cycle counter first in the body (-DTG_FPROF_ON)
+        body = body.replace("{", "{ TG_FPROF(%d);" % len(fprof_names), 1)
+        fprof_names.append(name)
     if name in OVERRIDES:
         inner = drop_local_static_const(tg_t(body, tables)).strip()[1:-1]
         return "%s {\n#ifdef __CUDA_ARCH__\n%s\n#else\n%s\n#endif\n}" % (head_hd, OVERRIDES[name], inner)
@@ -572,6 +577,8 @@ def tg_t_twin(text, tables):
 
 
 def emit_file(path, its, is_header):
+    global CUR_FILE
+    CUR_FILE = rel(path)
     env_inits = []
     env_names = []
     local_tables = set(file_tables.get(path, set()))
@@ -709,6 +716,8 @@ write_if_changed(os.path.join(OUT, "hs", "envinit.cu"),
                  + "".join("    p = tg_envbind_%d(p, n);\n" % u for u in ENV_UNITS) + "}\n")
 units.append("envinit")
 write_if_changed(os.path.join(OUT, "units.txt"), "\n".join(units) + "\n")
+write_if_changed(os.path.join(OUT, "fprof.h"), "#define TG_FPROF_N %d\n" % max(1, len(fprof_names)))
+write_if_changed(os.path.join(OUT, "fprof_names.txt"), "".join("%d %s\n" % (k, n) for k, n in enumerate(fprof_names)))
 write_if_changed(os.path.join(OUT, "cold_sites.txt"),
                  "".join("%d %s %s\n" % c for c in cold_sites))
 print("gen_full: %d units, %d reachable functions, %d cold, %d extern tables"

@@ -2177,7 +2177,10 @@ const char *tr_ck_nested_layout_blocker(void)
  * wire type carry the layout's interned names in layout order, so the first
  * match is the same index in all of them. Anything else (objects built with
  * other strings, a cache collision) takes the scan. */
-enum { CK_FIELD_CACHE = 4096 };
+#ifndef TR_CK_FIELD_CACHE
+#define TR_CK_FIELD_CACHE 4096 /* power of two; the GPU build keeps a smaller one per world */
+#endif
+enum { CK_FIELD_CACHE = TR_CK_FIELD_CACHE };
 typedef struct {
     const char *type;
     const char *name;

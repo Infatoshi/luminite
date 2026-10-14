@@ -89,6 +89,28 @@ __device__ int tg_liq_follow(struct tr_tick_sim *sim, int *rc);
 __device__ void tg_liq_touch(struct tr_tick_sim *sim);
 #define TG_LIQ_FOLLOW(sim, rcp) tg_liq_follow((sim), (rcp))
 #define TG_LIQ_TOUCH(sim) tg_liq_touch(sim)
+#ifdef TG_FPROF_ON
+/* -DTG_FPROF_ON with gen_full TG_FPROF_DIRS: inclusive cycles and calls per
+ * timed function, per world (full_gpu.cu prints them). */
+__device__ void tg_fprof_add(int id, unsigned long long dt);
+struct tg_fprof_scope {
+    int id;
+    unsigned long long t0;
+    __device__ tg_fprof_scope(int i) : id(i), t0((unsigned long long)clock64()) {}
+    __device__ ~tg_fprof_scope() { tg_fprof_add(id, (unsigned long long)clock64() - t0); }
+};
+#define TG_FPROF(id) tg_fprof_scope tg_fprof_s_((id))
+#endif
+#ifdef TG_TPROF
+/* -DTG_TPROF: hellstone's tprof phase markers (tick_profile.h) become
+ * per-world clock64 counters (full_gpu.cu prints them). */
+__device__ void tg_tprof(int id, int end);
+#define TG_TPROF_BEGIN(id) tg_tprof((id), 0)
+#define TG_TPROF_END(id) tg_tprof((id), 1)
+#endif
+#endif
+#ifndef TG_FPROF
+#define TG_FPROF(id) ((void)0) /* host pass, or not a TG_FPROF_ON build */
 #endif
 template <class T> __host__ __device__ T tg_cold_value(unsigned site)
 {

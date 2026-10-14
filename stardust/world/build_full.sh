@@ -13,7 +13,7 @@ opt="${OPT:--O2}"
 obj="$repo/out/world/obj-$arch${OPT:+$(echo "$OPT" | tr -d ' -')}"
 mkdir -p "$obj"
 export PATH=/usr/local/cuda/bin:$PATH
-nv="ccache nvcc -std=c++17 -x cu -rdc=true -DTR_SLIM_CAPS -arch=$arch -fmad=false $opt -Xptxas -w -w -Xcompiler -ffp-contract=off"
+nv="ccache nvcc -std=c++17 -x cu -rdc=true -DTR_SLIM_CAPS -DTR_CK_FIELD_CACHE=256 -arch=$arch -fmad=false $opt -Xptxas -w -w -Xcompiler -ffp-contract=off"
 inc="-I$here -I$gen/hs/include -I$gen/hs/src/tick -I$gen/hs/src/collision -I$gen/hs/src/world -I$repo/out/hellstone/gen"
 {
     echo "all: units"

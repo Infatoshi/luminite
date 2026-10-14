@@ -19,6 +19,7 @@
 #include "terraria/client_frame.h"
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
+#include "terraria/tick_profile.h"
 #include "fp_action.h"
 #include "fp_liq.h"
 #include "world_update_priv.h"
@@ -512,6 +513,33 @@ __global__ void k_lq_final(tr_tick_sim_t *const *sims, int n)
 #endif
 }
 
+#ifdef TG_FPROF_ON
+#include "gen/fprof.h"
+/* Per world: TG_FPROF_N (cycles, calls) pairs, one per timed function. */
+__device__ unsigned long long *tg_fp;
+__device__ void tg_fprof_add(int id, unsigned long long dt)
+{
+    unsigned long long *p = tg_fp + ((size_t)(blockIdx.x * blockDim.x + threadIdx.x) * TG_FPROF_N + id) * 2;
+    p[0] += dt;
+    p[1]++;
+}
+#endif
+#ifdef TG_TPROF
+/* Per world: TG_TPROF_SLOTS (start, total) cycle pairs; slot TPROF_N is the
+ * whole tick, TPROF_N + 1 the action. */
+enum { TG_TPROF_SLOTS = TPROF_N + 2 };
+__device__ unsigned long long *tg_tp;
+__device__ void tg_tprof(int id, int end)
+{
+    unsigned long long *p = tg_tp + ((size_t)(blockIdx.x * blockDim.x + threadIdx.x) * TG_TPROF_SLOTS + id) * 2;
+    unsigned long long now = (unsigned long long)clock64();
+    if (!end)
+        p[0] = now;
+    else
+        p[1] += now - p[0];
+}
+#endif
+
 __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_t *limit, int32_t *done,
                       int32_t *stop_rc)
 {
@@ -534,13 +562,25 @@ __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_
         stop_rc[i] = 0;
         tr_tick_action_idle(&act);
         FP_SET_ACTION(&act, i, t);
+#ifdef TG_TPROF
+        tg_tprof(TPROF_N, 0);
+#endif
         rc = tr_client_frame_before_tick(s, 0);
+#ifdef TG_TPROF
+        tg_tprof(TPROF_N + 1, 0);
+#endif
         if (rc == TR_TICK_OK)
             rc = tr_tick_apply_action(s, &act);
+#ifdef TG_TPROF
+        tg_tprof(TPROF_N + 1, 1);
+#endif
         if (rc == TR_TICK_OK) {
             tr_client_frame_after_action(s, act.mouse_left || act.use, act.mouse_right || act.interact);
             rc = tr_tick_run_in_world(s);
         }
+#ifdef TG_TPROF
+        tg_tprof(TPROF_N, 1);
+#endif
         if (rc != TR_TICK_OK || (tg_cold_site[i] && !tg_census_on))
             break;
     }
@@ -1399,6 +1439,20 @@ int main(int argc, char **argv)
         CK(cudaMemcpyToSymbol(tg_lq, &d.lq, sizeof(d.lq)));
         printf("liquid: shared reference of %d steps (%zu KB, once)\n", d.lq.nt, bl.lref.size() >> 10);
     }
+#ifdef TG_FPROF_ON
+    unsigned long long *fp_dev;
+    size_t fp_bytes = sizeof(unsigned long long) * 2 * TG_FPROF_N * (size_t)n;
+    CK(led_malloc((void **)&fp_dev, fp_bytes, "fprof"));
+    CK(cudaMemset(fp_dev, 0, fp_bytes));
+    CK(cudaMemcpyToSymbol(tg_fp, &fp_dev, sizeof(fp_dev)));
+#endif
+#ifdef TG_TPROF
+    unsigned long long *tp_dev;
+    size_t tp_bytes = sizeof(unsigned long long) * 2 * TG_TPROF_SLOTS * (size_t)n;
+    CK(led_malloc((void **)&tp_dev, tp_bytes, "tprof"));
+    CK(cudaMemset(tp_dev, 0, tp_bytes));
+    CK(cudaMemcpyToSymbol(tg_tp, &tp_dev, sizeof(tp_dev)));
+#endif
     unsigned long long blob_mask = 0;
     for (auto &pl : bl.pools)
         blob_mask |= 1ull << pl.first;
@@ -1552,6 +1606,61 @@ int main(int argc, char **argv)
                     printf("census %10llu  %s\n", e.first, names[(int)e.second].c_str());
                 return 0;
             }
+#ifdef TG_TPROF
+            {
+                /* Cycles per phase over all worlds, as a share of the whole tick. */
+                static const char *names[TG_TPROF_SLOTS] = {
+                    "load", "apply", "player", "spawn", "npc", "gore", "projectile", "item", "dust", "popup",
+                    "time", "world", "invasion", "inworld_other", "store", "digest", "digest_tiles",
+                    "digest_sections", "digest_pack", "digest_hash", "liquid", "count_tiles", "plant_alch",
+                    "overground", "underground", "sqframe", "tileframe", "grow_vines", "grow_cactus",
+                    "infection", "grass_growth", "dirty_chunks", "slots_spliced", "retain_init", "TICK", "action"};
+                std::vector<unsigned long long> h(2 * TG_TPROF_SLOTS * (size_t)n);
+                CK(led_memcpy(h.data(), tp_dev, tp_bytes, cudaMemcpyDeviceToHost, "tprof"));
+                std::vector<double> tot(TG_TPROF_SLOTS, 0.0);
+                for (int i = 0; i < n; i++)
+                    for (int k = 0; k < TG_TPROF_SLOTS; k++)
+                        tot[k] += (double)h[((size_t)i * TG_TPROF_SLOTS + k) * 2 + 1];
+                for (int k = 0; k < TG_TPROF_SLOTS; k++)
+                    if (tot[k] > 0)
+                        printf("tprof %-16s %6.2f%%  %.0f cycles per world-tick\n", names[k],
+                               100.0 * tot[k] / tot[TPROF_N], tot[k] / (double)total);
+            }
+#endif
+#ifdef TG_FPROF_ON
+            {
+                /* Inclusive cycles per timed function over all worlds, per
+                 * world-tick (gen/fprof_names.txt names the ids). */
+                std::vector<unsigned long long> h(2 * TG_FPROF_N * (size_t)n);
+                std::vector<std::pair<double, int>> v;
+                std::vector<double> calls(TG_FPROF_N, 0.0);
+                std::vector<std::string> nm(TG_FPROF_N);
+                CK(led_memcpy(h.data(), fp_dev, fp_bytes, cudaMemcpyDeviceToHost, "fprof"));
+                FILE *nf = fopen("gen/fprof_names.txt", "r");
+                char line[512];
+                while (nf && fgets(line, sizeof(line), nf)) {
+                    int id;
+                    char name[480];
+                    if (sscanf(line, "%d %479s", &id, name) == 2 && id >= 0 && id < TG_FPROF_N)
+                        nm[id] = name;
+                }
+                if (nf)
+                    fclose(nf);
+                for (int k = 0; k < TG_FPROF_N; k++) {
+                    double c = 0;
+                    for (int i = 0; i < n; i++) {
+                        c += (double)h[((size_t)i * TG_FPROF_N + k) * 2];
+                        calls[k] += (double)h[((size_t)i * TG_FPROF_N + k) * 2 + 1];
+                    }
+                    if (c > 0)
+                        v.push_back({c, k});
+                }
+                std::sort(v.rbegin(), v.rend());
+                for (size_t j = 0; j < v.size() && j < 60; j++)
+                    printf("fprof %12.0f cycles/world-tick %8.2f calls/world-tick  %s\n", v[j].first / (double)total,
+                           calls[v[j].second] / (double)total, nm[v[j].second].c_str());
+            }
+#endif
             /* RESULTS "-": timing only, no replay and no results file. */
             if (!strcmp(argv[2], "-"))
                 return 0;
