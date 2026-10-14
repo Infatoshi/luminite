@@ -26,23 +26,22 @@ int32_t tr_main_game_mode(const tr_tick_sim_t *sim)
  * absent. */
 static int nullable_bool(const tr_tick_sim_t *sim, const char *name, int *v)
 {
-    int32_t s, i;
+    int32_t s;
     if (!sim || !sim->ck)
         return 0;
     for (s = 0; s < TR_TICK_BIN_SECTION_COUNT; s++) {
-        const tr_ck_section_t *sec = &sim->ck->bin_section[s];
-        for (i = 0; i < sec->field_count; i++) {
-            const tr_ck_value_t *x;
-            if (!sec->fields[i].name || strcmp(sec->fields[i].name, name) != 0)
-                continue;
-            x = &sec->fields[i].value;
-            if (x->kind == TR_CK_KIND_NULLABLE)
-                x = x->u.inner;
-            if (!x || x->kind != TR_CK_KIND_BOOL)
-                return 0;
-            *v = x->b ? 1 : 0;
-            return 1;
-        }
+        /* the first section that has the field */
+        const tr_ck_field_t *fl = tr_tick_ck_bin_field(sim->ck, s, name);
+        const tr_ck_value_t *x;
+        if (!fl)
+            continue;
+        x = &fl->value;
+        if (x->kind == TR_CK_KIND_NULLABLE)
+            x = x->u.inner;
+        if (!x || x->kind != TR_CK_KIND_BOOL)
+            return 0;
+        *v = x->b ? 1 : 0;
+        return 1;
     }
     return 0;
 }

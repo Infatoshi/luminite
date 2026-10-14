@@ -1566,23 +1566,17 @@ static const char k_int2d[] =
 
 static tr_ck_value_t *preview_ck_data(tr_tick_sim_t *sim)
 {
-    tr_ck_section_t *sec;
-    int32_t i;
+    tr_ck_field_t *fl = tr_tick_ck_bin_field(sim->ck, 0, "Terraria.TileObject.objectPreview");
+    tr_ck_value_t *o;
     int32_t f;
-    if (!sim->ck)
+    if (!fl)
         return NULL;
-    sec = &sim->ck->bin_section[0];
-    for (i = 0; i < sec->field_count; i++) {
-        tr_ck_value_t *o;
-        if (!sec->fields[i].name || strcmp(sec->fields[i].name, "Terraria.TileObject.objectPreview") != 0)
-            continue;
-        o = &sec->fields[i].value;
-        if (o->kind != TR_CK_KIND_OBJECT)
-            return NULL;
-        for (f = 0; f < o->n; f++)
-            if (o->u.object.names[f] && strcmp(o->u.object.names[f], "_data") == 0)
-                return &o->u.object.fields[f];
-    }
+    o = &fl->value;
+    if (o->kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    for (f = 0; f < o->n; f++)
+        if (o->u.object.names[f] && strcmp(o->u.object.names[f], "_data") == 0)
+            return &o->u.object.fields[f];
     return NULL;
 }
 

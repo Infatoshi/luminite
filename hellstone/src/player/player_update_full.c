@@ -2304,17 +2304,8 @@ static int aabb_line2(float px, float py, float w, float h, tr_vec2_t a, tr_vec2
 
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
-    tr_ck_section_t *sec;
-    int32_t i;
-    if (!sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[0];
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name
-            && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
+    tr_ck_field_t *f = tr_tick_ck_bin_field(sim->ck, 0, "Terraria.Collision._cacheForConveyorBelts");
+    return f ? &f->value : NULL;
 }
 
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)

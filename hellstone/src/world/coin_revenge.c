@@ -103,21 +103,16 @@ void tr_world_revenge_sim_reset(tr_tick_sim_t *sim)
 /* NPC.RevengeManager's _gameTime and _markers in world_globals. */
 static int rv_manager(tr_tick_sim_t *sim, tr_ck_value_t **game_time, tr_ck_value_t **markers)
 {
-    tr_ck_section_t *sec;
-    int32_t fi, gi;
+    tr_ck_field_t *fl;
+    int32_t gi;
 
     *game_time = NULL;
     *markers = NULL;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "RevengeManager: no checkpoint");
-    sec = &sim->ck->bin_section[0];
-    for (fi = 0; fi < sec->field_count; fi++) {
-        tr_ck_value_t *obj;
-        if (!sec->fields[fi].name || strcmp(sec->fields[fi].name, "NPC.RevengeManager") != 0)
-            continue;
-        obj = &sec->fields[fi].value;
-        if (obj->kind != TR_CK_KIND_OBJECT)
-            break;
+    fl = tr_tick_ck_bin_field(sim->ck, 0, "NPC.RevengeManager");
+    if (fl && fl->value.kind == TR_CK_KIND_OBJECT) {
+        tr_ck_value_t *obj = &fl->value;
         for (gi = 0; gi < obj->n; gi++) {
             const char *nm = obj->u.object.names[gi];
             if (!nm)
@@ -128,7 +123,6 @@ static int rv_manager(tr_tick_sim_t *sim, tr_ck_value_t **game_time, tr_ck_value
                      && obj->u.object.fields[gi].kind == TR_CK_KIND_LIST)
                 *markers = &obj->u.object.fields[gi];
         }
-        break;
     }
     if (!*game_time || !*markers)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,

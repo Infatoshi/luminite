@@ -242,6 +242,14 @@ typedef struct tr_tick_checkpoint {
     /* Set by collections splices while a state log is open: slot s of
      * collections field f changed bytes since the last capture. */
     uint8_t *log_slot_touched[16];
+    /* tr_tick_ck_bin_field's memo: a name's address -> its field index
+     * (-1: no such field). Lookup speed only, not state. */
+    struct {
+        const char *name;
+        int32_t sec;
+        int32_t idx;
+    } bin_memo[32];
+    int32_t bin_memo_n;
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -263,6 +271,12 @@ uint8_t tr_tick_layout_field_kind(int idx, int32_t field);
 const char *tr_tick_layout_field_clr(int idx, int32_t field);
 
 void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck);
+
+/* Field `name` of ck->bin_section[sec], or NULL. The tick asks for the same
+ * few static fields every tick and a scan costs a strcmp per field, so the
+ * answer is kept per checkpoint, keyed by the name's address (pass a string
+ * literal). */
+tr_ck_field_t *tr_tick_ck_bin_field(tr_tick_checkpoint_t *ck, int32_t sec, const char *name);
 void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
 
 /* Decode one lazily-kept Main.player slot (see tr_tick_player_pool_t) into

@@ -673,6 +673,12 @@ static void load_blob(const char *path, Blob &bl)
         || fread(bl.bin.data(), 1, bl.bin.size(), f) != bl.bin.size()
         || fread(bl.arena.data(), 1, bl.arena.size(), f) != bl.arena.size())
         exit(1);
+    {
+        /* tr_tick_ck_bin_field's memo holds host string addresses. */
+        tr_tick_checkpoint_t *ck = (tr_tick_checkpoint_t *)bl.ck.data();
+        memset(ck->bin_memo, 0, sizeof(ck->bin_memo));
+        ck->bin_memo_n = 0;
+    }
     /* Optional sections: the arena touch set ("TOCH"), the shared tree's
      * private blocks ("PBLK"), the sim granules that change ("SIMG"), the
      * shared liquid reference ("LREF"). */
