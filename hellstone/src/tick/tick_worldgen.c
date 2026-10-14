@@ -164,7 +164,7 @@ static int map_rc(tr_tick_sim_t *tick, int rc, int line, const char *what,
                             line, what, rc, x, y);
 }
 
-static void copy_liquids_in(tr_tick_sim_t *sim)
+static int copy_liquids_in(tr_tick_sim_t *sim)
 {
     int32_t n;
     int32_t i;
@@ -202,6 +202,10 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
      * 400 KB clear per attach is not needed. */
     /* Slots at or past the loaded tree length read as zeroes, as the by-name
      * tree fetch did (wu_liq_field of a missing element). */
+    if (s_wg.num_liquid_buffer > TR_TICK_LIQUID_BUFFER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED numLiquidBuffer %d past the sim's %d",
+                                (int)s_wg.num_liquid_buffer, (int)TR_TICK_LIQUID_BUFFER_CAP);
     for (i = sim->liquid_state.buf_n; i < s_wg.num_liquid_buffer; i++) {
         sim->liquid_state.buf[i].x = 0;
         sim->liquid_state.buf[i].y = 0;
@@ -212,6 +216,7 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
         sim->liquid_state.arr[i].x = 0;
         sim->liquid_state.arr[i].y = 0;
     }
+    return TR_TICK_OK;
 }
 
 static int copy_liquids_out(tr_tick_sim_t *sim)
@@ -303,8 +308,9 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.liquids = sim->liquid_state.arr;
     s_wg.liquid_cap = TR_WG_LIQUID_CAP;
     s_wg.liquid_buffer = sim->liquid_state.buf;
-    s_wg.liquid_buffer_cap = TR_WG_LIQUID_BUFFER_CAP;
-    copy_liquids_in(sim);
+    s_wg.liquid_buffer_cap = TR_TICK_LIQUID_BUFFER_CAP;
+    if (copy_liquids_in(sim) != TR_TICK_OK)
+        return TR_TICK_ERR_UNIMPLEMENTED;
     s_tick = sim;
     s_attached = 1;
     return TR_TICK_OK;

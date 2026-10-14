@@ -15,7 +15,7 @@ export LINK_CC_REAL
 LINK_CC ?= $(CURDIR)/tools/cc-link.sh
 CC := $(LINK_CC)
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
-          -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
+          -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror $(EXTRA_CFLAGS)
 OUT := ../out/hellstone
 LDLIBS := -lm -lcrypto -lzstd
 TEST_JOBS ?= 6

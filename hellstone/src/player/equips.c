@@ -1699,7 +1699,7 @@ static int player_spore_sac(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
 
     /* Player.cs 35399-35403. */
-    for (i = 0; i < 1000; i++) {
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
         if (sim->projectiles[i].active && sim->projectiles[i].owner == p->who_am_i
             && (sim->projectiles[i].type == 567 || sim->projectiles[i].type == 568))
             num++;
@@ -1762,7 +1762,7 @@ static int player_spore_sac(tr_tick_sim_t *sim, tr_tick_player_t *p)
             continue;
 
         /* Player.cs 35445-35451. */
-        for (k = 0; k < 1000; k++) {
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
             const tr_tick_projectile_t *q = &sim->projectiles[k];
             float dx = center.x - (q->position.x + (float)(q->width / 2));
             float dy = center.y - (q->position.y + (float)(q->height / 2));

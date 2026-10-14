@@ -1161,6 +1161,7 @@ static int load_liquid_state(tr_tick_sim_t *sim)
     tr_ck_value_t *la;
     tr_ck_value_t *ba;
     int32_t i;
+    int32_t nbuf;
 
     if (!sim->ck) return TR_TICK_ERR_ARG;
     sim->liquid_state.n = 0;
@@ -1174,6 +1175,10 @@ static int load_liquid_state(tr_tick_sim_t *sim)
         return TR_TICK_OK;
     if (la->n > TR_WG_LIQUID_CAP || ba->n > TR_WG_LIQUID_BUFFER_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquid array too long");
+    /* A sim with a smaller buffer (TR_SLIM_CAPS) holds its first entries;
+     * the rest stay in the tree, and a numLiquidBuffer past them fails
+     * closed when the liquid code attaches (tick_worldgen.c). */
+    nbuf = ba->n < TR_TICK_LIQUID_BUFFER_CAP ? ba->n : TR_TICK_LIQUID_BUFFER_CAP;
     for (i = 0; i < la->n; i++) {
         tr_ck_value_t *obj = &la->u.seq.items[i];
         tr_worldgen_liquid_t *dst = &sim->liquid_state.arr[i];
@@ -1189,7 +1194,7 @@ static int load_liquid_state(tr_tick_sim_t *sim)
         dst->y = obj->u.object.fields[3].kind == TR_CK_KIND_I32
             ? obj->u.object.fields[3].u.i32 : 0;
     }
-    for (i = 0; i < ba->n; i++) {
+    for (i = 0; i < nbuf; i++) {
         tr_ck_value_t *obj = &ba->u.seq.items[i];
         tr_worldgen_liquid_buffer_t *dst = &sim->liquid_state.buf[i];
         memset(dst, 0, sizeof(*dst));
@@ -1201,7 +1206,7 @@ static int load_liquid_state(tr_tick_sim_t *sim)
             ? obj->u.object.fields[1].u.i32 : 0;
     }
     sim->liquid_state.n = la->n;
-    sim->liquid_state.buf_n = ba->n;
+    sim->liquid_state.buf_n = nbuf;
     return TR_TICK_OK;
 }
 
@@ -1758,6 +1763,20 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     sim->player_count = checkpoint->players.count;
     sim->npc_count = checkpoint->npcs.count;
     sim->projectile_count = checkpoint->projectiles.count;
+    if (sim->projectile_count > TR_TICK_SIM_PROJECTILE_CAP) {
+        /* A sim with fewer slots than Main.projectile (TR_SLIM_CAPS) holds
+         * the first ones; the rest must be inactive, and stay in the tree. */
+        int32_t k;
+        for (k = TR_TICK_SIM_PROJECTILE_CAP; k < sim->projectile_count; k++) {
+            const tr_ck_value_t *o = &checkpoint->projectiles.objects[k];
+            const tr_ck_value_t *a = o->kind == TR_CK_KIND_OBJECT ? tr_ck_obj_field_fast((tr_ck_value_t *)o, "active") : NULL;
+            if (a && a->kind == TR_CK_KIND_BOOL && a->b)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED active projectile %d past the sim's %d slots", (int)k,
+                                        (int)TR_TICK_SIM_PROJECTILE_CAP);
+        }
+        sim->projectile_count = TR_TICK_SIM_PROJECTILE_CAP;
+    }
     sim->item_count = checkpoint->items.count;
     /* Dust customData is not in the checkpoint: every slot starts null. */
     memset(&sim->dust_custom, 0, sizeof(sim->dust_custom));

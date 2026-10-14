@@ -598,7 +598,7 @@ static int32_t wr_trap_score(const tr_tick_sim_t *sim, int32_t i, int32_t j, int
 {
     int32_t s = 200;
     int32_t k;
-    for (k = 0; k < 1000; k++) {
+    for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
         const tr_tick_projectile_t *pr = &sim->projectiles[k];
         float dx;
         float dy;
@@ -1519,7 +1519,7 @@ static int wr_rockets(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
             return rc;
         if (!wr_check_mech(sim, x0, y0, 30))
             return TR_TICK_OK;
-        for (k = 0; k < 1000; k++) {
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
             const tr_tick_projectile_t *pr = &sim->projectiles[k];
             if (pr->active && pr->ai_style == 73 && pr->ai[0] == (float)x0
                 && pr->ai[1] == (float)y0)

@@ -154,6 +154,9 @@ static int liquid_add_buffer(tr_tick_sim_t *sim, int32_t x, int32_t y)
     tr_worldgen_liquid_buffer_t *obj;
     if (nb >= 49998 || wu_checking(w, x, y))
         return TR_TICK_OK;
+    if (nb >= TR_TICK_LIQUID_BUFFER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LiquidBuffer past the sim's %d entries", (int)TR_TICK_LIQUID_BUFFER_CAP);
     obj = wu_lbuf_obj(sim, nb);
     if (!obj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquidBuffer[%d] missing", nb);

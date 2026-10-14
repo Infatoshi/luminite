@@ -168,6 +168,15 @@ typedef struct {
     uint8_t frame_current_row; /* Terraria.Gore.Frame._currentRow */
 } tr_tick_gore_t;
 
+/* Main.liquidBuffer entries the sim holds. TR_SLIM_CAPS: 4,096 (the
+ * buffer is empty in every scenario save but the liquid stress tests);
+ * a world that needs more fails closed (tick_worldgen.c, liquid.c). */
+#ifdef TR_SLIM_CAPS
+#define TR_TICK_LIQUID_BUFFER_CAP 4096
+#else
+#define TR_TICK_LIQUID_BUFFER_CAP TR_WG_LIQUID_BUFFER_CAP
+#endif
+
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
     tr_tick_world_t world;
@@ -577,7 +586,7 @@ typedef struct tr_tick_sim {
      * fail closed outside them. */
     struct {
         tr_worldgen_liquid_t arr[TR_WG_LIQUID_CAP];
-        tr_worldgen_liquid_buffer_t buf[TR_WG_LIQUID_BUFFER_CAP];
+        tr_worldgen_liquid_buffer_t buf[TR_TICK_LIQUID_BUFFER_CAP];
         int32_t n;
         int32_t buf_n;
     } liquid_state;

@@ -1268,7 +1268,14 @@ def emit_files(
         "#define TR_TICK_SIM_URAND_UNBOUND %d" % len(urand.unbound),
         "#define TR_TICK_SIM_PLAYER_CAP %d" % caps["player"],
         "#define TR_TICK_SIM_NPC_CAP %d" % caps["npc"],
+        # TR_SLIM_CAPS (the stardust GPU env and its CPU reference): 256
+        # projectile slots, 7x the most any of the 2,042 scenario saves uses
+        # (full_cpu census); allocation past it fails closed.
+        "#ifdef TR_SLIM_CAPS",
+        "#define TR_TICK_SIM_PROJECTILE_CAP 256",
+        "#else",
         "#define TR_TICK_SIM_PROJECTILE_CAP %d" % caps["projectile"],
+        "#endif",
         "#define TR_TICK_SIM_ITEM_CAP %d" % caps["item"],
         # Saves intern about 40 strings and 400 bytes; the tick adds a few
         # (death texts, set bonuses, deduplicated). Past the cap, interning

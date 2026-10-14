@@ -926,6 +926,10 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             break;
         }
     }
+    if (num == 1000 && TR_TICK_SIM_PROJECTILE_CAP < 1001)
+        /* Main.projectile has free slots past this sim's (TR_SLIM_CAPS). */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED more than %d live projectiles", (int)TR_TICK_SIM_PROJECTILE_CAP);
     if (num == 1000)
         num = tr_projectile_find_oldest(sim);
     if (num >= TR_TICK_SIM_PROJECTILE_CAP)
