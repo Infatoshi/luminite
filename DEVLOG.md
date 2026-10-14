@@ -11024,3 +11024,97 @@ A 128-register cap is within noise; one Anvil core runs the headless tick
 in 27.3 us (36,600 world-ticks/s), so the 3090 is worth about 6.5 cores,
 up from about 4 at the start of the day.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-14: PPO on the full GPU tick; 1 s, 10 s and 60 s training budgets
+
+A step API on the full hellstone GPU tick (stardust/world/fg_env.cu,
+fg_env.h) and PufferLib 5's native trainer on top of it
+(stardust/puffer/hellstone, build_full_trainer.sh, patch 0003). All runs on
+the RTX 3090; no other GPU process was on the card from 13:37 to 13:46
+(training and evals). The mcsr-speedrun PPO job held the card before and
+after.
+
+The env. The world batch stays on the device for the whole run. A step
+reads one action per world from a device buffer, runs frame_skip ticks
+with the calls full_gpu's k_run makes, then writes reward, done and the next
+observation. Observation, actions and reward are tick_env's, the same as
+the slim arena env (stardust/puffer/terraria): 379 floats (head 11, 21 x 15
+tile grid read through the world's changed-tile table, 6 NPCs, 4 items,
+time, inventory, nearest monster), multidiscrete {3, 2, 2, 9} (move, jump,
+use, aim), and the arena's reward weights (kill 1, damage 0.1, hit 0.3,
+approach 0.1, error -1). Episodes are 250 steps of 4 ticks (1,000 ticks,
+the shared liquid reference's length). A done world is reset on the device
+(full_gpu.cu k_reset_copy and k_reset_seed): it copies device templates of
+the blob's sim, checkpoint struct, private tree blocks and side pools,
+rebases every pointer word with the world's own Reloc as upload() does,
+clears its changed tiles, frees its device-heap pools, zeroes its scratch
+globals (gen_full.py tg_envzero_all, new) and reseeds main_rand from
+(seed, world, episode). A world whose thread ends in a cold site, or a
+fail-closed tick, ends its episode as an error, is counted by site and is
+reset; FG_TEST_COLD=K forces that path for testing. Everything is kernels on
+the trainer's stream, so PufferLib captures the rollout in a CUDA graph.
+The scripted mode is unchanged (k_run, FP_SET_ACTION); FP_DEVRESET=N in
+full_gpu runs N scripted ticks, resets every world with the device reset,
+then runs the measured pass, so full_cpu cmp checks the reset byte for
+byte.
+
+Scenario: base-v2 (the arena's start: surface, day, blue slimes with game
+stats), exported headless with the shared tree, sim and liquid
+(out/world/train_base.blob; full_cpu_fg at HEAD). Gotcha: the arena's
+observation is 379 floats, not 376; with 376 each world's last three
+values ran into the next allocation, which at the end of the buffer was the
+cold-site array, so every world read as cold on its second step.
+
+Throughput, 2,048 worlds (memory: 17.8 GB for the env at 2,048; 2,560
+would leave about 1.5 GB, too little next to the mcsr job). Same session,
+card unshared:
+
+| run | steps/s | world-ticks/s |
+| --- | ---: | ---: |
+| k_run scripted, 2,560 worlds (env only) | | 240,504 |
+| k_run scripted, 2,048 worlds (env only) | | 208,402 |
+| step API, random actions, 2,048 worlds | 42,815 | 171,260 |
+| PPO training, 60 s, seed 1 | 40,136 | 160,544 |
+| PPO training, 60 s, seed 2 | 40,807 | 163,228 |
+
+Training runs at 67% of the env-only 240,504 (the earlier 238,279) and 78%
+of the scripted tick at the same 2,048 worlds. The env is 94 to 99% of
+each epoch (PufferLib's dashboard); the PPO update is about 50 ms of an
+850 ms epoch. The step API's own cost (observation, tracker, reset launch
+per step) is the 208,402 to 171,260 gap.
+
+Budgets. PPO with the arena ini's hyperparameters except 2,048
+worlds, horizon 16, minibatch 8,192 (hidden 256, 2 layers, lr 0.001). The
+budget is wall clock from the first epoch (env and trainer already set up,
+about 15 s); the check runs after each epoch, so the 1 s budget is one
+epoch. Each checkpoint is evaluated on 2,048 episodes (one per world, eval
+env seed 9001, sampled actions); score is kills per 1,000 steps.
+
+| policy | wall s | steps trained | kills / 1,000 steps (seed 1, seed 2) |
+| --- | ---: | ---: | --- |
+| uniform random actions | | | 0.867 |
+| untrained network | | | 0.863 |
+| 1 s budget | 1.59, 1.58 | 32,768 | 0.879, 0.715 |
+| 10 s budget | 10.18, 10.20 | 393,216 | 0.977, 0.787 |
+| 60 s budget | 60.42, 60.22 | 2,424,832, 2,457,600 | 1.641, 1.570 |
+
+The random baseline is 444 kills in 2,048 episodes (Poisson spread about
+0.04 per 1,000 steps). Only the 60 s budget is clearly above it (1.9x, both
+seeds); 1 s and 10 s are within the spread of random on one seed and below
+it on the other. For scale, the slim arena's policies plateau at 4.5 to 4.9
+kills per 1,000 steps after hundreds of millions of steps on 1,000-step
+episodes.
+
+Cold worlds: none. 0 cold and 0 fail-closed episodes in about 5.9 million
+training steps (23.7 million world-ticks) and 16,384 eval episodes; the
+shared tree was unchanged after every run.
+
+Gate (full_gpu at this commit against full_cpu at HEAD, headless base-v2):
+scripted 32 x 300 byte-exact; FP_DEVRESET=150 then 32 x 300 byte-exact;
+FP_DEVRESET=600 then 256 x 1,000 byte-exact. FG_TEST_COLD=4: 64 of 256
+worlds go cold at step 10 of every episode, 256 cold episodes in 40 steps,
+the other 192 worlds unaffected.
+The budgets were timed with a build that differed from this commit only by
+an inactive debug print (removed) and the FG_TEST_COLD hook (added).
+<!-- /ai -->
