@@ -10872,3 +10872,35 @@ scratch). 2,048 worlds at 26,500 world-ticks/s; 2,176 at 28,199 with a
 trash, inventory, bank, recipes, equipment and grapple code read it in the
 tick.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: sparse tiles and fitted slot caps; 2,816 GPU worlds at about 7 MB
+
+Commits c3a17678 (tile store), de02ed27 (slot caps).
+
+Tiles: of the 22,890 tiles a base world had copied after 600 ticks, 12,467
+differed only in liquid and 10,423 not at all (the liquid flag setters wrote
+through a pointer, which forced a copy). Now a liquid-only change is an
+8-byte liquid slot, other changes a 20-byte record, and a write of the value
+already there copies nothing; the flag setters write by value. After 2,000
+ticks a base world holds 0 records and 15,148 liquid slots; tiles cost
+595 KB per world (1.27 MB before). The first version looked up twice per
+update and cost 16% of throughput; one lookup for an update's read and
+write and one byte for both tables' run bits brought it to 3%.
+
+Slot caps: a census of all 2,042 scenario saves (load, then 300 scripted
+ticks) peaks at 36 live projectiles (p99 17), 200 NPCs, 64 items and 6,001
+dust (full, in Empress of Light fights); the liquid buffer is empty except
+in the liquid stress tests (49,998). TR_SLIM_CAPS, used only by the
+stardust builds, keeps 256 projectile slots and 4,096 buffer entries and
+fails closed past them; hellstone's own builds keep the game's sizes.
+The sim's private region now ends at 4.07 MB, two 2 MB pieces.
+
+3090 (base-v2, 100 ticks): 2,304 worlds 27,995 world-ticks/s, 2,560 worlds
+30,558, 2,816 worlds 29,973; 3,072 do not fit. About 6.9 MB per world: sim
+4 MB, the local player's tree object 2.27 MB, tiles 0.6 MB, pools and
+scratch 0.2 MB. Throughput stops rising between 2,560 and 2,816 worlds,
+so memory is no longer the only limit. The player tree copy is next: about
+20 in-tick store sites write it (inventory, banks, trash, chests, mouse
+item, display dolls and item frames) and the tick reads it back.
+<!-- /ai -->
