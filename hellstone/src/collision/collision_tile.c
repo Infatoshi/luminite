@@ -112,6 +112,27 @@ static uint8_t tile_liquid_type(const tr_collision_ctx_t *ctx, int32_t x, int32_
     return (uint8_t)(ctx->world->liquid[tid(ctx->world, x, y)].flags & 3u);
 }
 
+/* Tile (x, y)'s state and type in one read, for a loop body that tests
+ * several of their fields (the accessors above each read again: on the GPU
+ * every read is a lookup in the world's changed-tile table). 0 outside the
+ * world. */
+static int tile_get(const tr_collision_ctx_t *ctx, int32_t x, int32_t y, tr_tile_state_t *st, uint16_t *type)
+{
+    size_t id;
+
+    if (!tile_in(ctx, x, y))
+        return 0;
+    id = tid(ctx->world, x, y);
+    *st = ctx->world->state[id];
+    *type = ctx->world->tile_type[id];
+    return 1;
+}
+
+static uint8_t state_slope(uint32_t bits)
+{
+    return (uint8_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+
 static int tbl_solid(int32_t type)
 {
     return tr_worldgen_tbl_solid(type);
@@ -256,16 +277,18 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             int flag;
             int flag2;
             uint8_t sl;
+            tr_tile_state_t st;
+            uint16_t tt;
 
-            if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
+            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
                 continue;
-            type = (int32_t)tile_type(ctx, i, j);
-            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || tile_frame_y(ctx, i, j) != 0))
+            type = (int32_t)tt;
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             num7 = 16;
-            if (tile_half(ctx, i, j)) {
+            if (st.bits & TR_STATE_HALF_BLOCK) {
                 vy += 8.0f;
                 num7 -= 8;
             }
@@ -273,7 +296,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 continue;
             flag = 0;
             flag2 = 0;
-            sl = tile_slope(ctx, i, j);
+            sl = state_slope(st.bits);
             if (sl > 2) {
                 if (sl == 3 && vector3.y + fabsf(vel.x) >= vy && vector3.x >= vx)
                     flag2 = 1;
@@ -836,16 +859,18 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             int flag2;
             int32_t num3;
             float num4;
+            tr_tile_state_t st;
+            uint16_t tt;
 
-            if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
+            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
                 continue;
-            type = (int32_t)tile_type(ctx, i, j);
-            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || tile_frame_y(ctx, i, j) != 0))
+            type = (int32_t)tt;
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             num2 = 16;
-            if (tile_half(ctx, i, j)) {
+            if (st.bits & TR_STATE_HALF_BLOCK) {
                 vy += 8.0f;
                 num2 -= 8;
             }
@@ -858,8 +883,8 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 if (pos.y + fh < (float)(j * 16)
                     || pos.y + fh - (1.0f + fabsf(vel.x)) > (float)(j * 16 + 16))
                     flag = 0;
-                if (((tile_slope(ctx, i, j) == 1 && vel.x >= 0.0f)
-                     || (tile_slope(ctx, i, j) == 2 && vel.x <= 0.0f))
+                if (((state_slope(st.bits) == 1 && vel.x >= 0.0f)
+                     || (state_slope(st.bits) == 2 && vel.x <= 0.0f))
                     && (pos.y + fh) / 16.0f - 1.0f == (float)j)
                     flag = 0;
             }
@@ -868,7 +893,7 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             flag2 = 0;
             if (fall && tr_collision_tbl_platform(type))
                 flag2 = 1;
-            num3 = (int32_t)tile_slope(ctx, i, j);
+            num3 = (int32_t)state_slope(st.bits);
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             if (!aabb_overlap(pos.x, pos.y, fw, fh, vx, vy, 16.0f, 16.0f))

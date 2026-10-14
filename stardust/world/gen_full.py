@@ -513,6 +513,9 @@ def col_locals(body):
 # TG_FPROF_DIRS=src/player,src/collision: time every non-inline function
 # defined under those directories (gen/fprof.h, gen/fprof_names.txt).
 FPROF_DIRS = [d for d in os.environ.get("TG_FPROF_DIRS", "").split(",") if d]
+# TG_FPROF_MIN: only bodies at least this many characters (small accessors
+# called thousands of times a tick would cost more than they measure)
+FPROF_MIN = int(os.environ.get("TG_FPROF_MIN", "600"))
 fprof_names = []
 CUR_FILE = ""
 
@@ -532,7 +535,7 @@ def emit_fn(name, text, tables, cold_ok=True, whole_cold=False):
         return "#ifndef __CUDA_ARCH__\n%s\n#endif" % text
     head_hd = "TG_HD " + head.strip()
     if FPROF_DIRS and any(CUR_FILE.startswith(d) for d in FPROF_DIRS) and "{" in body \
-            and not re.search(r"\binline\b", head):
+            and not re.search(r"\binline\b", head) and len(body) >= FPROF_MIN:
         # TG_FPROF_DIRS: a scoped cycle counter first in the body (-DTG_FPROF_ON)
         body = body.replace("{", "{ TG_FPROF(%d);" % len(fprof_names), 1)
         fprof_names.append(name)
