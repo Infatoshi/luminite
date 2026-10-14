@@ -10957,3 +10957,34 @@ conveyor belts, the revenge manager and the game-mode checks), the dust
 update walking 6,001 empty slots (11%) and the projectile slot loop (6%).
 GPU shares come from ablation next.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: fewer instructions per headless tick (name lookups, dust, idle slots); 4 worlds per warp
+
+Commits b7272465 (lookup memo), 63d9526a (dust scan, idle slots, block
+size).
+
+Tick-only CPU profile (headless base, perf instruction samples of 9,600
+ticks minus a load-only run): name lookups in the checkpoint's static
+section about 17% (each scan is a strcmp per field), the dust update 11%
+(it nulls customData of all 6,000 slots every tick, none live in headless
+runs), projectile and item slot loops 6% and 3%. The memo
+(tr_tick_ck_bin_field), the dust prefix scan and the idle-slot skips bring
+CPU instructions per headless tick from 787,981 to 598,791. Each is checked
+against a CPU built at d3c3631d, in client and headless mode, including
+Empress of Light, Moon Lord and Queen Slime saves where dust is live.
+
+GPU, 2,560 worlds x 300 ticks with shared liquid: 77,003 to 86,451
+world-ticks/s from the memo (clean card). An unrelated PPO job then shared
+the 3090 (about 20% slower runs), so later steps were timed in three
+alternating rounds: 70,548 (memo) to 76,209 (dust) to 77,397 (idle slots).
+Ablations under that load are not reliable: stubbing the projectile, item,
+spawn, world or player phase made runs slower, not faster.
+
+Block size and registers (same load): k_run uses 255 registers, so an SM
+holds 8 warps. 16 worlds per warp 68,590, 8 74,933, 4 77,097, 2 43,371
+(1,280 warps, more than fit). Capping registers at 128 (16 warps per SM)
+gives 77,544 at 4 and 71,042 at 2: past about 8 warps per SM more warps do
+not help. Default is now 4. full_gpu RESULTS "-" times pass 1 only
+(no replay, no results file).
+<!-- /ai -->
