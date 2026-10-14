@@ -81,6 +81,15 @@ __device__ int tg_dev_fail(const void *sim, int code, unsigned site);
 #define pp_unimp_col(sim, line, ...) tg_dev_fail((sim), TR_TICK_ERR_UNIMPLEMENTED, TG_SITE_HERE)
 #define wr_unimp(sim, line, ...) tg_dev_fail((sim), TR_TICK_ERR_UNIMPLEMENTED, TG_SITE_HERE)
 #endif
+#ifdef __CUDA_ARCH__
+/* Shared liquid (fp_liq.h, full_gpu.cu): the hooks in liquid.c,
+ * world_update_priv.h and tick_worldgen.c. */
+struct tr_tick_sim;
+__device__ int tg_liq_follow(struct tr_tick_sim *sim, int *rc);
+__device__ void tg_liq_touch(struct tr_tick_sim *sim);
+#define TG_LIQ_FOLLOW(sim, rcp) tg_liq_follow((sim), (rcp))
+#define TG_LIQ_TOUCH(sim) tg_liq_touch(sim)
+#endif
 template <class T> __host__ __device__ T tg_cold_value(unsigned site)
 {
     T t;

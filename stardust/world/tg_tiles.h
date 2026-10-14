@@ -16,6 +16,10 @@
  * One bit per 64-tile column run (chunk) marks runs with any copied tile,
  * so a read of an untouched run goes straight to the base. full_gpu.cu owns the
  * tables (one per env thread, found from tg_tc in constant memory).
+ *
+ * A write through a proxy that changes a tile of the shared world (or hands
+ * out its address) sets the env's lq_dirty byte: its tiles may now differ
+ * from the shared liquid reference's (fp_liq.h), so it stops following.
  */
 #ifndef TG_TILES_H
 #define TG_TILES_H
@@ -71,6 +75,7 @@ typedef struct {
     uint8_t *chunk;
     tg_liq_slot_t *lslots;
     tg_tiles_t *tables;
+    uint8_t *lq_dirty;       /* per env: a tile changed since load (fp_liq.h) */
     uint32_t cap, chunk_n, lcap;
 } tg_tiles_c_t;
 
@@ -80,6 +85,12 @@ extern __constant__ tg_tiles_c_t tg_tc;
 __device__ static inline uint32_t tg_env(void)
 {
     return blockIdx.x * blockDim.x + threadIdx.x;
+}
+
+/* The env changed a tile of the shared world. */
+__device__ static inline void tg_lq_dirty(void)
+{
+    tg_tc.lq_dirty[tg_env()] = 1;
 }
 
 /* Whether env e has a record (bit 0) / a liquid slot (bit 1) in 64-tile
@@ -293,10 +304,14 @@ template <class S, int F, class M, size_t O> struct tg_ref {
     /* store v given where the element is now */
     __device__ M put(M *c, int own, M v) const
     {
-        if (own)
-            *c = v;
-        else if (!(*c == v))
-            *wr() = v;
+        if (!(*c == v)) {
+            if ((const S *)p == tg_fld<F>::base())
+                tg_lq_dirty();
+            if (own)
+                *c = v;
+            else
+                *wr() = v;
+        }
         return v;
     }
     __device__ M *cur(int *own) const { return (M *)((char *)tg_cur<S, F>(p, i, own) + O); }
@@ -309,7 +324,12 @@ template <class S, int F, class M, size_t O> struct tg_ref {
     __device__ operator M() const { return *rd(); }
     __device__ M operator=(M v) const { return set(v); }
     __device__ M operator=(const tg_ref &o) const { return set((M)o); }
-    __device__ M *operator&() const { return wr(); }
+    __device__ M *operator&() const
+    {
+        if ((const S *)p == tg_fld<F>::base())
+            tg_lq_dirty();
+        return wr();
+    }
 #define TG_UPD(op) { int own; M *c = cur(&own); return put(c, own, (M)(*c op v)); }
     template <class V> __device__ M operator+=(V v) const TG_UPD(+)
     template <class V> __device__ M operator-=(V v) const TG_UPD(-)
@@ -336,22 +356,29 @@ template <class S, int F> struct tg_sref {
     {
         int own;
         S *c = tg_cur<S, F>(p, i, &own);
-        if (own) {
-            *c = v;
-            return v;
-        }
         const unsigned char *x = (const unsigned char *)c, *y = (const unsigned char *)&v;
         size_t k = 0;
         while (k < sizeof(S) && x[k] == y[k])
             k++;
-        if (k < sizeof(S))
-            *tg_wr<S, F>(p, i) = v;
+        if (k < sizeof(S)) {
+            if ((const S *)p == tg_fld<F>::base())
+                tg_lq_dirty();
+            if (own)
+                *c = v;
+            else
+                *tg_wr<S, F>(p, i) = v;
+        }
         return v;
     }
     __device__ operator S() const { return *tg_rd<S, F>(p, i); }
     __device__ S operator=(const S &v) const { return set(v); }
     __device__ S operator=(const tg_sref &o) const { S v = o; return set(v); }
-    __device__ S *operator&() const { return tg_wr<S, F>(p, i); }
+    __device__ S *operator&() const
+    {
+        if ((const S *)p == tg_fld<F>::base())
+            tg_lq_dirty();
+        return tg_wr<S, F>(p, i);
+    }
 };
 
 struct tg_liq_el : tg_sref<tr_liquid_t, 2> {

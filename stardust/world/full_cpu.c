@@ -14,6 +14,7 @@
 #undef main
 #include <stddef.h>
 #include "fp_action.h"
+#include "fp_liq.h"
 #include "terraria/item/item.h"
 #include "terraria/tables/item_defaults.h"
 #include "world_update_priv.h"
@@ -55,6 +56,10 @@ static int fc_load(const char *input)
     g_tile_updates = 0;
     g_arena = 1;
     g_player_full = 1;
+    /* FC_CLIENT=0: headless (dedServ, netMode 0, no client frame), the
+     * server-style training mode: no light, no draw-time cosmetics. */
+    if (getenv("FC_CLIENT"))
+        g_client = atoi(getenv("FC_CLIENT"));
     if (te_setup(g_fc_sim, &g_fc_ck) < 0) {
         fprintf(stderr, "setup failed %s\n", g_fc_sim->err);
         return 1;
@@ -459,6 +464,431 @@ static int fc_census(int32_t ticks)
     return 0;
 }
 
+/* full_cpu lshare SCENARIO ENVS TICKS: do scripted worlds forked from one
+ * save keep the same liquid state? Per tick, a hash of the liquid list, the
+ * liquid buffer and the liquid work fields; every 60 ticks also the whole
+ * liquid and tile-state layers. Prints, per checkpoint, how many envs match
+ * the most common hash. Liquid draws no RNG, so a match means its update
+ * could be computed once and shared. */
+static uint64_t fc_h64(uint64_t h, const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    size_t i;
+    for (i = 0; i + 8 <= n; i += 8) {
+        uint64_t v;
+        memcpy(&v, b + i, 8);
+        h = (h ^ v) * 0x100000001b3ull;
+        h ^= h >> 29;
+    }
+    for (; i < n; i++)
+        h = (h ^ b[i]) * 0x100000001b3ull;
+    return h;
+}
+
+static uint64_t fc_lhash(tr_tick_sim_t *s)
+{
+    uint64_t h = 1469598103934665603ull;
+    int32_t m, nl = wu_work_i32(s, TR_WU_FLD_NUM_LIQUID), nb = wu_work_i32(s, TR_WU_FLD_NUM_LIQUID_BUFFER);
+    for (m = 0; m <= TR_WU_FLD_MAIN_LIQUID_BUFFER; m++) {
+        int32_t v = wu_work_i32(s, m) ^ (wu_work_bool(s, m) << 30);
+        h = fc_h64(h, &v, 4);
+    }
+    for (m = 0; m < nl; m++) {
+        tr_worldgen_liquid_t *o = wu_liq_obj(s, m);
+        if (o)
+            h = fc_h64(h, o, sizeof(*o));
+    }
+    for (m = 0; m < nb; m++) {
+        tr_worldgen_liquid_buffer_t *o = wu_lbuf_obj(s, m);
+        if (o)
+            h = fc_h64(h, o, sizeof(*o));
+    }
+    return h;
+}
+
+/* Shared liquid reference ("LREF"; FP_LIQ_REF=T at export, headless; the
+ * layout is fp_liq.h). One idle world steps T ticks; around each
+ * UpdateLiquid (linked with --wrap) the recorder keeps what the step
+ * changed. The record stops at the first step whose inputs differ from the
+ * previous step's outputs (the reference itself changed tiles, liquid or
+ * genRand outside the step). */
+_Static_assert(FP_LREF_NW == TR_WU_FLD_MAIN_LIQUID_BUFFER + 1, "liquid work fields");
+#define FC_LREF_NW FP_LREF_NW
+typedef fp_lref_hdr_t fc_lref_hdr_t;
+typedef fp_lref_wr_t fc_lref_wr_t;
+typedef fp_lref_run_t fc_lref_run_t;
+
+static int g_lr_on;          /* recording */
+static int32_t g_lr_t;       /* steps recorded */
+static int g_lr_stop;        /* the reference left its own trajectory */
+static uint8_t *g_lr_lay;    /* tile layers after the previous step */
+static uint8_t *g_lr_sim;    /* sim before this step */
+static uint8_t *g_lr_buf;    /* the records */
+static size_t g_lr_len, g_lr_cap, g_lr_prev; /* g_lr_prev: last record's offset */
+static long g_lr_writes, g_lr_runs, g_lr_unshare;
+static int32_t g_lr_hwl, g_lr_hwb; /* most list / buffer entries held so far */
+
+static void *fc_lr_grow(size_t n)
+{
+    void *p;
+    if (g_lr_len + n > g_lr_cap) {
+        g_lr_cap = (g_lr_len + n) * 2;
+        g_lr_buf = realloc(g_lr_buf, g_lr_cap);
+    }
+    p = g_lr_buf + g_lr_len;
+    g_lr_len += n;
+    return p;
+}
+
+static const size_t k_lr_lsz[5] = {2, 2, 2, 1, 8};
+
+static uint8_t *fc_lr_layer(const tr_world_t *w, int k)
+{
+    switch (k) {
+    case 0: return (uint8_t *)w->tile_type;
+    case 1: return (uint8_t *)w->wall_type;
+    case 2: return (uint8_t *)w->liquid;
+    case 3: return (uint8_t *)w->visibility;
+    default: return (uint8_t *)w->state;
+    }
+}
+
+static void fc_lr_work(tr_tick_sim_t *s, int32_t *wi, uint8_t *wb)
+{
+    int k;
+    for (k = 0; k < FC_LREF_NW; k++) {
+        wi[k] = wu_work_i32(s, k);
+        wb[k] = (uint8_t)wu_work_bool(s, k);
+    }
+}
+
+int __real_tr_liquid_update_liquid(tr_tick_sim_t *sim);
+int __wrap_tr_liquid_update_liquid(tr_tick_sim_t *sim)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t nt = (size_t)w->width * (size_t)w->height, k, off;
+    size_t lso = offsetof(tr_tick_sim_t, liquid_state), lse = lso + sizeof(sim->liquid_state);
+    size_t gro = offsetof(tr_tick_sim_t, gen_rand), gre = gro + sizeof(sim->gen_rand);
+    size_t hdr_at;
+    fc_lref_hdr_t h;
+    uint64_t main_draws;
+    int rc, l;
+    if (!g_lr_on || g_lr_stop)
+        return __real_tr_liquid_update_liquid(sim);
+    memset(&h, 0, sizeof(h));
+    /* Inputs equal the previous step's outputs? (tile layers here; the list,
+     * work fields and genRand were kept from the previous record) */
+    if (g_lr_t > 0) {
+        for (l = 0, off = 0; l < 5; l++) {
+            if (memcmp(g_lr_lay + off, fc_lr_layer(w, l), nt * k_lr_lsz[l])) {
+                g_lr_stop = 1;
+                return __real_tr_liquid_update_liquid(sim);
+            }
+            off += nt * k_lr_lsz[l];
+        }
+    } else {
+        for (l = 0, off = 0; l < 5; l++) {
+            memcpy(g_lr_lay + off, fc_lr_layer(w, l), nt * k_lr_lsz[l]);
+            off += nt * k_lr_lsz[l];
+        }
+    }
+    fc_lr_work(sim, h.wi_pre, h.wb_pre);
+    h.gen_pre = sim->gen_rand;
+    if (g_lr_t > 0) {
+        /* the previous record's outputs: work fields, genRand, the list */
+        fc_lref_hdr_t ph;
+        const uint8_t *lp;
+        memcpy(&ph, g_lr_buf + g_lr_prev, sizeof(ph));
+        lp = g_lr_buf + g_lr_prev + ph.bytes - ph.nb * sizeof(tr_worldgen_liquid_buffer_t)
+             - ph.nl * sizeof(tr_worldgen_liquid_t);
+        if (memcmp(ph.wi_post, h.wi_pre, sizeof(h.wi_pre)) || memcmp(ph.wb_post, h.wb_pre, sizeof(h.wb_pre))
+            || memcmp(&ph.gen_post, &h.gen_pre, offsetof(tr_rng_stream_t, calls))
+            || memcmp(lp, sim->liquid_state.arr, ph.nl * sizeof(tr_worldgen_liquid_t))
+            || memcmp(lp + ph.nl * sizeof(tr_worldgen_liquid_t), sim->liquid_state.buf,
+                      ph.nb * sizeof(tr_worldgen_liquid_buffer_t))) {
+            g_lr_stop = 1;
+            return __real_tr_liquid_update_liquid(sim);
+        }
+    }
+    memcpy(g_lr_sim, sim, sizeof(*sim));
+    if (g_lr_t == 0) {
+        g_lr_hwl = h.wi_pre[TR_WU_FLD_NUM_LIQUID];
+        g_lr_hwb = h.wi_pre[TR_WU_FLD_NUM_LIQUID_BUFFER];
+    }
+    main_draws = sim->main_rand.draw_count;
+    rc = __real_tr_liquid_update_liquid(sim);
+    hdr_at = g_lr_len;
+    fc_lr_grow(sizeof(h));
+    h.flags = rc == TR_TICK_OK && sim->main_rand.draw_count == main_draws;
+    fc_lr_work(sim, h.wi_post, h.wb_post);
+    h.gen_post = sim->gen_rand;
+    /* tile writes, and the snapshot becomes the outputs */
+    for (l = 0, off = 0; l < 5; l++) {
+        size_t sz = k_lr_lsz[l];
+        uint8_t *now = fc_lr_layer(w, l), *was = g_lr_lay + off;
+        for (k = 0; k < nt; k += 512) {
+            size_t c = nt - k < 512 ? nt - k : 512, q;
+            if (!memcmp(now + k * sz, was + k * sz, c * sz))
+                continue;
+            for (q = k; q < k + c; q++)
+                if (memcmp(now + q * sz, was + q * sz, sz)) {
+                    fc_lref_wr_t *wr = fc_lr_grow(sizeof(*wr));
+                    wr->id = (uint32_t)q;
+                    wr->layer = (uint32_t)l;
+                    wr->val = 0;
+                    memcpy(&wr->val, now + q * sz, sz);
+                    memcpy(was + q * sz, now + q * sz, sz);
+                    h.nw++;
+                }
+        }
+        off += nt * sz;
+    }
+    /* other sim bytes the step changed (the list and genRand go whole) */
+    {
+        const uint8_t *now = (const uint8_t *)sim, *was = g_lr_sim;
+        size_t n = sizeof(*sim);
+        k = 0;
+        while (k < n) {
+            size_t e;
+            if (k == lso) { k = lse; continue; }
+            if (k == gro) { k = gre; continue; }
+            if (now[k] == was[k]) { k++; continue; }
+            e = k + 1;
+            while (e < n && e != lso && e != gro && (now[e] != was[e] || (e + 1 < n && now[e + 1] != was[e + 1])))
+                e++;
+            {
+                fc_lref_run_t *r = fc_lr_grow(sizeof(*r));
+                size_t padded = (e - k + 7) & ~(size_t)7;
+                r->off = (uint32_t)k;
+                r->len = (uint32_t)(e - k);
+                memcpy(fc_lr_grow(padded), now + k, e - k);
+                h.nd++;
+            }
+            k = e;
+        }
+    }
+    /* Up to the most entries the list or buffer has held: a deletion moves
+     * the last entry into the hole and leaves its old copy behind. */
+    {
+        /* within a step the list can grow past its final length and
+         * shrink back: take the last entry the step changed */
+        const tr_tick_sim_t *was = (const tr_tick_sim_t *)g_lr_sim;
+        int32_t q;
+        for (q = sim->liquid_state.n - 1; q >= g_lr_hwl; q--)
+            if (memcmp(&sim->liquid_state.arr[q], &was->liquid_state.arr[q], sizeof(tr_worldgen_liquid_t))) {
+                g_lr_hwl = q + 1;
+                break;
+            }
+        for (q = sim->liquid_state.buf_n - 1; q >= g_lr_hwb; q--)
+            if (memcmp(&sim->liquid_state.buf[q], &was->liquid_state.buf[q], sizeof(tr_worldgen_liquid_buffer_t))) {
+                g_lr_hwb = q + 1;
+                break;
+            }
+    }
+    if (wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID) > g_lr_hwl)
+        g_lr_hwl = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
+    if (wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER) > g_lr_hwb)
+        g_lr_hwb = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER);
+    h.nl = (uint32_t)g_lr_hwl;
+    h.nb = (uint32_t)g_lr_hwb;
+    memcpy(fc_lr_grow(h.nl * sizeof(tr_worldgen_liquid_t)), sim->liquid_state.arr, h.nl * sizeof(tr_worldgen_liquid_t));
+    memcpy(fc_lr_grow(h.nb * sizeof(tr_worldgen_liquid_buffer_t)), sim->liquid_state.buf,
+           h.nb * sizeof(tr_worldgen_liquid_buffer_t));
+    h.bytes = (uint32_t)(g_lr_len - hdr_at);
+    memcpy(g_lr_buf + hdr_at, &h, sizeof(h));
+    g_lr_prev = hdr_at;
+    if (getenv("FC_LREF_TRACE"))
+        fprintf(stderr, "lref step %d: numLiquid %d -> %d, hw %d, arr[%d].delay %d\n", (int)g_lr_t, h.wi_pre[TR_WU_FLD_NUM_LIQUID],
+                h.wi_post[TR_WU_FLD_NUM_LIQUID], (int)g_lr_hwl, (int)atoi(getenv("FC_LREF_TRACE")),
+                sim->liquid_state.arr[atoi(getenv("FC_LREF_TRACE"))].delay);
+    g_lr_writes += h.nw;
+    g_lr_runs += h.nd;
+    g_lr_unshare += !(h.flags & 1);
+    g_lr_t++;
+    return rc;
+}
+
+/* Run the idle reference T ticks (in a child: the parent keeps the loaded
+ * state) and return the records; *nt_out the ticks recorded. */
+static uint8_t *fc_lref(int32_t ticks, size_t *len_out, int32_t *nt_out)
+{
+    const tr_world_t *w = &g_fc_ck.world;
+    size_t nt = (size_t)w->width * (size_t)w->height;
+    int fd[2];
+    pid_t pid;
+    uint8_t *out = NULL;
+    size_t len = 0;
+    int32_t got = 0;
+    if (pipe(fd))
+        return NULL;
+    pid = fork();
+    if (pid == 0) {
+        int32_t t;
+        close(fd[0]);
+        g_lr_lay = malloc(nt * 15);
+        g_lr_sim = malloc(sizeof(*g_fc_sim));
+        tr_rng_stream_seed(&g_fc_sim->main_rand, 1000);
+        g_fc_sim->main_rand.verify = 0;
+        g_fc_sim->main_rand.calls = NULL;
+        g_lr_on = 1;
+        for (t = 0; t < ticks && !g_lr_stop; t++) {
+            tr_tick_action_t act;
+            int rc;
+            tr_tick_action_idle(&act);
+            rc = tr_client_frame_before_tick(g_fc_sim, 0);
+            if (rc == TR_TICK_OK)
+                rc = tr_tick_apply_action(g_fc_sim, &act);
+            if (rc == TR_TICK_OK) {
+                tr_client_frame_after_action(g_fc_sim, 0, 0);
+                rc = tr_tick_run_in_world(g_fc_sim);
+            }
+            if (rc != TR_TICK_OK)
+                break;
+        }
+        fprintf(stderr, "lref: %d steps recorded of %d ticks%s; tile writes %.1f per step, sim runs %.1f per step, "
+                "unshareable steps %ld, %zu bytes\n", (int)g_lr_t, (int)ticks, g_lr_stop ? " (reference left its trajectory)" : "",
+                g_lr_t ? (double)g_lr_writes / g_lr_t : 0.0, g_lr_t ? (double)g_lr_runs / g_lr_t : 0.0, g_lr_unshare, g_lr_len);
+        if (write(fd[1], &g_lr_t, 4) != 4 || write(fd[1], &g_lr_len, sizeof(g_lr_len)) != sizeof(g_lr_len))
+            _exit(1);
+        for (size_t o = 0; o < g_lr_len;) {
+            ssize_t r = write(fd[1], g_lr_buf + o, g_lr_len - o);
+            if (r <= 0)
+                _exit(1);
+            o += (size_t)r;
+        }
+        _exit(0);
+    }
+    close(fd[1]);
+    if (read(fd[0], &got, 4) == 4 && read(fd[0], &len, sizeof(len)) == sizeof(len)) {
+        size_t o = 0;
+        out = malloc(len ? len : 1);
+        while (o < len) {
+            ssize_t r = read(fd[0], out + o, len - o);
+            if (r <= 0)
+                break;
+            o += (size_t)r;
+        }
+        if (o < len) {
+            free(out);
+            out = NULL;
+        }
+    }
+    close(fd[0]);
+    waitpid(pid, NULL, 0);
+    *len_out = len;
+    *nt_out = got;
+    return out;
+}
+
+static int fc_lshare(int32_t envs, int32_t ticks)
+{
+    const tr_world_t *w = &g_fc_ck.world;
+    size_t nt = (size_t)w->width * (size_t)w->height;
+    int32_t e, t, ncp = ticks / 60;
+    uint64_t *hl = calloc((size_t)envs * ticks, 8), *hw = calloc((size_t)envs * (ncp + 1), 16);
+    int32_t *alive = calloc((size_t)envs, 4);
+    int rfd[64];
+    pid_t pid[64];
+    if (envs > 64)
+        envs = 64;
+    for (e = 0; e < envs; e++) {
+        int fd[2];
+        if (pipe(fd))
+            return 1;
+        pid[e] = fork();
+        if (pid[e] == 0) {
+            uint64_t *a = calloc((size_t)ticks, 8), *b = calloc((size_t)(ncp + 1), 16);
+            int32_t n = 0;
+            close(fd[0]);
+            if (getenv("FC_LSHARE_E0"))
+                e += atoi(getenv("FC_LSHARE_E0"));
+            tr_rng_stream_seed(&g_fc_sim->main_rand, 1000 + e);
+            g_fc_sim->main_rand.verify = 0;
+            g_fc_sim->main_rand.calls = NULL;
+            for (t = 0; t < ticks; t++) {
+                if (fc_tick(g_fc_sim, e, t))
+                    break;
+                a[t] = fc_lhash(g_fc_sim);
+                if (getenv("FC_LSHARE_TRACE") && t < atoi(getenv("FC_LSHARE_TRACE")))
+                    fprintf(stderr, "trace env %d tick %d: gen_rand %016llx liquid %d buffer %d wet %d hash %016llx\n", (int)e, (int)t + 1,
+                            (unsigned long long)fc_h64(1, &g_fc_sim->gen_rand, sizeof(g_fc_sim->gen_rand)),
+                            (int)wu_work_i32(g_fc_sim, TR_WU_FLD_NUM_LIQUID),
+                            (int)wu_work_i32(g_fc_sim, TR_WU_FLD_NUM_LIQUID_BUFFER),
+                            (int)wu_work_i32(g_fc_sim, TR_WU_FLD_WET_COUNTER), (unsigned long long)a[t]);
+                if ((t + 1) % 60 == 0) {
+                    b[2 * ((t + 1) / 60)] = fc_h64(1, w->liquid, nt * sizeof(*w->liquid));
+                    b[2 * ((t + 1) / 60) + 1] = fc_h64(1, w->state, nt * sizeof(*w->state));
+                }
+                n = t + 1;
+            }
+            if (write(fd[1], &n, 4) < 0 || write(fd[1], a, (size_t)ticks * 8) < 0
+                || write(fd[1], b, (size_t)(ncp + 1) * 16) < 0)
+                _exit(1);
+            _exit(0);
+        }
+        close(fd[1]);
+        rfd[e] = fd[0];
+    }
+    for (e = 0; e < envs; e++) {
+        FILE *f = fdopen(rfd[e], "rb");
+        if (!f || fread(&alive[e], 4, 1, f) != 1 || fread(hl + (size_t)e * ticks, 8, (size_t)ticks, f) != (size_t)ticks
+            || fread(hw + (size_t)e * (ncp + 1) * 2, 16, (size_t)(ncp + 1), f) != (size_t)(ncp + 1))
+            alive[e] = 0;
+        if (f)
+            fclose(f);
+        waitpid(pid[e], NULL, 0);
+    }
+    /* first tick each env leaves the majority list hash */
+    {
+        int32_t *left = malloc((size_t)envs * 4);
+        for (e = 0; e < envs; e++)
+            left[e] = -1;
+        for (t = 0; t < ticks; t++) {
+            int32_t best = 0, live = 0, i, j;
+            uint64_t bh = 0;
+            for (i = 0; i < envs; i++) {
+                int32_t c = 0;
+                if (alive[i] <= t)
+                    continue;
+                live++;
+                for (j = 0; j < envs; j++)
+                    c += alive[j] > t && hl[(size_t)j * ticks + t] == hl[(size_t)i * ticks + t];
+                if (c > best) {
+                    best = c;
+                    bh = hl[(size_t)i * ticks + t];
+                }
+            }
+            for (i = 0; i < envs; i++)
+                if (alive[i] > t && left[i] < 0 && hl[(size_t)i * ticks + t] != bh)
+                    left[i] = t;
+            if ((t + 1) % 60 == 0 || t == 0) {
+                int32_t cw = 0, cs = 0, k = (t + 1) / 60;
+                if ((t + 1) % 60 == 0) {
+                    for (i = 0; i < envs; i++) {
+                        int32_t c1 = 0, c2 = 0;
+                        if (alive[i] <= t)
+                            continue;
+                        for (j = 0; j < envs; j++) {
+                            if (alive[j] <= t)
+                                continue;
+                            c1 += hw[((size_t)j * (ncp + 1) + k) * 2] == hw[((size_t)i * (ncp + 1) + k) * 2];
+                            c2 += hw[((size_t)j * (ncp + 1) + k) * 2 + 1] == hw[((size_t)i * (ncp + 1) + k) * 2 + 1];
+                        }
+                        if (c1 > cw) cw = c1;
+                        if (c2 > cs) cs = c2;
+                    }
+                }
+                printf("lshare tick %d: live %d | liquid list same %d | liquid layer same %d | tile state same %d\n",
+                       (int)t + 1, (int)live, (int)best, (int)cw, (int)cs);
+            }
+        }
+        for (e = 0; e < envs; e++)
+            printf("lshare env %d: ran %d ticks, left the majority liquid list at %d\n", (int)e, (int)alive[e], (int)left[e]);
+        free(left);
+    }
+    return 0;
+}
+
 static int fc_export(const char *out)
 {
     tr_tick_sim_t *s = calloc(1, sizeof(*s));
@@ -635,6 +1065,21 @@ static int fc_export(const char *out)
             fwrite(&n64, sizeof(n64), 1, f);
             fwrite(fl, 1, ng, f);
             free(fl);
+        }
+        /* FP_LIQ_REF=T: the shared liquid reference ("LREF", fc_lref). */
+        if (getenv("FP_LIQ_REF")) {
+            uint32_t m4 = 0x4645524cu; /* "LREF" */
+            size_t len = 0;
+            int32_t got = 0;
+            uint8_t *rec = fc_lref(atoi(getenv("FP_LIQ_REF")), &len, &got);
+            uint64_t l64 = len;
+            if (!rec)
+                return 1;
+            fwrite(&m4, sizeof(m4), 1, f);
+            fwrite(&got, sizeof(got), 1, f);
+            fwrite(&l64, sizeof(l64), 1, f);
+            fwrite(rec, 1, len, f);
+            free(rec);
         }
         {
             /* full_gpu's k_seed starts every env with none set. */
@@ -2069,6 +2514,15 @@ int main(int argc, char **argv)
         return fc_label_offsets(argc, argv);
     if (!strcmp(argv[1], "census"))
         return fc_census(argc > 3 ? atoi(argv[3]) : 0);
+    if (!strcmp(argv[1], "lref") && argc > 3) {
+        size_t len = 0;
+        int32_t got = 0;
+        uint8_t *rec = fc_lref(atoi(argv[3]), &len, &got);
+        free(rec);
+        return rec ? 0 : 1;
+    }
+    if (!strcmp(argv[1], "lshare") && argc > 4)
+        return fc_lshare(atoi(argv[3]), atoi(argv[4]));
     if (!strcmp(argv[1], "difwin") && argc > 4)
         return fc_difwin(atoi(argv[3]), atoi(argv[4]));
     if (!strcmp(argv[1], "simdiff") && argc > 5)

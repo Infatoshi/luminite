@@ -20,6 +20,8 @@
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "fp_action.h"
+#include "fp_liq.h"
+#include "world_update_priv.h"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -391,6 +393,125 @@ __device__ void tg_d_abort(void)
     tg_cold(2u);
 }
 
+/* Shared liquid (fp_liq.h): the records, and per env whether it still
+ * follows the reference and how many steps it has taken. */
+__device__ fp_lq_t tg_lq;
+
+#ifdef __CUDA_ARCH__
+__device__ static inline const fp_lref_hdr_t *lq_rec(int32_t s)
+{
+    return (const fp_lref_hdr_t *)(tg_lq.buf + tg_lq.off[s]);
+}
+
+/* Env e stops following: its liquid list and buffer become the
+ * reference's after the last step it applied (before any, the loaded ones
+ * it holds). */
+__device__ static void lq_leave(tr_tick_sim_t *sim, uint32_t e)
+{
+    int32_t s = tg_lq.step[e];
+    tg_lq.sync[e] = 0;
+    if (s <= 0)
+        return;
+    const fp_lref_hdr_t *h = lq_rec(s - 1);
+    const uint8_t *lp = (const uint8_t *)h + h->bytes - h->nb * sizeof(tr_worldgen_liquid_buffer_t)
+                        - h->nl * sizeof(tr_worldgen_liquid_t);
+    memcpy(sim->liquid_state.arr, lp, h->nl * sizeof(tr_worldgen_liquid_t));
+    memcpy(sim->liquid_state.buf, lp + h->nl * sizeof(tr_worldgen_liquid_t),
+           h->nb * sizeof(tr_worldgen_liquid_buffer_t));
+}
+
+#endif
+
+/* Liquid.UpdateLiquid for a following env: if its inputs still equal the
+ * reference's (no tile changed, the same work fields and genRand), apply
+ * the reference's step and return 1; else leave and return 0 (the env runs
+ * the step itself from now on). */
+__device__ int tg_liq_follow(tr_tick_sim_t *sim, int *rc)
+{
+#ifndef __CUDA_ARCH__
+    (void)sim;
+    (void)rc;
+    return 0;
+#else
+    uint32_t e = tg_env();
+    if (!tg_lq.sync || !tg_lq.sync[e])
+        return 0;
+    int32_t s = tg_lq.step[e];
+    const fp_lref_hdr_t *h = s < tg_lq.nt ? lq_rec(s) : nullptr;
+    int ok = h && (h->flags & 1) && !tg_tc.lq_dirty[e];
+    for (int k = 0; ok && k < FP_LREF_NW; k++)
+        if (wu_work_i32(sim, k) != h->wi_pre[k] || wu_work_bool(sim, k) != h->wb_pre[k])
+            ok = 0;
+    if (ok) {
+        const uint8_t *x = (const uint8_t *)&sim->gen_rand, *y = (const uint8_t *)&h->gen_pre;
+        for (size_t k = 0; k < offsetof(tr_rng_stream_t, calls); k++)
+            if (x[k] != y[k]) {
+                ok = 0;
+                break;
+            }
+    }
+    if (!ok) {
+        lq_leave(sim, e);
+        return 0;
+    }
+    const fp_lref_wr_t *wr = (const fp_lref_wr_t *)(h + 1);
+    for (uint32_t k = 0; k < h->nw; k++) {
+        uint32_t id = wr[k].id;
+        uint64_t v = wr[k].val;
+        switch (wr[k].layer) {
+        case 0: *tg_wr<uint16_t, 0>((uint16_t *)tg_tc.b_tt, id) = (uint16_t)v; break;
+        case 1: *tg_wr<uint16_t, 1>((uint16_t *)tg_tc.b_wt, id) = (uint16_t)v; break;
+        case 2: memcpy(tg_wr<tr_liquid_t, 2>((tr_liquid_t *)tg_tc.b_liq, id), &v, sizeof(tr_liquid_t)); break;
+        case 3: *tg_wr<uint8_t, 3>((uint8_t *)tg_tc.b_vis, id) = (uint8_t)v; break;
+        default: memcpy(tg_wr<tr_tile_state_t, 4>((tr_tile_state_t *)tg_tc.b_st, id), &v, sizeof(tr_tile_state_t)); break;
+        }
+    }
+    const uint8_t *q = (const uint8_t *)(wr + h->nw);
+    for (uint32_t k = 0; k < h->nd; k++) {
+        const fp_lref_run_t *r = (const fp_lref_run_t *)q;
+        memcpy((uint8_t *)sim + r->off, q + sizeof(*r), r->len);
+        q += sizeof(*r) + ((r->len + 7u) & ~7u);
+    }
+    for (int k = 0; k < FP_LREF_NW; k++) {
+        wu_set_work_i32(sim, k, h->wi_post[k]);
+        wu_set_work_bool(sim, k, h->wb_post[k]);
+    }
+    {
+        tr_rng_stream_t g = h->gen_post;
+        g.calls = sim->gen_rand.calls;
+        g.blocks = sim->gen_rand.blocks;
+        sim->gen_rand = g;
+    }
+    tg_lq.step[e] = s + 1;
+    *rc = TR_TICK_OK;
+    return 1;
+#endif
+}
+
+/* Liquid list or buffer access outside a step (or a worldgen attach): a
+ * following env takes its own list first. */
+__device__ void tg_liq_touch(tr_tick_sim_t *sim)
+{
+#ifdef __CUDA_ARCH__
+    uint32_t e = tg_env();
+    if (tg_lq.sync && tg_lq.sync[e])
+        lq_leave(sim, e);
+#else
+    (void)sim;
+#endif
+}
+
+/* After a pass: every env still following takes its own list, so its sim
+ * is the CPU's byte for byte. */
+__global__ void k_lq_final(tr_tick_sim_t *const *sims, int n)
+{
+#ifdef __CUDA_ARCH__
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n && tg_lq.sync && tg_lq.sync[i])
+        lq_leave(sims[i], (uint32_t)i);
+#endif
+}
+
 __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_t *limit, int32_t *done,
                       int32_t *stop_rc)
 {
@@ -500,6 +621,8 @@ struct Blob {
     std::vector<uint8_t> touch;    /* arena pages the tick touches (empty: all) */
     std::vector<uint8_t> sim_changed; /* per 2 MB sim granule: 1 if its bytes change (empty: no sharing) */
     std::vector<int64_t> priv;     /* shared tree: [lo, hi) arena offsets of the blocks each env owns (empty: no sharing) */
+    std::vector<uint8_t> lref;     /* shared liquid reference records (fp_liq.h; empty: none) */
+    int32_t lref_nt = 0;
 };
 
 static void load_blob(const char *path, Blob &bl)
@@ -551,7 +674,8 @@ static void load_blob(const char *path, Blob &bl)
         || fread(bl.arena.data(), 1, bl.arena.size(), f) != bl.arena.size())
         exit(1);
     /* Optional sections: the arena touch set ("TOCH"), the shared tree's
-     * private blocks ("PBLK"), the sim granules that change ("SIMG"). */
+     * private blocks ("PBLK"), the sim granules that change ("SIMG"), the
+     * shared liquid reference ("LREF"). */
     uint32_t magic = 0;
     while (fread(&magic, sizeof(magic), 1, f) == 1) {
         uint64_t np = 0;
@@ -572,6 +696,12 @@ static void load_blob(const char *path, Blob &bl)
                 exit(1);
             bl.sim_changed.resize(np);
             if (fread(bl.sim_changed.data(), 1, np, f) != np)
+                exit(1);
+        } else if (magic == 0x4645524cu) {
+            if (fread(&bl.lref_nt, 4, 1, f) != 1 || fread(&np, 8, 1, f) != 1)
+                exit(1);
+            bl.lref.resize(np);
+            if (fread(bl.lref.data(), 1, np, f) != np)
                 exit(1);
         } else {
             fprintf(stderr, "blob: unknown section %08x\n", magic);
@@ -611,6 +741,8 @@ struct Dev {
     uint8_t *bin = nullptr;        /* the binary's static data, shared */
     uint8_t *shared = nullptr;     /* shared tree: the one relocated arena copy */
     std::vector<uint8_t> shared_pristine;
+    uint8_t *lq_dirty = nullptr;   /* per env: a tile changed (tg_tiles.h) */
+    fp_lq_t lq = {};               /* shared liquid (fp_liq.h); lq.sync null: off */
 };
 
 /* Shared tree: each private block's offset in an env's private buffer,
@@ -875,6 +1007,8 @@ static void upload(const Blob &bl, int n, int seed0, Dev &d)
         }
         CK(led_malloc((void **)&d.d_tiles, sizeof(tg_tiles_t) * (size_t)n, "d.d_tiles"));
         tc.tables = d.d_tiles;
+        CK(led_malloc((void **)&tc.lq_dirty, (size_t)n, "tc.lq_dirty"));
+        d.lq_dirty = tc.lq_dirty;
         CK(cudaMemcpyToSymbol(tg_tc, &tc, sizeof(tc)));
         printf("tiles: base world %zu MB once, %zu KB per env (%u record slots, %u liquid slots)\n",
                (bl.arr[0].size() + bl.arr[1].size() + bl.arr[2].size() + bl.arr[3].size() + bl.arr[4].size()) >> 20,
@@ -1234,6 +1368,31 @@ int main(int argc, char **argv)
         CK(cudaDeviceSynchronize());
         printf("env scratch globals: %zu KB per env\n", sz >> 10);
     }
+    if (!bl.lref.empty() && !(getenv("FP_LIQ_SHARE") && !atoi(getenv("FP_LIQ_SHARE")))) {
+        /* Shared liquid (fp_liq.h; FP_LIQ_SHARE=0 turns it off): the
+         * reference's records once, and per env its follow state. */
+        std::vector<uint64_t> off;
+        size_t o = 0;
+        for (int32_t st = 0; st < bl.lref_nt && o + sizeof(fp_lref_hdr_t) <= bl.lref.size(); st++) {
+            fp_lref_hdr_t h;
+            memcpy(&h, bl.lref.data() + o, sizeof(h));
+            off.push_back(o);
+            o += h.bytes;
+        }
+        uint8_t *buf;
+        uint64_t *doff;
+        CK(led_malloc((void **)&buf, bl.lref.size(), "lq.buf"));
+        CK(led_memcpy(buf, bl.lref.data(), bl.lref.size(), cudaMemcpyHostToDevice, "lq.buf"));
+        CK(led_malloc((void **)&doff, sizeof(uint64_t) * (off.size() + 1), "lq.off"));
+        CK(led_memcpy(doff, off.data(), sizeof(uint64_t) * off.size(), cudaMemcpyHostToDevice, "lq.off"));
+        d.lq.buf = buf;
+        d.lq.off = doff;
+        d.lq.nt = (int32_t)off.size();
+        CK(led_malloc((void **)&d.lq.sync, (size_t)n, "lq.sync"));
+        CK(led_malloc((void **)&d.lq.step, sizeof(int32_t) * (size_t)n, "lq.step"));
+        CK(cudaMemcpyToSymbol(tg_lq, &d.lq, sizeof(d.lq)));
+        printf("liquid: shared reference of %d steps (%zu KB, once)\n", d.lq.nt, bl.lref.size() >> 10);
+    }
     unsigned long long blob_mask = 0;
     for (auto &pl : bl.pools)
         blob_mask |= 1ull << pl.first;
@@ -1262,6 +1421,12 @@ int main(int argc, char **argv)
         /* Scratch globals start from zero every pass: an env that went
          * cold mid-tick leaves them mid-call (a worldgen attach, say). */
         CK(cudaMemset(env_pool, 0, env_pool_bytes));
+        /* Every env starts on the shared liquid reference, no tile changed. */
+        CK(cudaMemset(d.lq_dirty, 0, (size_t)n));
+        if (d.lq.sync) {
+            CK(cudaMemset(d.lq.sync, 1, (size_t)n));
+            CK(cudaMemset(d.lq.step, 0, sizeof(int32_t) * (size_t)n));
+        }
         k_seed<<<(n + bs - 1) / bs, bs>>>(d.sims, n, seed0, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
         CK(cudaGetLastError());
         std::vector<uint8_t> sim_pristine;
@@ -1283,6 +1448,23 @@ int main(int argc, char **argv)
         CK(cudaDeviceSynchronize());
         float ms = 0;
         cudaEventElapsedTime(&ms, e0, e1);
+        if (d.lq.sync) {
+            std::vector<uint8_t> sy(n);
+            std::vector<int32_t> st(n);
+            CK(led_memcpy(sy.data(), d.lq.sync, (size_t)n, cudaMemcpyDeviceToHost, "lq.sync"));
+            CK(led_memcpy(st.data(), d.lq.step, sizeof(int32_t) * (size_t)n, cudaMemcpyDeviceToHost, "lq.step"));
+            k_lq_final<<<(n + bs - 1) / bs, bs>>>(d.sims, n);
+            CK(cudaDeviceSynchronize());
+            if (pass == 1) {
+                long fol = 0, steps = 0;
+                for (int i = 0; i < n; i++) {
+                    fol += sy[i];
+                    steps += st[i];
+                }
+                printf("liquid: %ld of %d envs still follow the reference; %.1f steps applied per env\n", fol, n,
+                       (double)steps / n);
+            }
+        }
         {
             /* Fail closed: a changed byte in a shared sim granule. */
             size_t o = 0;

@@ -11,5 +11,5 @@ cmd="$(cd "$repo/hellstone" && make -s -B -n "${slim[@]}" tick-env 2>/dev/null |
 objs="$(echo "$cmd" | tr ' ' '\n' | grep '\.o$' | sed "s#^\.\./#$repo/#" | tr '\n' ' ')"
 cc -std=gnu11 -O2 -ffp-contract=off -w -DTR_SLIM_CAPS -I"$repo/hellstone/include" -I"$repo/hellstone/src/tick" \
     -I"$repo/hellstone/src/collision" -I"$repo/hellstone/src/world" -I"$repo/out/hellstone/gen" \
-    -o "$1" "$here/full_cpu.c" $objs -lm -lcrypto -lzstd -lpthread
+    -o "$1" "$here/full_cpu.c" $objs -Wl,--wrap=tr_liquid_update_liquid -lm -lcrypto -lzstd -lpthread
 echo "built $1"

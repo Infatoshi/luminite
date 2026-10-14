@@ -426,12 +426,18 @@ static inline int wu_set_work_bool(tr_tick_sim_t *sim, int idx, int x)
  * the tree could not serve fails exactly as before. */
 static inline tr_worldgen_liquid_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
 {
+#ifdef TG_LIQ_TOUCH
+    TG_LIQ_TOUCH(sim); /* GPU builds: a following world takes its own list first */
+#endif
     if (!sim || slot < 0 || slot >= sim->liquid_state.n) return NULL;
     return &sim->liquid_state.arr[slot];
 }
 
 static inline tr_worldgen_liquid_buffer_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
 {
+#ifdef TG_LIQ_TOUCH
+    TG_LIQ_TOUCH(sim);
+#endif
     if (!sim || slot < 0 || slot >= sim->liquid_state.buf_n) return NULL;
     return &sim->liquid_state.buf[slot];
 }
