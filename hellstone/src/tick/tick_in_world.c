@@ -120,12 +120,28 @@ static void update_found_active_npcs(tr_tick_sim_t *sim)
     }
 }
 
+/* A slot the phase function would return from at once without writing
+ * anything: skip the call (on the GPU each is a call into another unit).
+ * Mirrors the prologues of tr_tick_phase_projectile (count, active) and
+ * update_item (whoAmI, the reuse timer, active). */
+static inline int slot_idle(const tr_tick_sim_t *sim, int kind, int32_t i)
+{
+    if (kind == 1)
+        return i >= sim->projectile_count || !sim->projectiles[i].active;
+    if (kind == 2)
+        return i >= sim->item_count
+               || (!sim->items[i].active && sim->items[i].who_am_i == i
+                   && sim->world.time_item_slot_cannot_be_reused_for[i] <= 0);
+    return 0;
+}
+
 static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
 {
     const tr_tick_phase_info_t *info = NULL;
     int32_t resolved = TR_TICK_SLOT_NONE;
     int32_t i;
     int rc;
+    int kind = strcmp(phase, "projectile") == 0 ? 1 : strcmp(phase, "item") == 0 ? 2 : 0;
     /* Resolve the name once. A slot-required phase with a function and
      * limit within its slot range calls the same entry with slot i that
      * tr_tick_phase_run(sim, phase, i) resolves; anything else keeps the
@@ -135,6 +151,8 @@ static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
         && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
         && limit <= info->slot_limit) {
         for (i = 0; i < limit; i++) {
+            if (slot_idle(sim, kind, i))
+                continue;
             rc = info->fn(sim, i);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -166,6 +184,11 @@ static int run_npc_slots(tr_tick_sim_t *sim)
         && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
         && 200 <= info->slot_limit;
     for (i = 0; i < 200; i++) {
+        /* tr_tick_phase_npc writes whoAmI, then returns for an inactive
+         * slot (or one past the pool): skip the call when that changes
+         * nothing. */
+        if (direct && (i >= sim->npc_count || (!sim->npcs[i].active && sim->npcs[i].who_am_i == i)))
+            continue;
         rc = direct ? info->fn(sim, i) : tr_tick_phase_run(sim, "npc", i);
         if (rc != TR_TICK_OK)
             return rc;

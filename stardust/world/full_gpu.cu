@@ -1309,7 +1309,7 @@ static std::map<int, std::string> cold_names(const char *path)
 int main(int argc, char **argv)
 {
     if (argc < 3) {
-        fprintf(stderr, "usage: full_gpu BLOB RESULTS [envs] [ticks] [seed0]\n");
+        fprintf(stderr, "usage: full_gpu BLOB RESULTS|- [envs] [ticks] [seed0]\n");
         return 2;
     }
     int n = argc > 3 ? atoi(argv[3]) : 32;
@@ -1422,8 +1422,10 @@ int main(int argc, char **argv)
         CK(cudaMemset(d_cold, 0, sizeof(int32_t) * n));
         CK(cudaMemset(d_fail, 0, sizeof(int32_t) * n));
         /* Envs per block (one warp): fewer than 32 spreads the envs over more
-         * SMs and leaves fewer divergent envs per warp. */
-        int bs = getenv("FP_BS") ? atoi(getenv("FP_BS")) : 8;
+         * SMs and leaves fewer divergent envs per warp. 4 measured best at
+         * 2,560 worlds (77,097 world-ticks/s against 68,590 at 16; 2 makes
+         * more warps than the registers let an SM hold). */
+        int bs = getenv("FP_BS") ? atoi(getenv("FP_BS")) : 4;
         /* Scratch globals start from zero every pass: an env that went
          * cold mid-tick leaves them mid-call (a worldgen attach, say). */
         CK(cudaMemset(env_pool, 0, env_pool_bytes));
@@ -1550,6 +1552,9 @@ int main(int argc, char **argv)
                     printf("census %10llu  %s\n", e.first, names[(int)e.second].c_str());
                 return 0;
             }
+            /* RESULTS "-": timing only, no replay and no results file. */
+            if (!strcmp(argv[2], "-"))
+                return 0;
         }
     }
     /* Pass 2 results: sims and world hashes. */
