@@ -139,3 +139,15 @@ byte-identical to the CPU (512 worlds); the local player's tree object is
 per world, so a policy's deaths and item moves cannot void a batch. 1,600
 worlds on the 3090 at 22,521 world-ticks/s.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Status 2026-10-13, night (owner decision): the GPU training env runs
+headless, server-style (dedServ, netMode 0, no client frame: no light,
+dust or draw-time cosmetics), byte-exact against the C port in the same
+mode. This replaces "evaluation runs exact" above for the client capture:
+the client-mode tick stays the reference for the oracle gates. Shared
+liquid (stardust/world/fp_liq.h): worlds forked from one save apply an
+idle reference world's liquid steps until a world changes a tile or draws
+genRand itself. 2,560 worlds on the 3090 at 77,003 world-ticks/s (32,147
+in client mode the same morning).
+<!-- /ai -->

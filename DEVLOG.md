@@ -10904,3 +10904,56 @@ so memory is no longer the only limit. The player tree copy is next: about
 20 in-tick store sites write it (inventory, banks, trash, chests, mouse
 item, display dolls and item frames) and the tick reads it back.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-13: headless training mode and shared liquid; 2,560 GPU worlds at 77,003 world-ticks/s
+
+Commit d3c3631d. Owner decision: the GPU training env drops cosmetics
+(server-style); it stays byte-exact against the C port in the same mode,
+not against the client capture.
+
+Why: on the 3090 the full client-mode tick ran at about 32,000
+world-ticks/s from 2,560 worlds, while one Anvil CPU core runs the same
+tick at 2.29 million instructions and 128 us per world-tick (perf), about
+7,800 world-ticks/s. The GPU equalled about four cores: one thread per
+world keeps 2% of the threads the card can hold resident, so every load
+stalls its scheduler, and sparse tile lookups made the GPU tick about 5x
+the CPU's instructions. The October 6 arena's 4M steps/s came from a slim
+port: 31.5 KB per world, no lighting (its light build ran 17x slower) and
+no liquid.
+
+Headless (FC_CLIENT=0): tick_env's existing mode (dedServ, netMode 0, no
+client frame). CPU instructions per tick fall 2.5 to 3x (base 2.45M to
+0.78M, Eater of Worlds day 3.03M to 1.02M) and no dust is ever spawned.
+The GPU build needed no change. 2,816 worlds run 48,432 world-ticks/s
+(29,973 client mode).
+
+Shared liquid: Liquid.UpdateLiquid reads only the tiles, the liquid list,
+its work fields and WorldGen.genRand (one draw, Next(30), for a cell that
+settles at 254). Worlds forked from one save keep all of these equal
+until one changes a tile or draws genRand itself; measured with full_cpu
+lshare (32 worlds x 2,400 headless ticks) the shared group holds 32 of 32
+in the EoC and Golem saves, 29 to 31 in base, night and Wall of Flesh, 22
+in Old One's Army, 16 in blood moon and none in Eater of Worlds day,
+where the worm's KillTile tile dust draws genRand from the first tick.
+The export records an idle reference world's steps (FP_LIQ_REF; about 430
+tile writes per step against 140,000 to 180,000 tile reads to compute
+one); a following GPU world applies the record, and on any mismatch takes
+the reference's list and runs liquid itself (stardust/world/fp_liq.h). A
+deleted list entry leaves its old copy past the live count, and the parity
+check compares those too, so records keep entries up to the highest the
+step touched.
+
+Liquid was 43% of headless GPU time (stubbing it: 48,432 to 85,013).
+2,560 worlds x 300 ticks: 46,104 world-ticks/s headless, 77,003 with
+shared liquid (two runs each, within 0.4%; an unrelated PPO job shared
+the GPU for part of the session). Gate: 11 saves x 32 worlds x 300 ticks
+and base 512 x 2,000 byte-exact; 442 of the 512 still follow the
+reference at tick 2,000.
+
+Next, by headless CPU instructions per tick: name lookups in the
+checkpoint's static section (about 17%: strcmp scans in the player update,
+conveyor belts, the revenge manager and the game-mode checks), the dust
+update walking 6,001 empty slots (11%) and the projectile slot loop (6%).
+GPU shares come from ablation next.
+<!-- /ai -->
