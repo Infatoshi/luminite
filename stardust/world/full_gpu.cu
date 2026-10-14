@@ -517,9 +517,13 @@ __global__ void k_lq_final(tr_tick_sim_t *const *sims, int n)
 #include "gen/fprof.h"
 /* Per world: TG_FPROF_N (cycles, calls) pairs, one per timed function. */
 __device__ unsigned long long *tg_fp;
+__device__ int tg_fp_n; /* worlds: other kernels' threads past it are not counted */
 __device__ void tg_fprof_add(int id, unsigned long long dt)
 {
-    unsigned long long *p = tg_fp + ((size_t)(blockIdx.x * blockDim.x + threadIdx.x) * TG_FPROF_N + id) * 2;
+    unsigned e = blockIdx.x * blockDim.x + threadIdx.x;
+    if (!tg_fp || e >= (unsigned)tg_fp_n)
+        return;
+    unsigned long long *p = tg_fp + ((size_t)e * TG_FPROF_N + id) * 2;
     p[0] += dt;
     p[1]++;
 }
@@ -1445,6 +1449,7 @@ int main(int argc, char **argv)
     CK(led_malloc((void **)&fp_dev, fp_bytes, "fprof"));
     CK(cudaMemset(fp_dev, 0, fp_bytes));
     CK(cudaMemcpyToSymbol(tg_fp, &fp_dev, sizeof(fp_dev)));
+    CK(cudaMemcpyToSymbol(tg_fp_n, &n, sizeof(n)));
 #endif
 #ifdef TG_TPROF
     unsigned long long *tp_dev;
