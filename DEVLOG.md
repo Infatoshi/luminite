@@ -11290,3 +11290,24 @@ a world off the liquid reference slows only itself. Scripts and logs:
 Anvil ~/luminite-anvil/fg/fid.sh, fid1.sh, st.sh, mst.sh, ledger.sh,
 cpu3.sh, cpu4.sh and runs/fid1, runs/mst.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-15 (1:20 pm MDT): decision: CPU env, GPU tick frozen on its own branch
+
+Elliot's call after the CPU measurement above: the game runs on the CPU
+(worlds as threads, the archive and starts as memory copies); the GPU keeps
+the policy (inference and PPO updates). The game tick is branchy,
+pointer-chasing code with little arithmetic per byte: 4 worlds per warp
+(28 of 32 lanes idle by design), 8% of issue slots used, 72% of stalls on
+L1 loads, about 1 MB of a world's own data per tick against a 6 MB L2.
+
+Branches: `gpu` stays as the record of the GPU tick (full_gpu, gen_full,
+fg_env, the slim CUDA arena), frozen and not maintained. It also carries
+2,802 commits of hellstone port work since main's last merge (2026-10-01),
+so main gets that work by a merge, followed by a commit that removes the
+GPU-only pieces from main's tree (stardust/world GPU files, stardust/arena,
+stardust/puffer, the guarded TG_ hooks in 4 hellstone files) and a line in
+SPEC.md naming the `gpu` branch for anyone who wants the GPU code. Waits
+until Anvil is free (netherite's run has it): the merge needs the CPU
+gates run there.
+<!-- /ai -->
