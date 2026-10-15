@@ -11202,3 +11202,91 @@ tr_worldgen_kill_tile_basic). Throughput is the cost: worlds that leave
 the shared liquid reference (cutting grass changes tiles) compute liquid
 themselves, and a restored world has often moved where that happens.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-15 (12:55 pm MDT): liquid switch, other saves in one batch, command ledger, the CPU path
+
+Four ideas carried over from netherite's 2026-10-15 session (fast tier
+with named switches judged on the exact game, named starts trained in
+parallel, every loop command timed, CPU or GPU placement measured).
+
+Fidelity switch: liquid_off (fg_env cfg and the trainer's [env] key,
+full_gpu FP_LIQUID=0, full_cpu FC_LIQUID=0) sets sim->arena_liquid_off,
+the oracle's arena.liquid = 0 that already existed for tick_env: UpdateWorld
+skips Liquid.UpdateLiquid. Random tile updates (tile_updates_frozen) and
+critter despawn were already on in every export. Parity of the switched game
+against the switched CPU: 32 x 300, 256 x 1,000 and 256 x (600 + 1,000)
+through the device reset, all byte-exact; the switch on the GPU alone
+matches 0 of 32 (it takes effect). Random actions, 2,048 worlds x 500
+steps: 43,383 steps/s vanilla, 44,873 frozen; with the archive (256 slots,
+any world) 27,855 vanilla and 41,014 frozen.
+
+Starts: fg_env starts (FP_STARTS in full_gpu) adds other saves of the same
+world to the batch. Boss and night arena exports have the same tiles as
+base-v2 (0 of 5,040,000 tiles differ, worldgen b107), so one base world
+serves all; each start gets its own shared tree (486 MB), static data,
+block map and reset templates, and each world records its start
+(tg_start_of) for the reset, the archive (slot header) and the cell key.
+Only start 0 follows the shared liquid reference. Private buffers are
+sized for the largest block layout. Gates, every one byte-exact against
+full_cpu on the start's own scenario: every world reset into arena-eoc
+32 x 300, into arena-night 32 x 300; half base-v2 and half arena-eoc in
+one batch 256 x (600 + 1,000) (128/128 each); arena-eoc worlds saved and
+restored reversed through the archive 128 x (100 + 300 + 300); liquid off,
+half base-v2 and half arena-night 128 x (300 + 600). No start's shared
+tree was written.
+
+Training, 300 s, 2,048 worlds, liquid off, eval 2,048 episodes per save on
+the vanilla game (kills per 1,000 steps):
+
+| policy | steps | base-v2 | arena-eoc | arena-night |
+| --- | ---: | ---: | ---: | ---: |
+| random actions | | 0.867 | 19.410 | 0.004 |
+| base-v2 only, liquid on (earlier entry) | 9.63M | 6.968 | | |
+| base-v2 only, liquid off | 11.53M | 6.697 | 20.432 | 5.150 |
+| base-v2 only, liquid off, archive p 0.25 | 7.37M | 6.939 | | |
+| base-v2 + eoc + night, liquid off | 6.5M | 6.893 | 20.910 | 5.939 |
+| base-v2 + eoc + night, liquid off, archive p 0.25 | 5.67M | 6.691 | 20.502 | 5.531 |
+
+Liquid off costs nothing measurable from the save (6.70 and 6.94 against
+6.97; identical 60 s runs differ by 0.28) and the archive with liquid off
+reaches 11,536 cells in training (1,569 with liquid on). Three starts
+improve the night save by 0.79 with no loss on base-v2. arena-eoc's
+number is not a skill measure: random actions already score 19.4 (deaths
+the player did not cause count as kills); boss starts need a boss-damage
+reward. The archive still costs steps with liquid frozen (7.37M against
+11.53M in 300 s; 20,100 against 44,100 steps/s at the end), and worlds hold no
+changed tiles, so neither liquid nor tile tables is the cost; archived
+lineages run on into later game time (night ticks cost about 3x: arena-
+night and arena-eoc worlds ran 1,371 world-ticks/s against 4,387 for
+base-v2 in the same gate). fg_report now prints worlds at night.
+
+Command ledger (Anvil, card unshared, load about 2): builds with no change
+1.1 to 3.1 s; parity 32 x 300 8.6 s GPU (2.2 s of kernels per pass, two
+passes) plus 1.5 s CPU; parity 256 x 1,000 37.5 s GPU plus 20.8 s CPU
+(each GPU world copies and hashes the whole 72 MB tile world for its
+result: about 18 GB at 256); fg_bench 2,048 x 100 16.8 s; trainer 10 s
+budget 22.6 s. fg_create spent about 12 s copying each world's sim from
+the host (23 MB each); upload is now lazy (world 0 in full, the rest
+filled by the device reset), the same episodes to the digit (2,048 x 500:
+0.230 kills per episode, 3.041 return), fg_bench setup about 3.6 s, the
+trainer's 10 s run 14.4 s. A cache of CPU results (netherite's gate memo)
+would save little here: the CPU side of the quick gate is 1.5 s of 10.
+
+The CPU path: full_cpu census, one world per process from base-v2,
+headless, 20,000 day ticks, the tick loop timed inside (full_cpu.c):
+
+| worlds in parallel | liquid on | liquid off |
+| ---: | ---: | ---: |
+| 1 | 50,890 | 54,200 |
+| 16 | 583,941 to 728,929 | 786,240 |
+| 32 | 605,487 to 687,432 | 721,533 |
+
+(world-ticks/s; ranges are two runs with other load on the box.) The 3090
+does 173,000 to 180,000 through the step API and 238,000 scripted. On
+this tick Anvil's 16 cores are 3 to 4x the card. A CPU env for the
+trainer would also take the archive and starts as plain memory copies, and
+a world off the liquid reference slows only itself. Scripts and logs:
+Anvil ~/luminite-anvil/fg/fid.sh, fid1.sh, st.sh, mst.sh, ledger.sh,
+cpu3.sh, cpu4.sh and runs/fid1, runs/mst.
+<!-- /ai -->
