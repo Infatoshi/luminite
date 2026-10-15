@@ -11120,7 +11120,7 @@ an inactive debug print (removed) and the FG_TEST_COLD hook (added).
 <!-- /ai -->
 
 <!-- ai: Claude -->
-## 2026-10-14 (6:15 pm MDT): learning rate and entropy sweep at the 60 s budget
+## 2026-10-15 (12:10 am MDT): learning rate and entropy sweep at the 60 s budget
 
 Same setup as the budget runs above (base-v2 headless, 2,048 worlds, horizon
 16, minibatch 8,192, 60 s wall clock, about 2.4M steps per run), seed 1 over
@@ -11144,4 +11144,61 @@ overrode). Training ran at 37.7K to 41.0K steps/s except one run at 29.7K
 (lr 0.01, ent 0.01; no other GPU process listed; CPU lanes were busy on the
 box). No cold or fail-closed episodes. Scripts and logs: Anvil
 ~/luminite-anvil/fg/sweep.sh, runs/sweep.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-15 (2:15 am MDT): state archive on the GPU, cells, Go-Explore resets
+
+Until now every episode restarted from the same moment of the same save
+(only main_rand changed). full_gpu.cu now has a state archive:
+k_arch_save copies one world's own state (sim spans, checkpoint struct,
+private tree blocks, blob and device-heap side pools, changed-tile tables,
+shared-liquid position) into a slot, about 7.3 MB; k_arch_load restores
+any slot into any world and moves its pointer words to the target world's
+memory. Scratch globals are zeroed, as the device reset does.
+
+Gate: FP_SNAPTEST=T0 runs T0 scripted ticks, saves every world, restores
+world n-1-i's slot into world i, runs on with the moved world's actions,
+and writes results in action order for `full_cpu cmp`. Byte-exact:
+32 x (150 + 300), 256 x (600 + 1,000), 768 x (300 + 600). The first
+version moved every sim word that looked like a source-world address and
+rewrote plain data (Main.MinimumZoomComparerY with the next int; 1 of 256
+worlds, 4 of 768); the sim now moves only fc_mask's pointer fields (every
+other sim word equals the CPU's). Control without the archive, 256 x 1,600:
+256/256.
+
+fg_env keys each world's state after every step to a cell (position in
+8-tile squares, health quarter, kills since the save up to 31) and counts
+visits. With arch_slots > 0 a world reaching a new cell is saved (the most
+visited cell's slot is replaced once full) and arch_p of resets restore a
+slot weighted 1/sqrt(visits + 1). arch_any 0 (default) archives only
+worlds still on the shared liquid reference: a restored world off it
+computes liquid itself, and with 4 worlds per warp one such world slows
+its warp (random actions, archive of any world: 1,147 of 2,048 worlds off
+the reference at the end, 20,500 steps/s against 36,500).
+
+Base-v2 headless, 2,048 worlds, lr 0.01, ent 0.003; eval 2,048 episodes
+from the save (archive off), env seed 9001. The mcsr-speedrun job (not
+mine, about 1.3 GB) was on the card for all of these.
+
+| run | steps | cells in training | eval kills / 1,000 steps | eval cells |
+| --- | ---: | ---: | ---: | ---: |
+| random actions | | | 0.867 | 100 |
+| 60 s, no archive (2 runs) | 2.20M, 2.23M | 119, 119 | 3.883, 4.166 | 155, 147 |
+| 60 s, archive any, p 0.5 | 1.38M | 361 | 2.301 | 81 |
+| 60 s, archive any, p 0.5, r_cell 0.5 | 1.41M | 399 | 2.643 | 74 |
+| 60 s, archive synced, p 0.25 (2 runs) | 1.47M, 1.47M | 308, 287 | 2.916, 2.641 | 66, 68 |
+| 60 s, archive synced, p 0.5 (2 runs) | 1.41M, 1.38M | 304, 287 | 2.336, 2.352 | 77, 77 |
+| 300 s, no archive | 9.63M | 565 | 6.968 | 224 |
+| 300 s, archive synced, p 0.25 | 6.36M | 1,569 | 6.734 | 295 |
+
+At 60 s the archive gives 2.5 to 3x the distinct cells in training but
+costs a third to a half of the steps and scores lower from the save. At
+300 s it reaches 2.8x the training cells and 1.3x the cells from the save
+with 34% fewer steps, and its score from the save is within 0.24 of no
+archive (two identical 60 s no-archive runs differed by 0.28). The archive
+also reaches unported code more often (73 cold episodes against 7, all
+tr_worldgen_kill_tile_basic). Throughput is the cost: worlds that leave
+the shared liquid reference (cutting grass changes tiles) compute liquid
+themselves, and a restored world has often moved where that happens.
 <!-- /ai -->
