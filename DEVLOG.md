@@ -11118,3 +11118,30 @@ the other 192 worlds unaffected.
 The budgets were timed with a build that differed from this commit only by
 an inactive debug print (removed) and the FG_TEST_COLD hook (added).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-14 (6:15 pm MDT): learning rate and entropy sweep at the 60 s budget
+
+Same setup as the budget runs above (base-v2 headless, 2,048 worlds, horizon
+16, minibatch 8,192, 60 s wall clock, about 2.4M steps per run), seed 1 over
+learning rate {0.003, 0.01, 0.015, 0.03} x entropy coefficient {0.01, 0.003},
+then the best on seed 2. Same eval as above (2,048 episodes, env seed 9001);
+kills per 1,000 steps.
+
+| learning rate | ent 0.01 | ent 0.003 |
+| --- | ---: | ---: |
+| 0.001 (budget runs above) | 1.641 | |
+| 0.003 | 2.945 | 3.746 |
+| 0.01 | 3.652 | 3.820 (seed 2: 3.863) |
+| 0.015 | 3.227 | 3.803 |
+| 0.03 | 2.990 | 3.428 |
+
+The 60 s score goes from 1.64 to 3.82 and 3.86 on two seeds (4.4x random's
+0.867) with lr 0.01 and ent 0.003; lower entropy wins at every learning rate.
+hellstone.ini now carries those values and the horizon and minibatch the
+runs actually used (16 and 8,192; the ini said 32 and 16,384, which budgets.sh
+overrode). Training ran at 37.7K to 41.0K steps/s except one run at 29.7K
+(lr 0.01, ent 0.01; no other GPU process listed; CPU lanes were busy on the
+box). No cold or fail-closed episodes. Scripts and logs: Anvil
+~/luminite-anvil/fg/sweep.sh, runs/sweep.
+<!-- /ai -->
