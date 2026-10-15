@@ -62,7 +62,7 @@ __device__ fg_cell_t *fg_cells;
 __device__ unsigned fg_ncand;
 __device__ int2 fg_cand[FG_CAND_MAX]; /* world, cell */
 
-__device__ static unsigned long long fg_cell_key(const tr_tick_sim_t *s, const fg_world_t *W, int cell_tiles)
+__device__ static unsigned long long fg_cell_key(const tr_tick_sim_t *s, const fg_world_t *W, int cell_tiles, int start)
 {
     const tr_tick_player_t *p = &s->players[0];
     int tx = (int)((p->position.x + (float)p->width * 0.5f) / 16.0f) / cell_tiles;
@@ -71,7 +71,8 @@ __device__ static unsigned long long fg_cell_key(const tr_tick_sim_t *s, const f
     hp = hp < 0 ? 0 : (hp > 3 ? 3 : hp);
     int k = W->cum_kills > 31 ? 31 : W->cum_kills;
     return 1ull + ((unsigned long long)(tx & 0xffff) | ((unsigned long long)(ty & 0xffff) << 16)
-                   | ((unsigned long long)hp << 32) | ((unsigned long long)k << 34));
+                   | ((unsigned long long)hp << 32) | ((unsigned long long)k << 34)
+                   | ((unsigned long long)(start & 7) << 39));
 }
 
 /* Count a visit; returns the cell's index (-1: table full) and whether it was new. */
@@ -527,11 +528,11 @@ __global__ void k_step(fg_args A, const float *actions, float *obs, float *rewar
     W->dealt += dealt;
     if (!err && !dead) {
         int is_new = 0;
-        int cell = fg_cell_visit(fg_cell_key(s, W, c.cell_tiles), &is_new);
+        int cell = fg_cell_visit(fg_cell_key(s, W, c.cell_tiles, tg_start_of ? tg_start_of[i] : 0), &is_new);
         if (is_new) {
             W->new_cells += 1.0f;
             r += c.r_cell;
-            if (c.arch_slots > 0 && (c.arch_any || !tg_lq.sync || tg_lq.sync[i])) {
+            if (c.arch_slots > 0 && (c.arch_any || c.liquid_off || !tg_lq.sync || tg_lq.sync[i])) {
                 unsigned q = atomicAdd(&fg_ncand, 1u);
                 if (q < FG_CAND_MAX)
                     fg_cand[q] = make_int2(i, cell);
@@ -728,6 +729,15 @@ __global__ void k_assign(fg_args A, const uint32_t *episode)
     atomicAdd(&fg_tot.loads, 1ull);
 }
 
+/* Each world reset from a save: its start, uniform over the starts. */
+__global__ void k_pick_start(const uint8_t *need, int32_t *start_of, const uint32_t *episode, uint32_t seed, int n,
+                             int nstarts)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n && need[i])
+        start_of[i] = (int32_t)(fp_hash((uint32_t)i ^ (seed * 0x165667b1u), episode[i] * 31u + 5u) % (uint32_t)nstarts);
+}
+
 /* Restores that failed go back to the template reset. */
 __global__ void k_load_bad(fg_args A)
 {
@@ -749,6 +759,8 @@ struct fg_state {
     size_t env_pool_bytes;
     unsigned char *tree_pristine; /* device copy of the shared tree, checked at close */
     fg_arch_t arch;
+    std::vector<Blob> xs;         /* starts 1, 2, ... */
+    int32_t *start_of;            /* per world (device) */
 } *g_fg;
 
 } // namespace
@@ -758,6 +770,10 @@ int fg_create(const char *blob, int n, const fg_cfg_t *cfg, char *log_base, size
     g_fg = new fg_state();
     fg_state &S = *g_fg;
     load_blob(blob, S.bl);
+    if (cfg->liquid_off)
+        blob_liquid_off(S.bl);
+    load_starts(cfg->starts, S.xs, cfg->liquid_off);
+    fg_starts_stride(S.xs);
     size_t stack_kb = getenv("FP_STACK_KB") ? (size_t)atoi(getenv("FP_STACK_KB")) : 16;
     CK(cudaDeviceSetLimit(cudaLimitStackSize, stack_kb * 1024));
     size_t heap_mb = getenv("FP_HEAP_MB") ? (size_t)atoi(getenv("FP_HEAP_MB")) : 64 + ((size_t)n * 192 >> 10);
@@ -775,8 +791,16 @@ int fg_create(const char *blob, int n, const fg_cfg_t *cfg, char *log_base, size
     CK(cudaMemcpyToSymbol(fg_test_cold, &test_cold, sizeof(test_cold)));
     fg_env_pool(n, &S.env_pool, &S.env_pool_bytes);
     fg_liquid_setup(S.bl, S.d, n);
-    upload(S.bl, n, 0, S.d);
+    upload(S.bl, n, 0, S.d, 1);
     S.R = fg_reset_setup(S.bl, S.d, n, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
+    S.start_of = nullptr;
+    if (!S.xs.empty()) {
+        fg_starts_setup(S.bl, S.d, S.R, S.xs);
+        CK(cudaMalloc((void **)&S.start_of, sizeof(int32_t) * (size_t)n));
+        CK(cudaMemset(S.start_of, 0, sizeof(int32_t) * (size_t)n));
+        CK(cudaMemcpyToSymbol(tg_start_of, &S.start_of, sizeof(S.start_of)));
+        fprintf(stderr, "fg_env: %d starts (the blob and %s)\n", S.R.nstarts, cfg->starts);
+    }
     S.bs = getenv("FP_BS") ? atoi(getenv("FP_BS")) : 4;
     memset(&S.A, 0, sizeof(S.A));
     S.A.sims = S.d.sims;
@@ -818,6 +842,13 @@ int fg_create(const char *blob, int n, const fg_cfg_t *cfg, char *log_base, size
                 S.A.cfg.cell_tiles);
     }
     CK(cudaMalloc((void **)&S.A.need_t, (size_t)n));
+    {
+        /* Fill every world (upload was lazy): the device reset from the
+         * templates. fg_reset reseeds them per episode. */
+        CK(cudaMemset(S.A.need_t, 1, (size_t)n));
+        fg_reset_launch(S.R, S.d, n, S.A.need_t, 0, 0, nullptr, S.bs, 0);
+        CK(cudaDeviceSynchronize());
+    }
     CK(cudaMalloc((void **)&S.tree_pristine, S.bl.arena.size()));
     CK(cudaMemcpy(S.tree_pristine, S.d.shared, S.bl.arena.size(), cudaMemcpyDeviceToDevice));
     size_t fr = 0, tot = 0;
@@ -838,8 +869,14 @@ static void fg_reset_flagged(cudaStream_t st, float *obs)
         k_assign<<<(n + 255) / 256, 256, 0, st>>>(S.A, S.episode);
         fg_arch_load(S.R, S.arch, S.d, n, S.A.slot_for, S.A.bad, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
         k_load_bad<<<(n + 255) / 256, 256, 0, st>>>(S.A);
+        if (S.start_of)
+            k_pick_start<<<(n + 255) / 256, 256, 0, st>>>(S.A.need_t, S.start_of, S.episode, S.A.cfg.seed, n,
+                                                          S.R.nstarts);
         fg_reset_launch(S.R, S.d, n, S.A.need_t, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
     } else {
+        if (S.start_of)
+            k_pick_start<<<(n + 255) / 256, 256, 0, st>>>(S.A.need, S.start_of, S.episode, S.A.cfg.seed, n,
+                                                          S.R.nstarts);
         fg_reset_launch(S.R, S.d, n, S.A.need, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
     }
     k_begin<<<(n + S.bs - 1) / S.bs, S.bs, 0, st>>>(S.A, obs);
@@ -916,8 +953,46 @@ void fg_report(FILE *f)
         while (now[k] == was[k])
             k++;
         fprintf(f, "fg_env: SHARED TREE WRITTEN at arena offset %zu: worlds were not independent\n", k);
-    } else {
-        fprintf(f, "fg_env: shared tree unchanged\n");
+    } else if (!fg_starts_check(f)) {
+        fprintf(f, "fg_env: shared tree unchanged%s\n", S.xs.empty() ? "" : " (every start's)");
+    }
+    {
+        /* Changed tiles per world now (records, liquid-only slots). */
+        std::vector<tg_tiles_t> tt(S.A.n);
+        CK(cudaMemcpy(tt.data(), S.d.d_tiles, sizeof(tg_tiles_t) * (size_t)S.A.n, cudaMemcpyDeviceToHost));
+        double sn = 0, sl = 0;
+        uint32_t mn = 0, ml = 0;
+        for (auto &t : tt) {
+            sn += t.n;
+            sl += t.ln;
+            mn = std::max(mn, t.n);
+            ml = std::max(ml, t.ln);
+        }
+        fprintf(f, "fg_env: changed tiles per world now: records mean %.0f max %u, liquid slots mean %.0f max %u\n",
+                sn / S.A.n, mn, sl / S.A.n, ml);
+    }
+    {
+        /* Worlds at night now (night ticks cost about 3x a day tick). */
+        int night = 0;
+        for (int i = 0; i < S.A.n; i++) {
+            uint8_t day;
+            CK(cudaMemcpy(&day, (const uint8_t *)S.d.simp[i] + offsetof(tr_tick_sim_t, world.day_time), 1,
+                          cudaMemcpyDeviceToHost));
+            night += !day;
+        }
+        fprintf(f, "fg_env: worlds at night now %d of %d\n", night, S.A.n);
+    }
+    if (S.start_of) {
+        std::vector<int32_t> so(S.A.n);
+        CK(cudaMemcpy(so.data(), S.start_of, sizeof(int32_t) * (size_t)S.A.n, cudaMemcpyDeviceToHost));
+        std::vector<int> cnt(S.R.nstarts, 0);
+        for (auto v : so)
+            if (v >= 0 && v < S.R.nstarts)
+                cnt[v]++;
+        fprintf(f, "fg_env: worlds by start now:");
+        for (int k = 0; k < S.R.nstarts; k++)
+            fprintf(f, " %d", cnt[k]);
+        fprintf(f, "\n");
     }
 }
 
@@ -963,6 +1038,8 @@ int main(int argc, char **argv)
     cfg.arch_p = getenv("FG_ARCH_P") ? (float)atof(getenv("FG_ARCH_P")) : 0.5f;
     cfg.cell_tiles = getenv("FG_CELL_TILES") ? atoi(getenv("FG_CELL_TILES")) : 8;
     cfg.arch_any = getenv("FG_ARCH_ANY") ? atoi(getenv("FG_ARCH_ANY")) : 0;
+    cfg.liquid_off = getenv("FG_LIQUID_OFF") ? atoi(getenv("FG_LIQUID_OFF")) : 0;
+    cfg.starts = getenv("FG_STARTS");
     fg_log_t *logs;
     float *obs, *act, *rew, *term;
     CK(cudaMalloc((void **)&logs, sizeof(fg_log_t) * (size_t)n));

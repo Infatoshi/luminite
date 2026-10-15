@@ -13,6 +13,7 @@
 #include "../../hellstone/tests/tick_env.c"
 #undef main
 #include <stddef.h>
+#include <time.h>
 #include "fp_action.h"
 #include "fp_liq.h"
 #include "terraria/item/item.h"
@@ -64,6 +65,10 @@ static int fc_load(const char *input)
         fprintf(stderr, "setup failed %s\n", g_fc_sim->err);
         return 1;
     }
+    /* FC_LIQUID=0: liquids frozen (sim->arena_liquid_off, tick_env
+     * --liquid 0), full_gpu's FP_LIQUID=0 and fg_env's liquid_off. */
+    if (getenv("FC_LIQUID") && !atoi(getenv("FC_LIQUID")))
+        g_fc_sim->arena_liquid_off = 1;
     g_fc_sim->main_rand.verify = 0;
     g_fc_sim->main_rand.calls = NULL;
     return 0;
@@ -451,16 +456,20 @@ static int fc_census(int32_t ticks)
     int32_t a[6] = {0}, p[6] = {0}, t;
     fc_census_now(g_fc_sim, a);
     memcpy(p, a, sizeof(p));
+    struct timespec c0, c1;
     tr_rng_stream_seed(&g_fc_sim->main_rand, 1000);
     g_fc_sim->main_rand.verify = 0;
     g_fc_sim->main_rand.calls = NULL;
+    clock_gettime(CLOCK_MONOTONIC, &c0);
     for (t = 0; t < ticks; t++) {
         if (fc_tick(g_fc_sim, 0, t))
             break;
         fc_census_now(g_fc_sim, p);
     }
-    printf("census load proj %d npc %d item %d dust %d liquid %d buffer %d | peak %d ticks proj %d npc %d item %d dust %d liquid %d buffer %d\n",
-           a[0], a[1], a[2], a[3], a[4], a[5], (int)t, p[0], p[1], p[2], p[3], p[4], p[5]);
+    clock_gettime(CLOCK_MONOTONIC, &c1);
+    printf("census load proj %d npc %d item %d dust %d liquid %d buffer %d | peak %d ticks proj %d npc %d item %d dust %d liquid %d buffer %d | "
+           "ticks in %.3f s\n", a[0], a[1], a[2], a[3], a[4], a[5], (int)t, p[0], p[1], p[2], p[3], p[4], p[5],
+           (double)(c1.tv_sec - c0.tv_sec) + 1e-9 * (double)(c1.tv_nsec - c0.tv_nsec));
     return 0;
 }
 

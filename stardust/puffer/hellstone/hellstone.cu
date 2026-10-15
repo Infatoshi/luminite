@@ -11,7 +11,8 @@
  * [env] keys: blob (full_cpu export, headless + shared tree), max_steps,
  * frame_skip, seed, random_actions (1: uniform random actions, a baseline),
  * r_kill, r_dealt, r_hit, r_approach, r_err, r_taken; the state archive
- * (fg_env.h): r_cell, arch_slots, arch_p, cell_tiles, arch_any.
+ * (fg_env.h): r_cell, arch_slots, arch_p, cell_tiles, arch_any; fidelity:
+ * liquid_off; starts (other saves of the same world, comma separated).
  */
 #ifndef PUFFER_HELLSTONE_CU
 #define PUFFER_HELLSTONE_CU
@@ -128,6 +129,9 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     cfg.arch_p = hs_kw(env_kwargs, "arch_p", 0.5f);
     cfg.cell_tiles = (int32_t)hs_kw(env_kwargs, "cell_tiles", 8);
     cfg.arch_any = (int32_t)hs_kw(env_kwargs, "arch_any", 0);
+    cfg.liquid_off = (int32_t)hs_kw(env_kwargs, "liquid_off", 0);
+    DictItem* starts = dict_find(env_kwargs, "starts");
+    cfg.starts = starts && starts->str && strcmp(starts->str, "none") ? starts->str : nullptr;
     if (!blob || !blob->str || !blob->str[0]) {
         fprintf(stderr, "hellstone: [env] blob is required\n");
         exit(1);

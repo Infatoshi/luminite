@@ -16,7 +16,9 @@
  * monster), hotbar slot 0. Reward: tick_env's tracker (kills, damage
  * dealt, hits, approach to the nearest monster), the arena env's weights.
  *
- * Cells and the state archive: after every step a world's state is keyed
+ * Starts: cfg.starts adds other saves of the same world (boss arenas,
+ * night): worlds of every start share the batch, and each reset from a
+ * save picks one. Cells and the state archive: after every step a world's state is keyed
  * to a coarse cell (fg_env.cu fg_cell_key); the run counts every cell's
  * visits. With arch_slots > 0 a world that reaches a new cell is saved to
  * the archive (full_gpu.cu k_arch_save; FP_SNAPTEST checks a restore
@@ -69,6 +71,11 @@ typedef struct {
     int32_t arch_any;     /* 1: archive any world; 0: only worlds still on the
                            * shared liquid reference (a restored world off it
                            * computes liquid itself, about half the tick) */
+    int32_t liquid_off;   /* fidelity: 1 freezes liquids (sim->arena_liquid_off,
+                           * the oracle's arena.liquid = 0); 0 vanilla */
+    const char *starts;   /* other saves of the same world (comma separated
+                           * blobs): each reset from a save picks the blob or
+                           * one of these uniformly; null or "": the blob only */
 } fg_cfg_t;
 
 /* Load the blob, build n worlds (host upload once, then the device
