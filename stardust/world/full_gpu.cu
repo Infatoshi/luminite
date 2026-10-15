@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <type_traits>
 #include <map>
 #include <string>
 #include <vector>
@@ -549,6 +550,11 @@ __device__ void tg_tprof(int id, int end)
 }
 #endif
 
+/* FP_SNAPTEST: world i plays world tg_act_src[i]'s scripted actions from
+ * tick tg_tick0 on (an archive restore moved that world's state into i). */
+__device__ int tg_tick0;
+__device__ const int32_t *tg_act_src;
+
 __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_t *limit, int32_t *done,
                       int32_t *stop_rc)
 {
@@ -570,7 +576,7 @@ __global__ void k_run(tr_tick_sim_t *const *sims, int n, int ticks, const int32_
         done[i] = t;
         stop_rc[i] = 0;
         tr_tick_action_idle(&act);
-        FP_SET_ACTION(&act, i, t);
+        FP_SET_ACTION(&act, tg_act_src ? tg_act_src[i] : i, t + tg_tick0);
 #ifdef TG_TPROF
         tg_tprof(TPROF_N, 0);
 #endif
@@ -1583,6 +1589,314 @@ static void fg_reset_launch(const fg_reset_t &R, Dev &d, int n, const uint8_t *n
     k_reset_seed<<<(n + bs - 1) / bs, bs, 0, st>>>(d.sims, n, need, seed0, seed_hash, episode, R.scene_cache);
 }
 
+/* State archive (fg_env's branching resets; FP_SNAPTEST in main checks
+ * it). A slot holds one world's own state as that world's bytes: its sim
+ * spans, checkpoint struct, private tree blocks, side pools (blob and
+ * device-heap ones), changed-tile tables and shared-liquid position.
+ * Restoring slot s into world f copies them and moves every pointer word
+ * that pointed into the source world's memory (sim, checkpoint struct,
+ * private blocks, side pools, base-world arrays) to f's: in the sim its
+ * known pointer fields, elsewhere every word, as upload() does; shared pieces
+ * are never written, so they need nothing. Scratch globals are zeroed, as
+ * the device reset does. */
+enum { FG_ARCH_HEAP_CAP = 512 << 10 };
+struct fg_slot_hdr_t {
+    int32_t src;                 /* world the bytes came from, -1 empty */
+    int32_t ok;                  /* 0: did not fit (heap pools over the cap) */
+    uint32_t tiles_n, tiles_ln;
+    int32_t lq_step;
+    uint8_t lq_sync, lq_dirty, pad[2];
+    int32_t nheap;
+    int32_t heap_id[TR_TICK_SIM_POOL_IDS];
+    uint64_t heap_sz[TR_TICK_SIM_POOL_IDS];
+    uint64_t heap_old[TR_TICK_SIM_POOL_IDS];
+};
+
+struct fg_arch_t {
+    int K;
+    size_t sim_b, pools_b, slots_b, chunk_b, lslots_b, slot_bytes;
+    uint8_t *buf;                /* K slots of slot_bytes */
+    fg_slot_hdr_t *hdr;          /* K headers */
+};
+
+/* Slot layout: sim spans | checkpoint | private blocks | blob pools |
+ * heap pools (cap) | tile slots | run bits | liquid slots. */
+static fg_arch_t fg_arch_setup(const fg_reset_t &R, int K)
+{
+    fg_arch_t A;
+    memset(&A, 0, sizeof(A));
+    A.K = K;
+    std::vector<uint64_t> sp(2 * (size_t)R.nspans);
+    CK(cudaMemcpy(sp.data(), R.spans, sizeof(uint64_t) * sp.size(), cudaMemcpyDeviceToHost));
+    for (int q = 0; q < R.nspans; q++)
+        A.sim_b += sp[2 * q + 1] - sp[2 * q];
+    std::vector<uint64_t> pb(std::max(1, R.npools));
+    if (R.npools)
+        CK(cudaMemcpy(pb.data(), R.pool_bytes, sizeof(uint64_t) * R.npools, cudaMemcpyDeviceToHost));
+    for (int q = 0; q < R.npools; q++)
+        A.pools_b += (pb[q] + 7) & ~(uint64_t)7;
+    tg_tiles_c_t tc;
+    CK(cudaMemcpyFromSymbol(&tc, tg_tc, sizeof(tc)));
+    A.slots_b = sizeof(tg_tile_slot_t) * tc.cap;
+    A.chunk_b = (tc.chunk_n + 7) & ~(size_t)7;
+    A.lslots_b = sizeof(tg_liq_slot_t) * tc.lcap;
+    A.slot_bytes = ((A.sim_b + 7) & ~(size_t)7) + ((R.ck_bytes + 7) & ~(size_t)7) + ((R.priv_bytes + 7) & ~(size_t)7)
+                   + A.pools_b + FG_ARCH_HEAP_CAP + A.slots_b + A.chunk_b + A.lslots_b;
+    A.slot_bytes = (A.slot_bytes + 255) & ~(size_t)255;
+    CK(cudaMalloc((void **)&A.buf, A.slot_bytes * (size_t)K));
+    CK(cudaMalloc((void **)&A.hdr, sizeof(fg_slot_hdr_t) * (size_t)K));
+    std::vector<fg_slot_hdr_t> h(K);
+    for (auto &x : h) {
+        memset(&x, 0, sizeof(x));
+        x.src = -1;
+    }
+    CK(cudaMemcpy(A.hdr, h.data(), sizeof(fg_slot_hdr_t) * (size_t)K, cudaMemcpyHostToDevice));
+    return A;
+}
+
+/* Copy one world into slot_of[e] (-1: none). One block per world. */
+__global__ void k_arch_save(tr_tick_sim_t *const *sims, int n, const int32_t *slot_of, fg_reset_t R, fg_arch_t A)
+{
+    int e = blockIdx.x;
+    if (e >= n || slot_of[e] < 0)
+        return;
+    int s = slot_of[e];
+    tr_tick_sim_t *sim = sims[e];
+    fg_slot_hdr_t *H = &A.hdr[s];
+    uint8_t *p = A.buf + (size_t)s * A.slot_bytes;
+    __shared__ uint64_t heap_at[TR_TICK_SIM_POOL_IDS];
+    __shared__ int ok;
+    if (threadIdx.x == 0) {
+        uint64_t at = 0;
+        int nh = 0;
+        ok = 1;
+        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
+            if (!sim->pool_ptr[k] || ((R.blob_mask >> k) & 1ull))
+                continue;
+            uint64_t sz = sim->pool_size[k];
+            if (at + ((sz + 7) & ~(uint64_t)7) > FG_ARCH_HEAP_CAP) {
+                ok = 0;
+                break;
+            }
+            H->heap_id[nh] = k;
+            H->heap_sz[nh] = sz;
+            H->heap_old[nh] = (uint64_t)sim->pool_ptr[k];
+            heap_at[nh] = at;
+            at += (sz + 7) & ~(uint64_t)7;
+            nh++;
+        }
+        H->nheap = nh;
+        H->ok = ok;
+        H->src = e;
+        const tg_tiles_t &T = tg_tc.tables[e];
+        H->tiles_n = T.n;
+        H->tiles_ln = T.ln;
+        H->lq_sync = tg_lq.sync ? tg_lq.sync[e] : 0;
+        H->lq_step = tg_lq.step ? tg_lq.step[e] : 0;
+        H->lq_dirty = tg_tc.lq_dirty[e];
+    }
+    __syncthreads();
+    if (!ok)
+        return;
+    for (int q = 0; q < R.nspans; q++) {
+        size_t lo = R.spans[2 * q], hi = R.spans[2 * q + 1];
+        fg_copy8(p, (const uint8_t *)sim + lo, hi - lo);
+        p += hi - lo;
+    }
+    p = (uint8_t *)(((uintptr_t)p + 7) & ~(uintptr_t)7);
+    fg_copy8(p, (const uint8_t *)&R.cks[e], R.ck_bytes);
+    p += (R.ck_bytes + 7) & ~(size_t)7;
+    fg_copy8(p, R.arenas[e], R.priv_bytes);
+    p += (R.priv_bytes + 7) & ~(size_t)7;
+    for (int q = 0; q < R.npools; q++) {
+        fg_copy8(p, (const uint8_t *)R.pool_dev[(size_t)e * R.npools + q], R.pool_bytes[q]);
+        p += (R.pool_bytes[q] + 7) & ~(uint64_t)7;
+    }
+    for (int h = 0; h < H->nheap; h++)
+        fg_copy8(p + heap_at[h], (const uint8_t *)H->heap_old[h], H->heap_sz[h]);
+    p += FG_ARCH_HEAP_CAP;
+    fg_copy8(p, (const uint8_t *)(tg_tc.slots + (size_t)e * tg_tc.cap), A.slots_b);
+    p += A.slots_b;
+    fg_copy8(p, tg_tc.chunk + (size_t)e * tg_tc.chunk_n, tg_tc.chunk_n);
+    p += A.chunk_b;
+    fg_copy8(p, (const uint8_t *)(tg_tc.lslots + (size_t)e * tg_tc.lcap), A.lslots_b);
+}
+
+/* A source world's address range and where it lands in the target. */
+struct fg_xr {
+    uint64_t lo, hi, to;
+};
+enum { FG_XR_MAX = 8 + 2 * TR_TICK_SIM_POOL_IDS };
+
+__device__ static inline uint64_t fg_xlate(const fg_xr *x, int nx, const Reloc &rs, const Reloc &rf, uint64_t v)
+{
+    for (int k = 0; k < nx; k++)
+        if (v >= x[k].lo && v < x[k].hi)
+            return v - x[k].lo + x[k].to;
+    for (int k = 0; k < 5; k++)
+        if (v == rs.d_world[k])
+            return rf.d_world[k];
+    return v;
+}
+
+__device__ static void fg_xlate8(uint8_t *p, size_t n, const fg_xr *x, int nx, const Reloc &rs, const Reloc &rf)
+{
+    for (size_t k = threadIdx.x; k < n / 8; k += blockDim.x)
+        ((uint64_t *)p)[k] = fg_xlate(x, nx, rs, rf, ((uint64_t *)p)[k]);
+}
+
+/* Restore slot slot_for[f] into world f (-1: none). One block per world.
+ * A world whose heap pools cannot be allocated gets bad[f] = 1 and is left
+ * for the template reset. */
+__global__ void k_arch_load(tr_tick_sim_t *const *sims, int n, const int32_t *slot_for, uint8_t *bad, fg_reset_t R,
+                            fg_arch_t A)
+{
+    int f = blockIdx.x;
+    if (f >= n || slot_for[f] < 0)
+        return;
+    int s = slot_for[f];
+    const fg_slot_hdr_t *H = &A.hdr[s];
+    int e = H->src;
+    tr_tick_sim_t *sim = sims[f];
+    const uint8_t *p = A.buf + (size_t)s * A.slot_bytes;
+    __shared__ fg_xr xr[FG_XR_MAX];
+    __shared__ int nx, ok;
+    __shared__ uint64_t heap_at[TR_TICK_SIM_POOL_IDS];
+    __shared__ void *heap_new[TR_TICK_SIM_POOL_IDS];
+    if (threadIdx.x == 0) {
+        ok = e >= 0 && H->ok;
+        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++) {
+            if (sim->pool_ptr[k] && !((R.blob_mask >> k) & 1ull))
+                free(sim->pool_ptr[k]);
+            sim->pool_ptr[k] = nullptr;
+        }
+        uint64_t at = 0;
+        for (int h = 0; ok && h < H->nheap; h++) {
+            heap_at[h] = at;
+            at += (H->heap_sz[h] + 7) & ~(uint64_t)7;
+            heap_new[h] = malloc(H->heap_sz[h]);
+            if (!heap_new[h])
+                ok = 0;
+        }
+        if (!ok) {
+            for (int h = 0; h < H->nheap; h++)
+                if (heap_new[h])
+                    free(heap_new[h]);
+            bad[f] = 1;
+        } else {
+            int m = 0;
+            xr[m++] = {(uint64_t)sims[e], (uint64_t)sims[e] + sizeof(tr_tick_sim_t), (uint64_t)sim};
+            xr[m++] = {(uint64_t)&R.cks[e], (uint64_t)&R.cks[e] + sizeof(tr_tick_checkpoint_t), (uint64_t)&R.cks[f]};
+            xr[m++] = {(uint64_t)R.arenas[e], (uint64_t)R.arenas[e] + R.priv_bytes, (uint64_t)R.arenas[f]};
+            for (int q = 0; q < R.npools; q++) {
+                uint64_t a = (uint64_t)R.pool_dev[(size_t)e * R.npools + q];
+                xr[m++] = {a, a + R.pool_bytes[q], (uint64_t)R.pool_dev[(size_t)f * R.npools + q]};
+            }
+            for (int h = 0; h < H->nheap; h++)
+                xr[m++] = {H->heap_old[h], H->heap_old[h] + H->heap_sz[h], (uint64_t)heap_new[h]};
+            nx = m;
+        }
+    }
+    __syncthreads();
+    if (!ok)
+        return;
+    const Reloc &rs = R.rel[e], &rf = R.rel[f];
+    for (int q = 0; q < R.nspans; q++) {
+        size_t lo = R.spans[2 * q], hi = R.spans[2 * q + 1];
+        fg_copy8((uint8_t *)sim + lo, p, hi - lo);
+        p += hi - lo;
+    }
+    p = (const uint8_t *)(((uintptr_t)p + 7) & ~(uintptr_t)7);
+    fg_copy8((uint8_t *)&R.cks[f], p, R.ck_bytes);
+    p += (R.ck_bytes + 7) & ~(size_t)7;
+    fg_copy8(R.arenas[f], p, R.priv_bytes);
+    p += (R.priv_bytes + 7) & ~(size_t)7;
+    for (int q = 0; q < R.npools; q++) {
+        fg_copy8((uint8_t *)R.pool_dev[(size_t)f * R.npools + q], p, R.pool_bytes[q]);
+        p += (R.pool_bytes[q] + 7) & ~(uint64_t)7;
+    }
+    for (int h = 0; h < H->nheap; h++)
+        fg_copy8((uint8_t *)heap_new[h], p + heap_at[h], H->heap_sz[h]);
+    p += FG_ARCH_HEAP_CAP;
+    fg_copy8((uint8_t *)(tg_tc.slots + (size_t)f * tg_tc.cap), p, A.slots_b);
+    p += A.slots_b;
+    fg_copy8(tg_tc.chunk + (size_t)f * tg_tc.chunk_n, p, tg_tc.chunk_n);
+    p += A.chunk_b;
+    fg_copy8((uint8_t *)(tg_tc.lslots + (size_t)f * tg_tc.lcap), p, A.lslots_b);
+    __syncthreads();
+    /* The sim's pointer words only (full_cpu fc_mask's list: every other
+     * sim word equals the CPU's, so it is not a device address; moving
+     * every word that looks like one rewrote plain data, FP_SNAPTEST). */
+    if (threadIdx.x == 0) {
+#define FG_XP(p_) (p_) = (std::remove_reference<decltype(p_)>::type)fg_xlate(xr, nx, rs, rf, (uint64_t)(p_))
+        FG_XP(sim->ck);
+        FG_XP(sim->par_for);
+        FG_XP(sim->par_ud);
+        FG_XP(sim->main_rand.calls);
+        FG_XP(sim->main_rand.blocks);
+        FG_XP(sim->gen_rand.calls);
+        FG_XP(sim->gen_rand.blocks);
+        for (int k = 0; k < TR_TICK_SIM_POOL_IDS; k++)
+            FG_XP(sim->pool_ptr[k]);
+#undef FG_XP
+    }
+    for (size_t q = threadIdx.x; q < sizeof(sim->world_bind_fp) / sizeof(sim->world_bind_fp[0]); q += blockDim.x)
+        sim->world_bind_fp[q] = (tr_ck_field_t *)fg_xlate(xr, nx, rs, rf, (uint64_t)sim->world_bind_fp[q]);
+    fg_xlate8((uint8_t *)&R.cks[f], R.ck_bytes, xr, nx, rs, rf);
+    fg_xlate8(R.arenas[f], R.priv_bytes, xr, nx, rs, rf);
+    for (int q = 0; q < R.npools; q++)
+        fg_xlate8((uint8_t *)R.pool_dev[(size_t)f * R.npools + q], R.pool_bytes[q], xr, nx, rs, rf);
+    for (int h = 0; h < H->nheap; h++)
+        fg_xlate8((uint8_t *)heap_new[h], H->heap_sz[h], xr, nx, rs, rf);
+    if (threadIdx.x == 0) {
+        R.tiles[f].n = H->tiles_n;
+        R.tiles[f].ln = H->tiles_ln;
+        if (tg_lq.sync) {
+            tg_lq.sync[f] = H->lq_sync;
+            tg_lq.step[f] = H->lq_step;
+        }
+        tg_tc.lq_dirty[f] = H->lq_dirty;
+    }
+}
+
+/* After k_arch_load, one thread per world (k_run's launch shape): fresh
+ * scratch globals, as k_reset_seed. reseed 0 keeps the slot's main_rand
+ * (FP_SNAPTEST), else it is a hash of (seed0, f, episode[f]). */
+__global__ void k_arch_seed(tr_tick_sim_t *const *sims, int n, const int32_t *slot_for, const uint8_t *bad,
+                            int seed0, int reseed, const uint32_t *episode)
+{
+    int f = blockIdx.x * blockDim.x + threadIdx.x;
+    if (f >= n || slot_for[f] < 0 || bad[f])
+        return;
+    tr_tick_sim_t *s = sims[f];
+    tg_envzero_all(f);
+    tg_envinit_all(f);
+    tr_collision_set_live_tables(s->world.tile_solid, s->world.tile_solid_top);
+    tr_item_ammo_prop_fresh_reset();
+    if (reseed) {
+        int32_t seed = (int32_t)(fp_hash((uint32_t)seed0 * 0x9e3779b9u ^ (uint32_t)f, episode ? episode[f] : 0u)
+                                 & 0x7fffffffu);
+        tr_rng_stream_seed(&s->main_rand, seed);
+        s->main_rand.verify = 0;
+        s->main_rand.calls = nullptr;
+    }
+    tg_cold_site[f] = 0;
+    tg_fail_site[f] = 0;
+}
+
+static void fg_arch_save(const fg_reset_t &R, const fg_arch_t &A, Dev &d, int n, const int32_t *slot_of,
+                         cudaStream_t st)
+{
+    k_arch_save<<<n, 256, 0, st>>>(d.sims, n, slot_of, R, A);
+}
+
+static void fg_arch_load(const fg_reset_t &R, const fg_arch_t &A, Dev &d, int n, const int32_t *slot_for,
+                         uint8_t *bad, int seed0, int reseed, const uint32_t *episode, int bs, cudaStream_t st)
+{
+    k_arch_load<<<n, 256, 0, st>>>(d.sims, n, slot_for, bad, R, A);
+    k_arch_seed<<<(n + bs - 1) / bs, bs, 0, st>>>(d.sims, n, slot_for, bad, seed0, reseed, episode);
+}
+
 /* Every env's copies of the per-call scratch globals (gen_full.py
  * ENV_GLOBALS), one buffer for the launch. */
 static void fg_env_pool(int n, char **env_pool, size_t *env_pool_bytes)
@@ -1664,6 +1978,12 @@ int main(int argc, char **argv)
      * hits and stops after pass 1. */
     int census = getenv("FP_CENSUS") ? atoi(getenv("FP_CENSUS")) : 0;
     int devreset = getenv("FP_DEVRESET") ? atoi(getenv("FP_DEVRESET")) : -1;
+    /* FP_SNAPTEST=T0: run T0 scripted ticks, save every world to the state
+     * archive, restore world n-1-i's slot into world i (other addresses,
+     * other tables), then run the measured ticks with world n-1-i's
+     * actions from tick T0 on. Results are written in action order, so
+     * full_cpu cmp checks T0 + ticks ticks of every env against the CPU. */
+    int snaptest = getenv("FP_SNAPTEST") ? atoi(getenv("FP_SNAPTEST")) : 0;
     Blob bl;
     load_blob(argv[1], bl);
     if (getenv("FP_DEBUG")) {
@@ -1777,6 +2097,59 @@ int main(int argc, char **argv)
             CK(cudaFree(need));
             if (pass == 1)
                 printf("device reset: every env reset after %d scripted ticks\n", devreset);
+        }
+        if (snaptest > 0) {
+            const int32_t *no_src = nullptr;
+            int zero = 0;
+            CK(cudaMemcpyToSymbol(tg_act_src, &no_src, sizeof(no_src)));
+            CK(cudaMemcpyToSymbol(tg_tick0, &zero, sizeof(zero)));
+            k_run<<<(n + bs - 1) / bs, bs>>>(d.sims, n, snaptest, nullptr, d_done, d_rc);
+            CK(cudaGetLastError());
+            CK(cudaDeviceSynchronize());
+            fg_reset_t R = fg_reset_setup(bl, d, n, getenv("FP_SCENE_CACHE") ? atoi(getenv("FP_SCENE_CACHE")) : 1);
+            fg_arch_t A = fg_arch_setup(R, n);
+            std::vector<int32_t> self(n), rev(n);
+            /* FP_SNAPMAP=id restores every world from its own slot (the
+             * copy without moving pointers between worlds). */
+            int snap_id = getenv("FP_SNAPMAP") && !strcmp(getenv("FP_SNAPMAP"), "id");
+            for (int i = 0; i < n; i++) {
+                self[i] = i;
+                rev[i] = snap_id ? i : n - 1 - i;
+            }
+            int32_t *d_self, *d_rev;
+            uint8_t *bad;
+            CK(cudaMalloc((void **)&d_self, sizeof(int32_t) * n));
+            CK(cudaMalloc((void **)&d_rev, sizeof(int32_t) * n));
+            CK(cudaMalloc((void **)&bad, (size_t)n));
+            CK(cudaMemset(bad, 0, (size_t)n));
+            CK(cudaMemcpy(d_self, self.data(), sizeof(int32_t) * n, cudaMemcpyHostToDevice));
+            CK(cudaMemcpy(d_rev, rev.data(), sizeof(int32_t) * n, cudaMemcpyHostToDevice));
+            fg_arch_save(R, A, d, n, d_self, 0);
+            CK(cudaGetLastError());
+            CK(cudaDeviceSynchronize());
+            fg_arch_load(R, A, d, n, d_rev, bad, seed0, 0, nullptr, bs, 0);
+            CK(cudaGetLastError());
+            CK(cudaDeviceSynchronize());
+            std::vector<uint8_t> hb(n);
+            std::vector<fg_slot_hdr_t> hh(n);
+            CK(cudaMemcpy(hb.data(), bad, (size_t)n, cudaMemcpyDeviceToHost));
+            CK(cudaMemcpy(hh.data(), A.hdr, sizeof(fg_slot_hdr_t) * n, cudaMemcpyDeviceToHost));
+            int nbad = 0, nheap = 0;
+            for (int i = 0; i < n; i++) {
+                nbad += hb[i] || !hh[i].ok;
+                nheap = std::max(nheap, hh[i].nheap);
+            }
+            if (nbad) {
+                printf("SNAPTEST: %d worlds not saved or restored\n", nbad);
+                return 3;
+            }
+            CK(cudaMemcpyToSymbol(tg_act_src, &d_rev, sizeof(d_rev)));
+            CK(cudaMemcpyToSymbol(tg_tick0, &snaptest, sizeof(snaptest)));
+            if (pass == 1)
+                printf("snaptest: %d worlds saved after %d ticks and restored reversed (slot %zu KB, up to %d heap "
+                       "pools)\n", n, snaptest, A.slot_bytes >> 10, nheap);
+            CK(cudaFree(A.buf));
+            CK(cudaFree(A.hdr));
         }
         std::vector<uint8_t> sim_pristine;
         for (auto &sp : d.sim_shared) {
@@ -1965,10 +2338,12 @@ int main(int argc, char **argv)
     int replay_bad = 0;
     std::vector<uint32_t> tiles_used(n);
     std::vector<uint64_t> heap_used(n);
-    for (int i = 0; i < n; i++) {
+    for (int j = 0; j < n; j++) {
+        int snap_id = getenv("FP_SNAPMAP") && !strcmp(getenv("FP_SNAPMAP"), "id");
+        int i = snaptest > 0 && !snap_id ? n - 1 - j : j; /* the world holding env j's run */
         fp_result_t r;
         memset(&r, 0, sizeof(r));
-        r.ticks = done[i];
+        r.ticks = done[i] + std::max(snaptest, 0);
         r.stop_rc = rc[i];
         r.cold_site = cold[i];
         r.fail_site = fail[i];

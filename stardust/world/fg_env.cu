@@ -9,6 +9,7 @@
  *
  *   fg_bench BLOB [worlds] [steps] [random 0/1]
  *
+ * FG_ARCH_SLOTS, FG_ARCH_P and FG_CELL_TILES turn on the state archive.
  * random 1 draws uniform actions inside the step kernel (the env's
  * random_actions option), 0 feeds the action buffer from a hash. FG_SCRIPTED=1
  * drives the step kernel with fp_action.h's per-tick actions instead (the
@@ -27,6 +28,9 @@ typedef struct {
     float ret, kills, hits, dealt, prev_nearest;
     int32_t spawns;
     uint8_t need;  /* reset before the next step */
+    uint8_t from_arch; /* this episode started from an archived state */
+    int32_t cum_kills; /* kills since the save, carried through the archive */
+    float new_cells;
     int32_t life;
     int32_t npc_life[TR_TICK_SIM_NPC_CAP];
     int32_t npc_type[TR_TICK_SIM_NPC_CAP];
@@ -37,12 +41,62 @@ typedef struct {
 typedef struct {
     unsigned long long steps, episodes, err_eps, cold_eps, fail_eps, died_eps;
     unsigned long long kills;
+    unsigned long long cells, cells_full, saves, save_fail, loads, load_fail, replaced;
 } fg_tot_t;
+__device__ fg_tot_t fg_tot;
+
+/* Cells: a coarse key of a world's state after a step (position in
+ * cell_tiles squares, health in quarters, kills since the save up to 31).
+ * The table counts every world's visits; a cell's first visit is a new
+ * cell. With the archive on, a new cell's world is saved to a slot (the
+ * most visited cell's slot once the archive is full) and resets start
+ * from a slot with probability arch_p, slots weighted 1/sqrt(visits+1)
+ * (Go-Explore's selection). */
+enum { FG_CELL_CAP = 1 << 21, FG_CAND_MAX = 256, FG_REPLACE_MIN = 8 };
+typedef struct {
+    unsigned long long key; /* 0: empty */
+    unsigned visits;
+    int slot;
+} fg_cell_t;
+__device__ fg_cell_t *fg_cells;
+__device__ unsigned fg_ncand;
+__device__ int2 fg_cand[FG_CAND_MAX]; /* world, cell */
+
+__device__ static unsigned long long fg_cell_key(const tr_tick_sim_t *s, const fg_world_t *W, int cell_tiles)
+{
+    const tr_tick_player_t *p = &s->players[0];
+    int tx = (int)((p->position.x + (float)p->width * 0.5f) / 16.0f) / cell_tiles;
+    int ty = (int)((p->position.y + (float)p->height * 0.5f) / 16.0f) / cell_tiles;
+    int hp = p->stat_life_max2 > 0 ? (int)(4.0f * (float)p->stat_life / (float)p->stat_life_max2) : 0;
+    hp = hp < 0 ? 0 : (hp > 3 ? 3 : hp);
+    int k = W->cum_kills > 31 ? 31 : W->cum_kills;
+    return 1ull + ((unsigned long long)(tx & 0xffff) | ((unsigned long long)(ty & 0xffff) << 16)
+                   | ((unsigned long long)hp << 32) | ((unsigned long long)k << 34));
+}
+
+/* Count a visit; returns the cell's index (-1: table full) and whether it was new. */
+__device__ static int fg_cell_visit(unsigned long long key, int *is_new)
+{
+    unsigned h = (unsigned)((key * 0x9e3779b97f4a7c15ull) >> 43) & (FG_CELL_CAP - 1);
+    *is_new = 0;
+    for (int k = 0; k < 256; k++, h = (h + 1) & (FG_CELL_CAP - 1)) {
+        unsigned long long prev = atomicCAS(&fg_cells[h].key, 0ull, key);
+        if (prev == 0ull || prev == key) {
+            atomicAdd(&fg_cells[h].visits, 1u);
+            if (prev == 0ull) {
+                *is_new = 1;
+                atomicAdd(&fg_tot.cells, 1ull);
+            }
+            return (int)h;
+        }
+    }
+    atomicAdd(&fg_tot.cells_full, 1ull);
+    return -1;
+}
 
 enum { FG_SITE_HIST = 1024 };
 __device__ unsigned fg_site_key[FG_SITE_HIST];   /* cold site, or fail site | 0x80000000 */
 __device__ unsigned fg_site_hits[FG_SITE_HIST];
-__device__ fg_tot_t fg_tot;
 /* FG_TEST_COLD=K (a test of the cold path): world i with i % K == 0 ends
  * its thread with cold site 999999 in the second tick of its 10th step. */
 __device__ int fg_test_cold;
@@ -368,6 +422,8 @@ __device__ static void fg_log_episode(fg_log_t *L, const fg_world_t *W, int err,
     L->cold_rate += (float)cold;
     L->died += (float)died;
     L->spawns += (float)W->spawns;
+    L->new_cells += W->new_cells;
+    L->from_arch += (float)W->from_arch;
     L->n += 1.0f;
     atomicAdd(&fg_tot.episodes, 1ull);
     atomicAdd(&fg_tot.kills, (unsigned long long)W->kills);
@@ -390,6 +446,14 @@ struct fg_args {
     char *log_base;
     size_t log_stride;
     int scripted;       /* fp_action.h actions (fg_bench) */
+    /* State archive (cfg.arch_slots > 0). */
+    int32_t *slot_of;   /* per world: save to this slot after the step, -1 none */
+    int32_t *slot_for;  /* per world: reset from this slot, -1 the save */
+    uint8_t *bad;       /* per world: the restore failed, reset from the save */
+    uint8_t *need_t;    /* per world: reset from the save */
+    int32_t *slot_cell; /* per slot: its cell, -1 empty */
+    int32_t *slot_kills;/* per slot: cum_kills of the saved world */
+    float *cdf;         /* per slot: selection weights, summed */
 };
 
 __device__ static fg_log_t *fg_log(const fg_args &A, int i)
@@ -457,10 +521,24 @@ __global__ void k_step(fg_args A, const float *actions, float *obs, float *rewar
     W->prev_nearest = near;
     float r = c.r_kill * kills + c.r_dealt * dealt + c.r_hit * hits + c.r_approach * approach - c.r_err * (float)err
               - c.r_taken * taken - 2.0f * (float)dead;
-    W->ret += r;
     W->kills += kills;
+    W->cum_kills += (int32_t)kills;
     W->hits += hits;
     W->dealt += dealt;
+    if (!err && !dead) {
+        int is_new = 0;
+        int cell = fg_cell_visit(fg_cell_key(s, W, c.cell_tiles), &is_new);
+        if (is_new) {
+            W->new_cells += 1.0f;
+            r += c.r_cell;
+            if (c.arch_slots > 0 && (c.arch_any || !tg_lq.sync || tg_lq.sync[i])) {
+                unsigned q = atomicAdd(&fg_ncand, 1u);
+                if (q < FG_CAND_MAX)
+                    fg_cand[q] = make_int2(i, cell);
+            }
+        }
+    }
+    W->ret += r;
     rewards[i] = r;
     atomicAdd(&fg_tot.steps, 1ull);
     if (err || dead || W->steps >= c.max_steps) {
@@ -504,8 +582,18 @@ __global__ void k_begin(fg_args A, float *obs)
     tr_tick_sim_t *s = A.sims[i];
     W->steps = 0;
     W->ticks = 0;
-    W->ret = W->kills = W->hits = W->dealt = 0.0f;
+    W->ret = W->kills = W->hits = W->dealt = W->new_cells = 0.0f;
     W->spawns = 0;
+    W->from_arch = 0;
+    W->cum_kills = 0;
+    if (A.slot_for && A.slot_for[i] >= 0) {
+        if (!A.bad[i]) {
+            W->from_arch = 1;
+            W->cum_kills = A.slot_kills[A.slot_for[i]];
+        }
+        A.slot_for[i] = -1;
+        A.bad[i] = 0;
+    }
     fg_track_init(s, W);
     W->prev_nearest = fg_nearest(s);
     fg_observe(s, obs + (size_t)i * FG_OBS);
@@ -521,6 +609,135 @@ __global__ void k_next_episode(fg_world_t *worlds, const uint8_t *need, uint32_t
     }
 }
 
+/* After the step: give the step's new cells archive slots, in order. A
+ * free slot first; once the archive is full, the slot of the most
+ * visited cell if it has FG_REPLACE_MIN visits or more. One block. */
+__global__ void k_admit(fg_args A)
+{
+    __shared__ unsigned best_v[256];
+    __shared__ int best_s[256];
+    __shared__ int used;
+    unsigned nc = fg_ncand < FG_CAND_MAX ? fg_ncand : FG_CAND_MAX;
+    int K = A.cfg.arch_slots;
+    for (unsigned q = 0; q < nc; q++) {
+        int w = fg_cand[q].x, cell = fg_cand[q].y;
+        unsigned bv = 0;
+        int bs = -1;
+        if (threadIdx.x == 0)
+            used = 0;
+        __syncthreads();
+        for (int k = threadIdx.x; k < K; k += blockDim.x) {
+            int c = A.slot_cell[k];
+            if (c < 0) {
+                bs = k;
+                bv = 0xffffffffu; /* a free slot beats any cell */
+                break;
+            }
+            unsigned v = fg_cells[c].visits;
+            if (bs < 0 || v > bv) {
+                bv = v;
+                bs = k;
+            }
+        }
+        best_v[threadIdx.x] = bv;
+        best_s[threadIdx.x] = bs;
+        __syncthreads();
+        if (threadIdx.x == 0) {
+            unsigned v = 0;
+            int s = -1;
+            for (int t = 0; t < (int)blockDim.x; t++)
+                if (best_s[t] >= 0 && (s < 0 || best_v[t] > v || (best_v[t] == v && best_s[t] < s))) {
+                    v = best_v[t];
+                    s = best_s[t];
+                }
+            if (s >= 0 && cell >= 0 && A.slot_of[w] < 0 && (v == 0xffffffffu || v >= FG_REPLACE_MIN)) {
+                int old = A.slot_cell[s];
+                if (old >= 0) {
+                    fg_cells[old].slot = -1;
+                    atomicAdd(&fg_tot.replaced, 1ull);
+                }
+                A.slot_cell[s] = cell;
+                fg_cells[cell].slot = s;
+                A.slot_kills[s] = A.worlds[w].cum_kills;
+                A.slot_of[w] = s;
+                atomicAdd(&fg_tot.saves, 1ull);
+            }
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        fg_ncand = 0;
+}
+
+/* After the saves: clear the save marks. */
+__global__ void k_saved(fg_args A, const fg_slot_hdr_t *hdr)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= A.n || A.slot_of[i] < 0)
+        return;
+    int s = A.slot_of[i];
+    if (!hdr[s].ok) {
+        /* did not fit: the slot is empty again */
+        if (A.slot_cell[s] >= 0)
+            fg_cells[A.slot_cell[s]].slot = -1;
+        A.slot_cell[s] = -1;
+        atomicAdd(&fg_tot.save_fail, 1ull);
+    }
+    A.slot_of[i] = -1;
+}
+
+/* Selection weights over the slots (one block, serial: K is small). */
+__global__ void k_select_cdf(fg_args A, const fg_slot_hdr_t *hdr)
+{
+    if (threadIdx.x != 0)
+        return;
+    float acc = 0.0f;
+    for (int k = 0; k < A.cfg.arch_slots; k++) {
+        int c = A.slot_cell[k];
+        if (c >= 0 && hdr[k].ok && hdr[k].src >= 0)
+            acc += rsqrtf((float)fg_cells[c].visits + 1.0f);
+        A.cdf[k] = acc;
+    }
+}
+
+/* Each world being reset: an archived slot with probability arch_p. */
+__global__ void k_assign(fg_args A, const uint32_t *episode)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= A.n)
+        return;
+    A.slot_for[i] = -1;
+    A.need_t[i] = A.need[i];
+    int K = A.cfg.arch_slots;
+    if (!A.need[i] || K <= 0 || A.cdf[K - 1] <= 0.0f)
+        return;
+    uint32_t h = fp_hash((uint32_t)i ^ (A.cfg.seed * 0x27d4eb2fu), episode[i] * 7919u + 17u);
+    if ((float)(h >> 8) * (1.0f / 16777216.0f) >= A.cfg.arch_p)
+        return;
+    float u = (float)(fp_hash(h, 0x51u) >> 8) * (1.0f / 16777216.0f) * A.cdf[K - 1];
+    int a = 0, b = K - 1;
+    while (a < b) {
+        int m = (a + b) / 2;
+        if (A.cdf[m] <= u)
+            a = m + 1;
+        else
+            b = m;
+    }
+    A.slot_for[i] = a;
+    A.need_t[i] = 0;
+    atomicAdd(&fg_tot.loads, 1ull);
+}
+
+/* Restores that failed go back to the template reset. */
+__global__ void k_load_bad(fg_args A)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < A.n && A.slot_for && A.slot_for[i] >= 0 && A.bad[i]) {
+        A.need_t[i] = 1;
+        atomicAdd(&fg_tot.load_fail, 1ull);
+    }
+}
+
 struct fg_state {
     Blob bl;
     Dev d;
@@ -531,6 +748,7 @@ struct fg_state {
     char *env_pool;
     size_t env_pool_bytes;
     unsigned char *tree_pristine; /* device copy of the shared tree, checked at close */
+    fg_arch_t arch;
 } *g_fg;
 
 } // namespace
@@ -572,6 +790,34 @@ int fg_create(const char *blob, int n, const fg_cfg_t *cfg, char *log_base, size
     S.A.log_base = log_base;
     S.A.log_stride = log_stride;
     S.A.scripted = getenv("FG_SCRIPTED") ? atoi(getenv("FG_SCRIPTED")) : 0;
+    if (S.A.cfg.cell_tiles <= 0)
+        S.A.cfg.cell_tiles = 8;
+    {
+        fg_cell_t *cells;
+        CK(cudaMalloc((void **)&cells, sizeof(fg_cell_t) * FG_CELL_CAP));
+        CK(cudaMemset(cells, 0, sizeof(fg_cell_t) * FG_CELL_CAP));
+        CK(cudaMemcpyToSymbol(fg_cells, &cells, sizeof(cells)));
+    }
+    if (S.A.cfg.arch_slots > 0) {
+        int K = S.A.cfg.arch_slots;
+        S.arch = fg_arch_setup(S.R, K);
+        CK(cudaMalloc((void **)&S.A.slot_of, sizeof(int32_t) * (size_t)n));
+        CK(cudaMemset(S.A.slot_of, 0xff, sizeof(int32_t) * (size_t)n));
+        CK(cudaMalloc((void **)&S.A.slot_for, sizeof(int32_t) * (size_t)n));
+        CK(cudaMemset(S.A.slot_for, 0xff, sizeof(int32_t) * (size_t)n));
+        CK(cudaMalloc((void **)&S.A.bad, (size_t)n));
+        CK(cudaMemset(S.A.bad, 0, (size_t)n));
+        CK(cudaMalloc((void **)&S.A.slot_cell, sizeof(int32_t) * (size_t)K));
+        CK(cudaMemset(S.A.slot_cell, 0xff, sizeof(int32_t) * (size_t)K));
+        CK(cudaMalloc((void **)&S.A.slot_kills, sizeof(int32_t) * (size_t)K));
+        CK(cudaMemset(S.A.slot_kills, 0, sizeof(int32_t) * (size_t)K));
+        CK(cudaMalloc((void **)&S.A.cdf, sizeof(float) * (size_t)K));
+        CK(cudaMemset(S.A.cdf, 0, sizeof(float) * (size_t)K));
+        fprintf(stderr, "fg_env: state archive of %d slots, %zu KB each (%zu MB), arch_p %.2f, cells of %d tiles\n",
+                K, S.arch.slot_bytes >> 10, (S.arch.slot_bytes * (size_t)K) >> 20, S.A.cfg.arch_p,
+                S.A.cfg.cell_tiles);
+    }
+    CK(cudaMalloc((void **)&S.A.need_t, (size_t)n));
     CK(cudaMalloc((void **)&S.tree_pristine, S.bl.arena.size()));
     CK(cudaMemcpy(S.tree_pristine, S.d.shared, S.bl.arena.size(), cudaMemcpyDeviceToDevice));
     size_t fr = 0, tot = 0;
@@ -587,7 +833,15 @@ static void fg_reset_flagged(cudaStream_t st, float *obs)
     fg_state &S = *g_fg;
     int n = S.A.n;
     k_next_episode<<<(n + 255) / 256, 256, 0, st>>>(S.A.worlds, S.A.need, S.episode, n);
-    fg_reset_launch(S.R, S.d, n, S.A.need, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
+    if (S.A.cfg.arch_slots > 0) {
+        k_select_cdf<<<1, 32, 0, st>>>(S.A, S.arch.hdr);
+        k_assign<<<(n + 255) / 256, 256, 0, st>>>(S.A, S.episode);
+        fg_arch_load(S.R, S.arch, S.d, n, S.A.slot_for, S.A.bad, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
+        k_load_bad<<<(n + 255) / 256, 256, 0, st>>>(S.A);
+        fg_reset_launch(S.R, S.d, n, S.A.need_t, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
+    } else {
+        fg_reset_launch(S.R, S.d, n, S.A.need, (int)S.A.cfg.seed, 1, S.episode, S.bs, st);
+    }
     k_begin<<<(n + S.bs - 1) / S.bs, S.bs, 0, st>>>(S.A, obs);
 }
 
@@ -608,6 +862,11 @@ void fg_step(cudaStream_t st, const float *actions, float *obs, float *rewards, 
     int n = S.A.n;
     k_step<<<(n + S.bs - 1) / S.bs, S.bs, 0, st>>>(S.A, actions, obs, rewards, terminals);
     k_post<<<(n + 255) / 256, 256, 0, st>>>(S.A, rewards, terminals);
+    if (S.A.cfg.arch_slots > 0) {
+        k_admit<<<1, 256, 0, st>>>(S.A);
+        fg_arch_save(S.R, S.arch, S.d, n, S.A.slot_of, st);
+        k_saved<<<(n + 255) / 256, 256, 0, st>>>(S.A, S.arch.hdr);
+    }
     fg_reset_flagged(st, obs);
 }
 
@@ -619,6 +878,17 @@ void fg_report(FILE *f)
     CK(cudaMemcpyFromSymbol(&t, fg_tot, sizeof(t)));
     fprintf(f, "fg_env: %llu steps, %llu episodes, %llu kills; episodes ended by error %llu (cold %llu, fail-closed %llu), "
                "died %llu\n", t.steps, t.episodes, t.kills, t.err_eps, t.cold_eps, t.fail_eps, t.died_eps);
+    fprintf(f, "fg_env: cells %llu reached (%llu visits found the table full); archive saves %llu (%llu did not fit, "
+               "%llu replaced a slot), episodes from the archive %llu (%llu restores failed)\n", t.cells, t.cells_full,
+            t.saves, t.save_fail, t.replaced, t.loads, t.load_fail);
+    if (S.d.lq.sync) {
+        std::vector<uint8_t> sy(S.A.n);
+        CK(cudaMemcpy(sy.data(), S.d.lq.sync, (size_t)S.A.n, cudaMemcpyDeviceToHost));
+        int fol = 0;
+        for (auto v : sy)
+            fol += v;
+        fprintf(f, "fg_env: %d of %d worlds follow the shared liquid reference now\n", fol, S.A.n);
+    }
     std::vector<unsigned> keys(FG_SITE_HIST), hits(FG_SITE_HIST);
     CK(cudaMemcpyFromSymbol(keys.data(), fg_site_key, sizeof(unsigned) * FG_SITE_HIST));
     CK(cudaMemcpyFromSymbol(hits.data(), fg_site_hits, sizeof(unsigned) * FG_SITE_HIST));
@@ -689,6 +959,10 @@ int main(int argc, char **argv)
     cfg.r_hit = 0.3f;
     cfg.r_approach = 0.1f;
     cfg.r_err = 1.0f;
+    cfg.arch_slots = getenv("FG_ARCH_SLOTS") ? atoi(getenv("FG_ARCH_SLOTS")) : 0;
+    cfg.arch_p = getenv("FG_ARCH_P") ? (float)atof(getenv("FG_ARCH_P")) : 0.5f;
+    cfg.cell_tiles = getenv("FG_CELL_TILES") ? atoi(getenv("FG_CELL_TILES")) : 8;
+    cfg.arch_any = getenv("FG_ARCH_ANY") ? atoi(getenv("FG_ARCH_ANY")) : 0;
     fg_log_t *logs;
     float *obs, *act, *rew, *term;
     CK(cudaMalloc((void **)&logs, sizeof(fg_log_t) * (size_t)n));
@@ -733,9 +1007,9 @@ int main(int argc, char **argv)
         }
         if (a.n > 0)
             printf("episodes %.0f: kills/episode %.3f, kills per 1000 steps %.3f, return %.3f, length %.1f, "
-                   "error rate %.4f (cold %.4f), died %.4f, spawns %.2f\n", a.n, a.score / a.n, a.perf / a.n,
-                   a.episode_return / a.n, a.episode_length / a.n, a.err_rate / a.n, a.cold_rate / a.n, a.died / a.n,
-                   a.spawns / a.n);
+                   "error rate %.4f (cold %.4f), died %.4f, spawns %.2f, new cells %.3f, from archive %.3f\n", a.n,
+                   a.score / a.n, a.perf / a.n, a.episode_return / a.n, a.episode_length / a.n, a.err_rate / a.n,
+                   a.cold_rate / a.n, a.died / a.n, a.spawns / a.n, a.new_cells / a.n, a.from_arch / a.n);
     }
     {
         /* A look at world 0's first observation values. */

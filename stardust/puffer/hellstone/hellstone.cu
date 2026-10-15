@@ -10,7 +10,8 @@
  *
  * [env] keys: blob (full_cpu export, headless + shared tree), max_steps,
  * frame_skip, seed, random_actions (1: uniform random actions, a baseline),
- * r_kill, r_dealt, r_hit, r_approach, r_err, r_taken.
+ * r_kill, r_dealt, r_hit, r_approach, r_err, r_taken; the state archive
+ * (fg_env.h): r_cell, arch_slots, arch_p, cell_tiles, arch_any.
  */
 #ifndef PUFFER_HELLSTONE_CU
 #define PUFFER_HELLSTONE_CU
@@ -46,6 +47,8 @@ struct Log {
     float cold_rate;
     float died;
     float spawns;
+    float new_cells;
+    float from_arch;
     float n;
 };
 static_assert(sizeof(Log) == sizeof(fg_log_t), "Log must match fg_log_t");
@@ -120,6 +123,11 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     cfg.r_approach = hs_kw(env_kwargs, "r_approach", 0.1f);
     cfg.r_err = hs_kw(env_kwargs, "r_err", 1.0f);
     cfg.r_taken = hs_kw(env_kwargs, "r_taken", 0.0f);
+    cfg.r_cell = hs_kw(env_kwargs, "r_cell", 0.0f);
+    cfg.arch_slots = (int32_t)hs_kw(env_kwargs, "arch_slots", 0);
+    cfg.arch_p = hs_kw(env_kwargs, "arch_p", 0.5f);
+    cfg.cell_tiles = (int32_t)hs_kw(env_kwargs, "cell_tiles", 8);
+    cfg.arch_any = (int32_t)hs_kw(env_kwargs, "arch_any", 0);
     if (!blob || !blob->str || !blob->str[0]) {
         fprintf(stderr, "hellstone: [env] blob is required\n");
         exit(1);
@@ -184,6 +192,8 @@ void puf_log(Log* log, Dict* out)
     dict_set(out, "cold_rate", log->cold_rate);
     dict_set(out, "died", log->died);
     dict_set(out, "spawns", log->spawns);
+    dict_set(out, "new_cells", log->new_cells);
+    dict_set(out, "from_arch", log->from_arch);
 }
 
 #endif

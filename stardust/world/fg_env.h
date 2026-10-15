@@ -16,6 +16,13 @@
  * monster), hotbar slot 0. Reward: tick_env's tracker (kills, damage
  * dealt, hits, approach to the nearest monster), the arena env's weights.
  *
+ * Cells and the state archive: after every step a world's state is keyed
+ * to a coarse cell (fg_env.cu fg_cell_key); the run counts every cell's
+ * visits. With arch_slots > 0 a world that reaches a new cell is saved to
+ * the archive (full_gpu.cu k_arch_save; FP_SNAPTEST checks a restore
+ * against the CPU), and arch_p of resets restore an archived state
+ * instead of the save (Go-Explore's selection, 1/sqrt(visits + 1)).
+ *
  * A world that reaches code the GPU does not run (a cold site: the thread
  * exits mid-tick) or a fail-closed site ends its episode as an error
  * (reward -r_err) and is reset; cold worlds are counted by site.
@@ -44,6 +51,8 @@ typedef struct {
     float cold_rate;      /* of those, cold sites */
     float died;           /* episodes that ended with the player dead */
     float spawns;         /* monsters spawned per episode */
+    float new_cells;      /* cells no world had reached before, found this episode */
+    float from_arch;      /* episodes that started from an archived state */
     float n;
 } fg_log_t;
 
@@ -53,6 +62,13 @@ typedef struct {
     uint32_t seed;        /* main_rand seed per episode: hash(seed, world, episode) */
     int32_t random_actions; /* 1: ignore the actions, draw uniform ones (a baseline) */
     float r_kill, r_dealt, r_hit, r_approach, r_err, r_taken;
+    float r_cell;         /* reward for reaching a cell no world had reached */
+    int32_t arch_slots;   /* state archive size; 0: every episode starts from the save */
+    float arch_p;         /* share of episodes that start from an archived state */
+    int32_t cell_tiles;   /* cell edge in tiles (the position part of a cell) */
+    int32_t arch_any;     /* 1: archive any world; 0: only worlds still on the
+                           * shared liquid reference (a restored world off it
+                           * computes liquid itself, about half the tick) */
 } fg_cfg_t;
 
 /* Load the blob, build n worlds (host upload once, then the device
@@ -62,7 +78,8 @@ int fg_create(const char *blob, int n, const fg_cfg_t *cfg, char *log_base, size
 void fg_reset(cudaStream_t st, float *obs, float *rewards, float *terminals);
 /* One step of every world. actions: FG_ATNS floats per world. */
 void fg_step(cudaStream_t st, const float *actions, float *obs, float *rewards, float *terminals);
-/* Totals since create: steps, episodes, error episodes, cold worlds by site. */
+/* Totals since create: steps, episodes, error episodes, cold worlds by
+ * site, cells reached, archive use. */
 void fg_report(FILE *f);
 void fg_close(void);
 
