@@ -270,9 +270,6 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
         return TR_TICK_OK;
     if (s_attached)
         tr_tick_wg_detach(s_tick);
-#ifdef TG_LIQ_TOUCH
-    TG_LIQ_TOUCH(sim); /* GPU builds: worldgen code edits the liquid list in place */
-#endif
 
     memset(&s_wg, 0, sizeof(s_wg));
     s_wg.world = &sim->ck->world;

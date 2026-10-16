@@ -1280,7 +1280,7 @@ def emit_files(
         # Saves intern about 40 strings and 400 bytes; the tick adds a few
         # (death texts, set bonuses, deduplicated). Past the cap, interning
         # fails closed. Smaller caps keep the GPU env's own sim pieces at
-        # four 2 MB granules (stardust/world).
+        # four 2 MB granules (stardust/world on branch gpu).
         "#define TR_TICK_SIM_STR_CAP 2048",
         "#define TR_TICK_SIM_STR_BYTES 65536",
     ]

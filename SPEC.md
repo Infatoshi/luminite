@@ -14,7 +14,7 @@ This file defines the target product. Old code does not extend this contract.
 Luminite is complete when one native deterministic single-player Terraria
 1.4.4.9 runtime can start from a seed or a canonical checkpoint, run all
 gameplay state, replay oracle action tapes, load the same policy artifact as
-the oracle, and run batched CPU and CUDA environments with exact state parity.
+the oracle, and run <!-- ai: Claude -->batched CPU environments<!-- /ai --> with exact state parity.
 
 The completed simulation includes all 107 world-generation passes, the local
 player, every vanilla NPC and boss, projectiles, dropped items, liquids, tile
@@ -25,8 +25,8 @@ versions. An unsupported active system fails closed until its parity gate is
 complete.
 
 The product also includes the exact checkpoint, replay tape, observation,
-action, reward, termination, and policy ABI. Hellstone CPU, Stardust CPU,
-Stardust CUDA, and the oracle must produce the same committed state. Asset
+action, reward, termination, and policy ABI. <!-- ai: Claude -->Hellstone CPU, Stardust CPU,
+and the oracle<!-- /ai --> must produce the same committed state. Asset
 metadata required by simulation is part of this goal. A local renderer,
 input shell, and audio shell can follow tick parity. They must not change the
 verified simulation.
@@ -42,7 +42,7 @@ of game source or assets.
 |------|-------|
 | `cs/` | C# oracle workspace: decompile pipeline output, runner oracle, headless hash flags |
 | `hellstone/` | Playable C engine and CPU, CUDA, and Metal backends (parallels netherite/magma) |
-| `stardust/` | Batched simulation, policy, and CPU/CUDA compute backends (parallels netherite/blaze) |
+| `stardust/` | <!-- ai: Claude -->Batched CPU simulation and the policy trainer (the policy runs on the GPU)<!-- /ai --> |
 | `verify/` | Parity fixtures, hash gates, tape format, replay, and comparison |
 | `out/` | Generated output. This tree is ignored and disposable |
 
@@ -488,7 +488,7 @@ acceptance command.
 | B7 Native prefixes | Integrator runs native pass prefixes from boundary 0 | Every boundary and final world match for standard worlds |
 | B8 Modes and fuzz | Secret modes, sizes, evil modes, edge seeds, and fuzz | Full world-generation gate passes |
 | B9 Tick and AI | Tick schema, collision, slots, focused NPC and projectile tapes | First tick, slot, and field stay exact |
-| B10 CUDA | Shared host/device tick core and batched independent sims | CPU, CUDA, and oracle gates pass |
+| <!-- ai: Claude -->B10 Batched CPU | Batched independent sims on CPU threads over the verified tick | CPU and oracle gates pass<!-- /ai --> |
 
 B0 and the read-only part of B5 can overlap. B1 starts after B0 freezes the
 identity. B3 can start after the B1 wire format freezes. No implementation
@@ -628,9 +628,10 @@ next stage starts. Work inside one stage can run in parallel only with
 disjoint owners and file sets. N7 starts after N6. Scanner output alone does
 not authorize N1 or native AI work.
 
-Stardust starts after N6. It first lifts the proven Blue Slime slice into the
-shared CPU and CUDA core. CPU and CUDA must match Hellstone by bit pattern
-before batched training uses the slice.
+<!-- ai: Claude -->
+Stardust starts after N6. It runs the proven tick as batched CPU worlds,
+which must match Hellstone by bit pattern before batched training uses them.
+<!-- /ai -->
 
 ### Fixed simulation storage
 
@@ -641,8 +642,8 @@ and slot reuse operations stay inside that arena.
 The first scope has one player, 200 NPC slots, 1,000 projectile slots, and
 400 dropped-item slots per environment. NPC storage is field-separated and
 slot-major across environments. For a field, its physical index is
-`slot * environment_capacity + environment`. A CPU loop and a future CUDA
-warp can therefore process one canonical slot across many environments while
+`slot * environment_capacity + environment`. <!-- ai: Claude -->A CPU loop can therefore
+process<!-- /ai --> one canonical slot across many environments while
 each environment still visits NPC slots from 0 through 199.
 
 NPC allocation reproduces `NPC.GetAvailableNPCSlot`. It scans inactive slots
@@ -688,7 +689,7 @@ slot, field, and expected and actual bit patterns.
 | Action timing | Both runtimes apply the same encoded action on the same tick and use the same frame skip. |
 | Policy artifact | Both runtimes load the same weight hash. One input produces bit-identical logits and the same action. |
 | Closed-loop transfer | From one snapshot, the same policy produces the same observation, action, and state digests after every tick for every committed transfer tape. |
-| CPU and CUDA | The Stardust CPU and CUDA paths produce bit-identical state, observation, action, reward, and done values. |
+| <!-- ai: Claude -->Batched CPU | Every Stardust world produces the same state, observation, action, reward, and done values as Hellstone run alone.<!-- /ai --> |
 
 Integer state must match exactly. Floating-point state must match by bit
 pattern unless `DEVLOG.md` records an approved field rule and its reason.
@@ -714,12 +715,22 @@ Seeded from the terraria.c archive port:
 
 ## Stardust (simulation tier)
 
+<!-- ai: Claude -->
 Stardust owns batched world state, tick, observation, reward, policy, and
-the training loop. One `__host__ __device__` shared C core is the contract:
-CPU is the readable reference, CUDA runs the batched tick, and CPU==CUDA
-bitwise equality is the gate. Runtime random values use a counter-based or
-hash-based protocol; results do not depend on thread order or scheduling.
-Empty until hellstone covers a tick slice worth batching.
+the training loop. The worlds run on CPU threads from hellstone's own tick,
+and each world must match Hellstone run alone by bit pattern; the policy
+(inference and PPO) runs on the GPU. Results do not depend on thread order
+or scheduling.
+
+The whole tick also ran on a GPU, byte-identical to the CPU, from
+2026-10-12 to 2026-10-15. It was retired for training because 16 CPU cores
+ran 3 to 4 times as many world-ticks per second as the RTX 3090 (DEVLOG,
+2026-10-15). That code is frozen on the git branch `gpu`: stardust/world
+(the CUDA build of the tick, the GPU env and its parity tools),
+stardust/arena (the earlier slim CUDA arena), stardust/puffer (the
+PufferLib trainer for both) and stardust/client (the arena's oracle
+driver).
+<!-- /ai -->
 
 ## Verification
 
@@ -748,14 +759,14 @@ speedup without the baseline from the same harness.
 | Host | Required support |
 |------|------------------|
 | macOS Apple Silicon | oracle smoke tests, hellstone CPU, verify smoke tests, Metal later |
-| Linux x86_64 (anvil) | canonical oracle, hellstone CPU, CUDA backends, stardust sim/train, full verify |
+| Linux x86_64 (anvil) | canonical oracle, hellstone CPU, <!-- ai: Claude -->stardust sim (CPU) and policy training (GPU)<!-- /ai -->, full verify |
 | Windows | Not supported |
 
 ## Port completion program
 
 The terminal product is one native, deterministic, single-player Terraria
 simulation. It starts from a seed or canonical checkpoint. It runs the scoped
-game without the CLR. It trains many independent environments on CPU or CUDA.
+game without the CLR. <!-- ai: Claude -->It trains many independent environments on CPU.<!-- /ai -->
 The same policy artifact runs in the native simulation and the C# oracle.
 
 Completion means that every required system in this file passes its oracle
@@ -773,7 +784,7 @@ not prove completion.
 | NPC AI | No native NPC update or AI path has oracle parity. | Close Blue Slime N0 through N6 before family expansion. |
 | Player, projectiles, items, combat | No complete native tick slice has oracle parity. | Freeze update boundaries and port the minimum full-tick slice used by the Blue Slime fixture. |
 | Replay and policy transfer | No canonical tick tape or closed-loop transfer gate exists. | Match one open-loop tape, then one shared policy artifact. |
-| Batched CPU and CUDA | The storage layout exists. Stardust has no simulation core. | Start after Blue Slime full-tick parity. Prove Hellstone CPU equals Stardust CPU and CUDA by bit pattern. |
+| <!-- ai: Claude -->Batched CPU | The storage layout exists. Stardust has no simulation core. | Start after Blue Slime full-tick parity. Prove Hellstone CPU equals Stardust CPU by bit pattern.<!-- /ai --> |
 
 ### Completion DAG
 
@@ -791,7 +802,7 @@ milestone cannot weaken an earlier gate.
 | P6 Game systems | Port every scoped player, projectile, item, buff, combat, liquid, clock, weather, event, chest, sign, and world rule that can affect policy state. | The fixed scenario corpus matches state after every tick. Each deferred system remains disabled by an explicit scope gate. |
 | P7 Policy ABI | Freeze observation, normalization, action timing, frame skip, reward, done, inference format, and weight digest. Add oracle inference through the same native ABI. | One artifact produces bit-identical logits, actions, and closed-loop tapes in C and C#. |
 | P8 Batched CPU | Lift the proven tick into explicit multi-environment Stardust state. Remove all measured-path allocation. Add checkpoint fan-out and reset. | One environment matches Hellstone. All environments stay isolated. Throughput and memory reports use one pinned harness. |
-| P9 CUDA | Compile the shared tick core for host and device. Batch entities and environments without changing canonical slot order or RNG results. | CPU and CUDA match state, observation, action, reward, and done by bit pattern across the corpus. |
+| <!-- ai: Claude -->P9 CUDA (retired) | The tick ran on the GPU byte-identical to the CPU, then was retired for training on 2026-10-15; the code is frozen on branch `gpu`. | None on main.<!-- /ai --> |
 | P10 End-to-end training | Train in Stardust. Load the same policy bytes in Hellstone and the oracle. Run deterministic closed-loop evaluation. | The policy crosses all three runtimes without retraining. Transfer tapes match until a declared terminal state. |
 | P11 Optional presentation | Extract owned asset metadata and add optional rendering or audio clients. | Presentation cannot change simulation state. Pixel observations add their own render parity gate. |
 
@@ -830,7 +841,7 @@ Every task names the supported IDs. Unknown IDs fail closed.
 Correctness controls architecture. Performance work starts on a passing
 fixture. First profile the native CPU tick. Then remove measured-path
 allocation and improve memory layout without changing state order. Then lift
-the same core to batched CPU and CUDA. Every optimization keeps the old
+the same core to <!-- ai: Claude -->batched CPU worlds<!-- /ai -->. Every optimization keeps the old
 passing result as a differential gate.
 
 ## Change rule
@@ -854,7 +865,7 @@ same milestone. Do not keep two command paths.
 | P7 World systems | Liquids, tile changes, clocks, weather, events, chests, signs, and tile entities match. |
 | P8 Full gameplay | Wiring, crafting, shops, housing, fishing, quests, and Journey scope gates match. |
 | P9 Policy transfer | Oracle and C load one artifact and produce identical observations, logits, actions, and closed-loop tapes. |
-| P10 Batched runtime | Hellstone CPU, Stardust CPU, and CUDA match for 1, 32, and large environment batches. |
+| P10 Batched runtime | <!-- ai: Claude -->Hellstone CPU and Stardust CPU match<!-- /ai --> for 1, 32, and large environment batches. |
 | P11 Playable shell | Local input, rendering, and audio run the verified simulation without changing it. |
 | P12 Release | The full matrix, long replay corpus, sanitizers, allocation gate, and performance report pass. |
 

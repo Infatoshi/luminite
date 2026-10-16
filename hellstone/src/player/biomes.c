@@ -295,10 +295,8 @@ static int rect_diff(const scene_rect_t *a, const scene_rect_t *b,
 
 /* Add sign times each tile's contribution in r. Returns 0, or -1 when the
  * rectangle holds a banner tile or a tile the full scan fails on. */
-/* A scanned tile's fields, read once (as light.c lt_load): the device
- * build reads all five through one lookup in the env's changed tiles
- * (stardust/world/tg_tiles.h). A world without a liquid column reads
- * liquid as none. */
+/* A scanned tile's fields, read once (as light.c lt_load). A world
+ * without a liquid column reads liquid as none. */
 typedef struct {
     uint16_t type, wall;
     tr_liquid_t liq;
@@ -308,12 +306,6 @@ typedef struct {
 
 static void sc_load(const tr_world_t *w, size_t id, sc_tile_t *t)
 {
-#ifdef TG_TILE_LOAD
-    if (w->liquid && w->visibility) {
-        TG_TILE_LOAD(w, id, t);
-        return;
-    }
-#endif
     t->type = w->tile_type[id];
     t->wall = w->wall_type[id];
     t->st = w->state[id];
@@ -333,12 +325,6 @@ enum { SC_RUN = 16 };
 static void sc_load_run(const tr_world_t *w, size_t id0, int32_t n, sc_tile_t *o)
 {
     int32_t k;
-#ifdef TG_TILE_LOAD_RUN
-    if (w->liquid && w->visibility) {
-        TG_TILE_LOAD_RUN(w, id0, n, o);
-        return;
-    }
-#endif
     for (k = 0; k < n; k++)
         sc_load(w, id0 + (size_t)k, &o[k]);
 }

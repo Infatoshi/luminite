@@ -596,8 +596,8 @@ typedef struct tr_tick_sim {
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];
-    /* Large arrays, last. The GPU env (stardust/world, FP_SIM_SHARED) keeps
-     * everything up to the end of players[0] per env and maps the 2 MB
+    /* Large arrays, last. The GPU env on branch gpu (FP_SIM_SHARED) kept
+     * everything up to the end of players[0] per env and mapped the 2 MB
      * pieces after it to one copy shared by all envs: the empty player
      * slots (one player in single player) and the RNG draw logs, which the
      * device never writes. Projectiles, gores and the interned strings

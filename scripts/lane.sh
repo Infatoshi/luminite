@@ -57,9 +57,6 @@ sync_lane() {
 	local tmp rc srcs=("$src/./hellstone" "$src/./scripts" "$src/./verify")
 	[ -f "$src/docs/subsystems.tsv" ] && srcs+=("$src/./docs/subsystems.tsv")
 	[ -d "$src/cs/client-mod" ] && srcs+=("$src/./cs/client-mod")
-	# The arena code and the root Makefile, for `make arena-host` (the gate's
-	# CPU-only arena build against this tree's hellstone).
-	[ -d "$src/stardust" ] && srcs+=("$src/./stardust")
 	[ -f "$src/Makefile" ] && srcs+=("$src/./Makefile")
 	tmp=$(mktemp -d)
 	{ git -C "$src" rev-parse --short HEAD

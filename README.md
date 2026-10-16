@@ -6,7 +6,7 @@ plus a batched simulation and RL tier. Structural sibling of
 
 - `cs/` - decompiled-game oracle workspace (gitignored, regenerated locally)
 - `hellstone/` - playable C engine tier (CPU reference, CUDA/Metal later)
-- `stardust/` - batched sim + RL trainer tier (CPU==CUDA bitwise)
+- `stardust/` - batched sim + RL trainer tier <!-- ai: Claude -->(CPU worlds, GPU policy; the retired GPU tick is on branch `gpu`)<!-- /ai -->
 - `verify/` - parity harness and gates
 - `docs/` - bootstrap, gates, scope, history
 
