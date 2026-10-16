@@ -3,7 +3,8 @@
 # render one episode to a GIF. Writes runs/RUN/eval/*.
 set -u
 cd "$(dirname "$0")"; R=$1; G=${2:-2}
-B=../../out/hellstone/tick_env; A="--tile-updates 0 --arena 1"
+B=../../out/hellstone/tick_env
+A=$(python3 -c "import json; print(json.load(open('runs/$R/config.json'))['env_args'])")
 UV="uv run -q --no-project --with numpy --with torch --with pillow --index https://download.pytorch.org/whl/cu130 --index-strategy unsafe-best-match"
 O=runs/$R/eval; mkdir -p $O
 $UV python evaluate.py $B runs/$R/policy.pt 4 32 $G sample "$A" 2>/dev/null | tail -1 > $O/policy_sample.json

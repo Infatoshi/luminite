@@ -39,8 +39,9 @@ contract so early hellstone decisions do not paint it into a corner.
 
 Before the shared core exists, `hellstone/tests/tick_env.c` (make
 `tick-env`) runs the verified CPU tick as a batched environment: one load,
-one forked process per env, a fork per episode reset, shared memory plus
-FIFOs to the trainer. `stardust/train/` is a PyTorch PPO prototype that
+one forked process per env, a fork per episode reset, shared memory to
+the trainer, with envs stepped in groups (one futex wake and one wait per
+group step). `stardust/train/` is a PyTorch PPO prototype that
 drives it with the policy on the GPU. Both deviate from the contract above
 on purpose and are not its implementation: the trainer uses PyTorch, the
 env runs one CPU process per world, and its RL-mode options are outside
@@ -61,9 +62,13 @@ tick, and no separate slim copy of it is kept.
 
 Training uses a CPU env:
 
-1. Each world is a thread over one loaded save. Starts (other saves of the
-   same world, such as a boss arena or night) and a state archive (any
-   world saved and restored into any slot) are memory copies.
+1. Each world is a process forked from one loaded save (tick_env). Threads
+   in one process would need the tick's 591 writable globals made
+   thread-local and a pointer-safe copy of the loaded tree; fork gives
+   both, and a reset is a copy-on-write fork, handed over from a child
+   forked ahead of time. Starts (other saves, such as a boss arena or
+   night) are holders forked from that start's load; a state archive (any
+   world saved and restored into any slot) is still to be designed.
 2. Observation, action and reward follow the GPU env's ABI on branch
    `gpu` (379 observation floats, actions {3,2,2,9}), so its trained
    policies and evaluation numbers carry over.

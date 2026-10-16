@@ -1,7 +1,8 @@
 """Phase profile of train.py's loop (same code paths, timers around each piece).
 
 prof.py --envs N --updates U [--envonly] [--torchprof FILE] [--sync]
---envonly: random actions, no torch: the env + IPC ceiling.
+--envonly: random actions, no torch: the env + IPC ceiling (--idle: no-op
+actions).
 --sync: cuda synchronize after each GPU phase so its time is its own.
 """
 import argparse, json, os, sys, time
@@ -14,8 +15,10 @@ ap.add_argument("--steps", type=int, default=128)
 ap.add_argument("--updates", type=int, default=10)
 ap.add_argument("--envonly", action="store_true")
 ap.add_argument("--sync", action="store_true")
+ap.add_argument("--idle", action="store_true", help="--envonly with no-op actions (the census workload)")
 ap.add_argument("--torchprof", default="")
 ap.add_argument("--env-args", default="--tile-updates 0 --arena 1")
+ap.add_argument("--binary", default="../../out/hellstone/tick_env")
 a = ap.parse_args()
 
 from envclient import TickEnv, INFO_NAMES
@@ -29,14 +32,15 @@ class tm:
     def __exit__(self, *e): T_[self.k] += clk() - self.t
 
 
-env = TickEnv("../../out/hellstone/tick_env", a.envs, f"/dev/shm/lum-prof{os.getpid()}",
+env = TickEnv(a.binary, a.envs, f"/dev/shm/lum-prof{os.getpid()}",
               max_steps=1000, seed=1, extra_args=a.env_args.split())
 n, T, D = a.envs, a.steps, env.obs_dim
 halves = [np.arange(0, n // 2), np.arange(n // 2, n)]
 
 def env_cpu():
-    """CPU seconds of every tick_env process, own plus reaped children."""
-    tot = 0.0
+    """CPU seconds (user, kernel) of every tick_env process, own plus
+    reaped children."""
+    usr = sys_ = 0.0
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -44,16 +48,18 @@ def env_cpu():
             st = open(f"/proc/{pid}/stat").read()
         except OSError:
             continue
-        if "(tick_env)" not in st:
+        if "(tick_env" not in st:
             continue
         f = st.rsplit(")", 1)[1].split()
-        tot += sum(int(x) for x in f[11:15])
-    return tot / os.sysconf("SC_CLK_TCK")
+        usr += int(f[11]) + int(f[13])
+        sys_ += int(f[12]) + int(f[14])
+    hz = os.sysconf("SC_CLK_TCK")
+    return usr / hz, sys_ / hz
 
 
 if a.envonly:
     rng = np.random.default_rng(0)
-    hi = np.array([3, 2, 2, 9])
+    hi = np.array([1, 1, 1, 1]) if a.idle else np.array([3, 2, 2, 9])
     for h in (0, 1):
         env.send(halves[h], (rng.random((len(halves[h]), 4)) * hi).astype(np.int32))
     c0 = env_cpu(); r0 = os.times()
@@ -70,9 +76,10 @@ if a.envonly:
                 steps += len(idx)
     dt = clk() - t0
     c1 = env_cpu(); r1 = os.times()
-    print(json.dumps({"mode": "envonly", "envs": n, "sps": round(steps / dt), "wall": round(dt, 2),
-                      "env_cpu_us_per_step": round((c1 - c0) / steps * 1e6, 1),
-                      "env_cores_busy": round((c1 - c0) / dt, 1),
+    print(json.dumps({"mode": "idle" if a.idle else "envonly", "envs": n, "sps": round(steps / dt), "wall": round(dt, 2),
+                      "env_cpu_us_per_step": round((sum(c1) - sum(c0)) / steps * 1e6, 1),
+                      "env_kernel_frac": round((c1[1] - c0[1]) / max(1e-9, sum(c1) - sum(c0)), 3),
+                      "env_cores_busy": round((sum(c1) - sum(c0)) / dt, 1),
                       "py_cpu_s": round((r1.user + r1.system) - (r0.user + r0.system), 2),
                       **{k: round(v / a.updates, 4) for k, v in T_.items()}}))
     env.close()
@@ -127,15 +134,16 @@ def collect(h, k):
         r, t = rfn(info, prev_info[idx]); v = valid[k, idx] > 0
         r = np.where(v, r, 0.0); rew[k, idx] = r; term[k, idx] = t & v; done_np[k, idx] = done & v
     with tm("collect.pyloop"):
-        for j, i in enumerate(idx):
-            if not v[j]:
-                continue
-            ep["ret"][i] += r[j]; ep["dealt"][i] += info[j, I["dealt"]]; ep["kills"][i] += info[j, I["kills"]]
-            ep["taken"][i] += info[j, I["taken"]]; ep["hits"][i] += info[j, I["hits"]]; ep["len"][i] += 1
-            if done[j]:
-                finished.append({k2: float(ep[k2][i]) for k2 in ep})
-                for k2 in ep:
-                    ep[k2][i] = 0
+        vf = v.astype(np.float64)
+        ep["ret"][idx] += r * vf
+        for k2 in ("dealt", "kills", "taken", "hits"):
+            ep[k2][idx] += info[:, I[k2]] * vf
+        ep["len"][idx] += vf
+        for j in np.flatnonzero(done & v):
+            i = idx[j]
+            finished.append({k2: float(ep[k2][i]) for k2 in ep})
+            for k2 in ep:
+                ep[k2][i] = 0
     with tm("collect.copy"):
         pending[idx] = done & v; cur_obs[idx] = env.obs[idx]; prev_info[idx] = info
 

@@ -177,23 +177,20 @@ def main():
         rew[k, idx] = r
         term[k, idx] = t & v
         done_np[k, idx] = done & v
-        for j, i in enumerate(idx):
-            if not v[j]:
-                continue
-            ep["ret"][i] += r[j]
-            ep["dealt"][i] += info[j, I["dealt"]]
-            ep["kills"][i] += info[j, I["kills"]]
-            ep["taken"][i] += info[j, I["taken"]]
-            ep["hits"][i] += info[j, I["hits"]]
-            ep["len"][i] += 1
-            if done[j]:
-                finished.append({k2: float(ep[k2][i]) for k2 in ep} |
-                                {"dead": bool(t[j]), "err": int(err[j]),
-                                 "gel": float(info[j, I["gel"]]),
-                                 "coins": float(info[j, I["coins"]]),
-                                 "x": float(info[j, I["x"]])})
-                for k2 in ep:
-                    ep[k2][i] = 0
+        vf = v.astype(np.float64)
+        ep["ret"][idx] += r * vf
+        for k2 in ("dealt", "kills", "taken", "hits"):
+            ep[k2][idx] += info[:, I[k2]] * vf
+        ep["len"][idx] += vf
+        for j in np.flatnonzero(done & v):
+            i = idx[j]
+            finished.append({k2: float(ep[k2][i]) for k2 in ep} |
+                            {"dead": bool(t[j]), "err": int(err[j]),
+                             "gel": float(info[j, I["gel"]]),
+                             "coins": float(info[j, I["coins"]]),
+                             "x": float(info[j, I["x"]])})
+            for k2 in ep:
+                ep[k2][i] = 0
         pending[idx] = done & v
         cur_obs[idx] = env.obs[idx]
         prev_info[idx] = info

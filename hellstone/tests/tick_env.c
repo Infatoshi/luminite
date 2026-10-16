@@ -8,16 +8,28 @@
  * so a reset is a fork, not a 0.8 s reload. Children share the loaded
  * memory copy-on-write.
  *
- * The trainer talks through one shared-memory file and pipes:
- *   header (int32): magic, version, n_envs, obs_dim, info_dim, act_dim,
- *                   frame_skip, max_steps, then byte offsets of the
- *                   actions, seeds, obs, info, done, err and steps arrays.
+ * The trainer talks through one shared-memory file (version 2):
+ *   header: int32 magic, version, n_envs, obs_dim, info_dim, act_dim,
+ *           frame_skip, max_steps; int64 byte offsets of the actions,
+ *           seeds, obs, info, done, err and steps arrays; int32 n_groups;
+ *           int64 offsets of the group sync blocks and env_gen.
  *   per env: int32 action[TE_ACT], int32 seed, float obs[TE_OBS],
- *            float info[TE_INFO], int32 done, int32 err, int32 steps.
- * Each env has a command pipe ('S' step, 'R' reset). Every finished step
- * or reset writes the env index (uint16) to the shared result pipe. After
- * an episode ends (done set), the next 'S' starts a fresh episode: it
- * reports the new episode's first observation and its action is ignored.
+ *            float info[TE_INFO], int32 done, int32 err, int32 steps,
+ *            uint32 env_gen, uint32 env_turn.
+ *   per group (64 bytes each): uint32 gen, int32 pending, uint32 fin.
+ * The envs form --groups contiguous groups (env i is in group
+ * i * groups / envs) that are stepped as a whole: the trainer writes the
+ * group's actions, sets pending to the group size, increments gen and
+ * wakes the gen futex. Each woken env wakes two more (a wake tree, so no
+ * one thread pays for the whole group), steps, and decrements pending;
+ * the last one stores gen in fin and wakes the fin futex, which the
+ * trainer waits on. One wake and one wait per group step replace the
+ * version 1 pipes (one write per env per step). After an episode ends
+ * (done set), the next step starts a fresh episode: it reports the new
+ * episode's first observation and its action is ignored. The holder keeps
+ * the next episode's child forked and parked on env_turn, so a reset is a
+ * handoff; forking a world (copying its page tables) takes milliseconds
+ * and would hold up the whole group.
  *
  * Actions: move 0 none 1 left 2 right; jump 0/1; use 0/1; aim 0-7
  * (direction, 3 tiles from the player's center) or 8 (the nearest
@@ -51,6 +63,7 @@
  * writes env 0's view as PPM frames.
  */
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE /* syscall(SYS_futex) */
 
 #include <errno.h>
 #include <fcntl.h>
@@ -61,7 +74,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <linux/futex.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -71,7 +86,7 @@
 
 enum {
     TE_MAGIC = 0x4c4d4e45, /* "ENML" */
-    TE_VERSION = 1,
+    TE_VERSION = 2,
     TE_ACT = 6,
     TE_GRID_W = 21,
     TE_GRID_H = 15,
@@ -79,7 +94,8 @@ enum {
     TE_ITEMS = 4,
     TE_OBS = 11 + TE_GRID_W * TE_GRID_H + TE_NPCS * 5 + TE_ITEMS * 3 + 3 + 5 + 3,
     TE_INFO = 24,
-    TE_HEADER = 4096
+    TE_HEADER = 4096,
+    TE_SYNC = 64
 };
 
 #define TE_ARENA ((size_t)3 * 1024 * 1024 * 1024)
@@ -101,7 +117,16 @@ typedef struct {
         max_steps;
     int64_t off_actions, off_seeds, off_obs, off_info, off_done, off_err,
         off_steps;
+    int32_t n_groups;
+    int64_t off_sync, off_env_gen, off_env_turn;
 } te_header;
+
+/* One group's step handshake (see the header comment). */
+typedef struct {
+    uint32_t gen;
+    int32_t pending;
+    uint32_t fin;
+} te_sync;
 
 typedef struct {
     char input[4096];
@@ -109,6 +134,7 @@ typedef struct {
     int32_t envs;
     int32_t frame_skip;
     int32_t max_steps;
+    int32_t groups;
 } te_cfg;
 
 static te_header *g_hdr;
@@ -143,6 +169,45 @@ static float *env_info(int i) { return (float *)(g_base + g_hdr->off_info) + (si
 static int32_t *env_done(int i) { return (int32_t *)(g_base + g_hdr->off_done) + i; }
 static int32_t *env_err(int i) { return (int32_t *)(g_base + g_hdr->off_err) + i; }
 static int32_t *env_steps(int i) { return (int32_t *)(g_base + g_hdr->off_steps) + i; }
+static uint32_t *env_gen(int i) { return (uint32_t *)(g_base + g_hdr->off_env_gen) + i; }
+static uint32_t *env_turn(int i) { return (uint32_t *)(g_base + g_hdr->off_env_turn) + i; }
+static int env_group(int i) { return (int)((int64_t)i * g_hdr->n_groups / g_hdr->n_envs); }
+static te_sync *group_sync(int g) { return (te_sync *)(g_base + g_hdr->off_sync + (int64_t)g * TE_SYNC); }
+
+/* Shared (not FUTEX_PRIVATE) futexes: the words live in the MAP_SHARED
+ * file the trainer maps too. */
+static void futex_wait(uint32_t *w, uint32_t v)
+{
+    syscall(SYS_futex, w, FUTEX_WAIT, v, NULL, NULL, 0);
+}
+
+static void futex_wake(uint32_t *w, int n)
+{
+    syscall(SYS_futex, w, FUTEX_WAKE, n, NULL, NULL, 0);
+}
+
+/* This env's step (or episode start) for the generation it serves is
+ * written: the group's last env publishes it to the trainer. */
+static void te_complete(int idx)
+{
+    te_sync *s = group_sync(env_group(idx));
+    if (__atomic_sub_fetch(&s->pending, 1, __ATOMIC_ACQ_REL) == 0) {
+        __atomic_store_n(&s->fin, *env_gen(idx), __ATOMIC_RELEASE);
+        futex_wake(&s->fin, 1);
+    }
+}
+
+/* Block until the trainer starts this env's group past generation `seen`;
+ * returns the new generation after passing the wake on. */
+static uint32_t te_wait_step(int idx, uint32_t seen)
+{
+    te_sync *s = group_sync(env_group(idx));
+    uint32_t g;
+    while ((g = __atomic_load_n(&s->gen, __ATOMIC_ACQUIRE)) == seen)
+        futex_wait(&s->gen, seen);
+    futex_wake(&s->gen, 2);
+    return g;
+}
 
 static int parse_args(te_cfg *c, int argc, char **argv)
 {
@@ -153,6 +218,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
     c->envs = 8;
     c->frame_skip = 4;
     c->max_steps = 2048;
+    c->groups = 2;
     for (i = 1; i + 1 < argc; i += 2) {
         const char *k = argv[i];
         const char *v = argv[i + 1];
@@ -166,6 +232,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             c->frame_skip = (int32_t)atoi(v);
         else if (strcmp(k, "--max-steps") == 0)
             c->max_steps = (int32_t)atoi(v);
+        else if (strcmp(k, "--groups") == 0)
+            c->groups = (int32_t)atoi(v);
         else if (strcmp(k, "--locomotion") == 0)
             g_locomotion = atoi(v);
         else if (strcmp(k, "--tile-updates") == 0)
@@ -205,9 +273,9 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             return 2;
         }
     }
-    if (!c->shm[0] || c->envs < 1 || c->envs > 512 || c->frame_skip < 1
-        || c->max_steps < 1) {
-        fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
+    if (!c->shm[0] || c->envs < 1 || c->envs > 4096 || c->frame_skip < 1
+        || c->max_steps < 1 || c->groups < 1 || c->groups > c->envs) {
+        fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--groups G] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
                         "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--fence-x X] [--battle 0|1] [--king 0|1] "
                         "[--player-full 0|1] [--client 0|1] [--frames DIR]\n");
@@ -1071,17 +1139,17 @@ static void make_action(const tr_tick_sim_t *sim, const int32_t *a,
     act->selected_item = a[4] >= 0 && a[4] < 5 ? a[4] : 0;
 }
 
-/* One episode in a forked child. Returns when the trainer asks for a
- * reset (the holder forks the next child) or the command pipe closes. */
-static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
-                    int32_t frame_skip, int32_t max_steps)
+/* One episode in a forked child. It reports its first observation for the
+ * generation in env_gen, then steps once per group generation. Returns
+ * when a step finds the episode over (the holder forks the next child,
+ * which reports for that same generation). */
+static void episode(tr_tick_sim_t *sim, int idx, int32_t frame_skip, int32_t max_steps)
 {
     te_track tr;
     int32_t seed = *env_seed(idx);
     int32_t steps = 0;
     int32_t ticks = 0;
-    uint16_t b = (uint16_t)idx;
-    ssize_t n;
+    uint32_t seen = *env_gen(idx);
 
     if (seed != 0)
         tr_rng_stream_seed(&sim->main_rand, seed);
@@ -1093,10 +1161,8 @@ static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
     *env_done(idx) = 0;
     *env_err(idx) = 0;
     *env_steps(idx) = 0;
-    n = write(res_fd, &b, sizeof(b));
-    (void)n;
+    te_complete(idx);
     for (;;) {
-        char c;
         float dealt = 0.0f;
         float kills = 0.0f;
         float taken = 0.0f;
@@ -1105,10 +1171,14 @@ static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
         int won = 0;
         int err = 0;
         int32_t k;
-        if (read(cmd_fd, &c, 1) != 1)
-            _exit(0);
-        if (c == 'R' || *env_done(idx))
+        seen = te_wait_step(idx, seen);
+        *env_gen(idx) = seen;
+        if (*env_done(idx)) {
+            /* Hand the step to the parked child of the next episode. */
+            __atomic_add_fetch(env_turn(idx), 1, __ATOMIC_RELEASE);
+            futex_wake(env_turn(idx), 1);
             return;
+        }
         for (k = 0; k < frame_skip; k++) {
             int rc = te_tick(sim, env_action(idx));
             ticks++;
@@ -1141,9 +1211,25 @@ static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
             if (err)
                 fprintf(stderr, "env %d %s\n", idx, sim->err);
         }
-        n = write(res_fd, &b, sizeof(b));
-        (void)n;
+        te_complete(idx);
     }
+}
+
+/* Fork episode child `turn` of env idx: it waits until env_turn reaches
+ * its turn, then plays one episode. Returns the pid (-1 on failure). */
+static pid_t te_fork_episode(tr_tick_sim_t *sim, int idx, uint32_t turn, const te_cfg *cfg)
+{
+    pid_t c = fork();
+    if (c != 0)
+        return c;
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    {
+        uint32_t v;
+        while ((v = __atomic_load_n(env_turn(idx), __ATOMIC_ACQUIRE)) != turn)
+            futex_wait(env_turn(idx), v);
+    }
+    episode(sim, idx, cfg->frame_skip, cfg->max_steps);
+    _exit(3);
 }
 
 int main(int argc, char **argv)
@@ -1157,8 +1243,6 @@ int main(int argc, char **argv)
     int fd;
     size_t sz;
     size_t off;
-    int (*cmd)[2];
-    int res[2];
     int i;
     int rc;
 
@@ -1203,7 +1287,8 @@ int main(int argc, char **argv)
     sz += (size_t)cfg.envs * 4;
     sz += (size_t)cfg.envs * TE_OBS * 4;
     sz += (size_t)cfg.envs * TE_INFO * 4;
-    sz += (size_t)cfg.envs * 4 * 3;
+    sz += (size_t)cfg.envs * 4 * 5;
+    sz += (size_t)cfg.groups * TE_SYNC;
     fd = open(cfg.shm, O_RDWR | O_CREAT | O_TRUNC, 0644);
     if (fd < 0 || ftruncate(fd, (off_t)sz) != 0) {
         fprintf(stderr, "shm %s: %s\n", cfg.shm, strerror(errno));
@@ -1228,78 +1313,54 @@ int main(int argc, char **argv)
     g_hdr->off_info = (int64_t)off; off += (size_t)cfg.envs * TE_INFO * 4;
     g_hdr->off_done = (int64_t)off; off += (size_t)cfg.envs * 4;
     g_hdr->off_err = (int64_t)off; off += (size_t)cfg.envs * 4;
-    g_hdr->off_steps = (int64_t)off;
+    g_hdr->off_steps = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_env_gen = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_env_turn = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_sync = (int64_t)off;
+    g_hdr->n_groups = cfg.groups;
+    /* Generation 1 is every env's first observation. */
+    for (i = 0; i < cfg.envs; i++)
+        *env_gen(i) = 1;
+    for (i = 0; i < cfg.groups; i++) {
+        group_sync(i)->gen = 1;
+        group_sync(i)->pending = 0;
+        group_sync(i)->fin = 0;
+    }
+    for (i = 0; i < cfg.envs; i++)
+        group_sync(env_group(i))->pending++;
 
-    /* Pipes: fds 3.. are passed by the trainer as a directory of FIFOs
-     * would be fragile; instead the trainer reads FIFO names printed on
-     * stdout. */
-    cmd = calloc((size_t)cfg.envs, sizeof(*cmd));
-    if (!cmd)
-        return 1;
-    {
-        char path[4200];
-        snprintf(path, sizeof(path), "%s.res", cfg.shm);
-        unlink(path);
-        if (mkfifo(path, 0600) != 0)
-            return 1;
-        for (i = 0; i < cfg.envs; i++) {
-            snprintf(path, sizeof(path), "%s.cmd%d", cfg.shm, i);
-            unlink(path);
-            if (mkfifo(path, 0600) != 0)
-                return 1;
-        }
-    }
     __atomic_store_n(&g_hdr->magic, TE_MAGIC, __ATOMIC_RELEASE);
-    printf("READY envs=%d obs=%d info=%d act=%d\n", cfg.envs, TE_OBS, TE_INFO, TE_ACT);
+    printf("READY envs=%d obs=%d info=%d act=%d groups=%d\n", cfg.envs, TE_OBS, TE_INFO,
+           TE_ACT, cfg.groups);
     fflush(stdout);
-    {
-        char path[4200];
-        snprintf(path, sizeof(path), "%s.res", cfg.shm);
-        res[1] = open(path, O_WRONLY);
-        res[0] = -1;
-        if (res[1] < 0)
-            return 1;
-        for (i = 0; i < cfg.envs; i++) {
-            snprintf(path, sizeof(path), "%s.cmd%d", cfg.shm, i);
-            cmd[i][0] = open(path, O_RDONLY);
-            if (cmd[i][0] < 0)
-                return 1;
-        }
-    }
 
     for (i = 0; i < cfg.envs; i++) {
         pid_t pid = fork();
         if (pid < 0)
             return 1;
         if (pid == 0) {
-            int j;
             prctl(PR_SET_PDEATHSIG, SIGTERM);
-            for (j = 0; j < cfg.envs; j++)
-                if (j != i)
-                    close(cmd[j][0]);
             /* Holder: keep the pristine state, fork one child per
-             * episode. */
+             * episode, the next one ahead of time. Child t runs once
+             * env_turn reaches t. */
+            uint32_t t = 0;
+            pid_t cur = te_fork_episode(sim, i, t, &cfg);
             for (;;) {
                 int st;
-                pid_t c = fork();
-                if (c < 0)
+                pid_t nxt = te_fork_episode(sim, i, t + 1, &cfg);
+                if (cur < 0 || nxt < 0)
                     _exit(1);
-                if (c == 0) {
-                    prctl(PR_SET_PDEATHSIG, SIGTERM);
-                    episode(sim, i, cmd[i][0], res[1], cfg.frame_skip,
-                            cfg.max_steps);
-                    _exit(3);
-                }
-                if (waitpid(c, &st, 0) < 0)
+                if (waitpid(cur, &st, 0) < 0)
                     _exit(1);
-                if (!WIFEXITED(st) || WEXITSTATUS(st) != 3)
+                if (!WIFEXITED(st) || WEXITSTATUS(st) != 3) {
+                    kill(nxt, SIGTERM);
                     _exit(0);
+                }
+                cur = nxt;
+                t++;
             }
         }
     }
-    for (i = 0; i < cfg.envs; i++)
-        close(cmd[i][0]);
-    close(res[1]);
     while (wait(NULL) > 0)
         ;
     return 0;

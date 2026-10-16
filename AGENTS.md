@@ -120,9 +120,10 @@ digests already require.
 
 RL prototype (since 2026-10-01): `make -C hellstone tick-env` builds
 `out/hellstone/tick_env`, a batched environment over the verified tick
-(fork per env and per episode, shared memory plus FIFOs);
+(fork per env, the next episode's child forked ahead, shared memory,
+envs stepped in futex groups);
 `stardust/train/run.sh NAME --binary ../../out/hellstone/tick_env
---env-args "--tile-updates 0 --arena 1" --envs 512 --gpu N --reward
+--env-args "--tile-updates 0 --arena 1 --client 0" --envs 512 --gpu N --reward
 hunt_v5` trains PPO with the policy on the GPU, `final_eval.sh NAME GPU`
 evaluates and renders a GIF, `make_report.py` builds the HTML report.
 Run it on Tetra from a clone (`~/dev/luminite-rl`); runs/ is ignored.

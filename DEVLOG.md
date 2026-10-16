@@ -11379,3 +11379,65 @@ the glue between env and policy (pipes, per-world Python, small GPU calls
 waited on one at a time), plus the env's own tick. Threads over shared
 memory with batched observations remove the pipes and loops; one
 inference call per half-batch stays. The PPO math is not the bottleneck.
+
+## 2026-10-16 (4:20 pm MDT): tick_env v2, futex groups and pre-forked resets, training 2.5x
+
+The env stays one forked process per world; the trainer stays PyTorch.
+Threads over one process (the plan in stardust/SPEC.md until today) would
+need the tick's 591 writable globals (nm on tick_env, .data and .bss)
+made thread-local and a pointer-safe copy of the loaded tree; fork gives
+both for free. The PPO math was 6% of an update, so a native trainer had
+nothing to win. What changed instead (hellstone/tests/tick_env.c,
+stardust/train/envclient.py, protocol version 2):
+
+- Futex groups replace the per-world pipes. Worlds form `--groups`
+  contiguous groups (2, the trainer's halves). The trainer writes a
+  group's actions, bumps its generation and wakes it once; each woken
+  world wakes two more, steps, and the last one to finish wakes the
+  trainer. Per 512-world update, the Python send cost went from 0.39 to
+  0.06 s; the per-world Python episode loop, now numpy, from 0.11 to
+  0.014 s.
+- Pre-forked resets. A holder forks the next episode's child as soon as
+  the current one starts; it parks on a per-world turn word. At the end
+  of an episode the old child hands the step over and exits. Forking a
+  world (copying page tables for about 860 MB resident) took long enough
+  to hold up a whole group: with the fork at reset only 15 to 18 of 32
+  hardware threads were busy at 512 worlds.
+
+Interleaved A/B on Anvil, headless (`--client 0 --tile-updates 0 --arena
+1`), 512 worlds, steps/s, two reps each:
+
+| version | env only | training |
+| --- | ---: | ---: |
+| v1: pipes, fork at reset | 46,594 / 43,498 | 32,517 / 33,483 |
+| v2: futex groups, fork at reset | 47,458 / 46,866 | 39,469 / 30,762 |
+| v2: futex groups, fork at reset (2nd A/B) | 43,767 / 46,604 | 38,303 / 39,019 |
+| v3: futex groups, pre-forked resets | 56,517 / 62,551 | 53,955 / 49,248 |
+
+The groups alone are within the noise of a shared box (load swung from 4
+to 129, mostly the env's own processes; netherite's nightly tick_batch
+used about 3 cores). The pre-forked resets are the win: 22 to 24 threads
+busy, env-only up about 30%, training up about 33% over v2. The env's
+CPU is 13% kernel time (copy-on-write faults and futexes).
+
+Training on it: run cpu2 (the cpu1 config, hunt_v5, 512 worlds, headless)
+did 50.0M steps in 914 s, 54,700 steps/s on average; cpu1 (client mode,
+v1) ran 22,000 to 26,000. Learning per step matches: at 9.6M steps cpu2
+had 5.74 kills, 52.6 return and 29.5 damage taken per episode (cpu1:
+5.13, 46.0, 41.0); at 50M, 5.54 kills, 53.1 return, 10.4 taken, no deaths
+and no errors over the last update's 67 episodes, all at the 1,000-step
+limit. Anvil runs/cpu2.
+
+Where the env stands now (prof.py --envonly, headless, `--idle` for no-op
+actions): CPU per step is 137 to 159 us at 2 worlds, 237 to 258 us at 32,
+388 us at 512, idle or random alike, so the gap to the census's 20 us per
+tick is contention, not the workload. perf stat over the whole run:
+2.5M instructions per step at 2 worlds, 2.9M at 512 (startup included);
+IPC per thread 2.26 at 2 worlds, 1.60 at 32, 1.21 at 512, where about 24
+threads on 16 cores are busy and many cores run two worlds on SMT
+siblings. That is about 11.6G instructions per second per core, close to
+what the cores give, so the next lever is the tick's own instruction
+count (about 650K per tick; liquid 14% and dust 10% of env time in the
+earlier perf profile), not the glue. prof.py also reports the kernel share
+of env CPU (9 to 20%, copy-on-write faults and futexes). final_eval.sh
+now evaluates with the run's own env_args (config.json).
