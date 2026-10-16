@@ -11311,3 +11311,30 @@ SPEC.md naming the `gpu` branch for anyone who wants the GPU code. Waits
 until Anvil is free (netherite's run has it): the merge needs the CPU
 gates run there.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-16 (1:35 pm MDT): main takes the hellstone work, the GPU tick stays on `gpu`
+
+Done as decided on 2026-10-15 (1:20 pm entry), once netherite left Anvil.
+
+- Merge b66dfdab brings branch `gpu` into main (2,802 commits since
+  2026-10-01; no conflicts with main's one extra commit, tick-gc b0c01f63).
+- ad066c90 removes the GPU pieces from main: stardust/world (full_gpu,
+  gen_full, fg_env, full_cpu and the parity tools), stardust/arena,
+  stardust/puffer, stardust/client, the TG_ device hooks in five hellstone
+  files (all compiled out on the CPU), the `arena-host` make target and
+  lane.sh's stardust sync. SPEC.md and stardust/SPEC.md now describe
+  stardust as CPU worlds with the policy on the GPU, and both name branch
+  `gpu` as the home of the GPU code.
+- Check on Anvil: `tick_env` built from main and from `gpu` were the same
+  file, byte for byte, so removing the hooks changed nothing on the CPU.
+- d225e2a2 fixes `make test`, broken since b7272465 (on `gpu` too):
+  tr_tick_ck_bin_field was defined in src/tick, which libhellstone does not
+  hold, while two src/world files call it. It now lives in
+  src/world/game_mode.c; its machine code in tick_env is unchanged (one
+  call offset differs). `make test` on Anvil: rc 0, the oracle-dependent
+  verify tests skip (26).
+
+Branch `gpu` stays at a96432db and is not maintained. Next: the CPU env
+(stardust/SPEC.md "Full-game plan").
+<!-- /ai -->
