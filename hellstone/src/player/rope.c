@@ -246,41 +246,9 @@ static int can_move_forward_on_rope(tr_tick_sim_t *sim, const tr_tick_player_t *
     return 1;
 }
 
-/* DashMovement Player.cs:17777 on a clean copper loadout (dashType 0). */
-static int dash_movement_rope(tr_tick_sim_t *sim, tr_tick_player_t *p)
-{
-    if (p->dash_delay == 0)
-        p->dash = p->dash_type;
-    if (p->dash == 0) {
-        p->dash_time = 0;
-        p->dash_delay = 0;
-    }
-    if (p->dash == 2 && p->eoc_dash > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dash==2 Player.cs:17787");
-    if (p->dash == 3 && p->dash_delay < 0 && p->who_am_i == sim->world.my_player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dash==3 Player.cs:17841");
-    if (p->dash_delay > 0) {
-        if (p->eoc_dash > 0)
-            p->eoc_dash--;
-        if (p->eoc_dash == 0)
-            p->eoc_hit = -1;
-        p->dash_delay--;
-        return TR_TICK_OK;
-    }
-    if (p->dash_delay < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DashMovement dashDelay<0 Player.cs:17904");
-    if (p->dash <= 0 || p->mount.active)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED DashMovement dash=%d Player.cs:17999",
-                            (int)p->dash);
-}
 
 /* Player.UpdateControlHolds Player.cs:23724. */
-static void update_control_holds(tr_tick_sim_t *sim, tr_tick_player_t *p)
+void tr_player_update_control_holds(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     if (p->who_am_i == sim->world.my_player) {
         if (p->control_up && p->release_up)
@@ -314,7 +282,33 @@ static int brain_of_gravity_near(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     return (dx * dx + dy * dy) < (4000.0f * 4000.0f);
 }
 
-int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot)
+/* Player.cs:21784-21788 ropeCount and FindPulley. */
+int tr_player_rope_find_pulley(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "UNIMPLEMENTED player.Rope missing world tiles Player.cs:16596");
+    /* Player.cs:21784 */
+    if (p->rope_count > 0)
+        p->rope_count--;
+
+    if (!p->pulley && !p->frozen && !p->webbed && !p->stoned && !p->control_jump
+        && p->grav_dir == 1.0f && p->rope_count == 0 && p->grappling[0] == -1
+        && !p->tongued && !p->mount.active)
+        find_pulley(sim, p);
+
+    return TR_TICK_OK;
+}
+
+/* Player.cs:21793-22088 pulley arm, grapCount, forcedGravity, climb.
+ * took_pulley_arm reports whether the 22035 if (pulley) arm ran. */
+int tr_player_rope_pulley(tr_tick_sim_t *sim, int32_t slot, int *took_pulley_arm)
 {
     tr_tick_player_t *p = NULL;
     int rc;
@@ -348,15 +342,8 @@ int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot)
                                 "UNIMPLEMENTED player.Rope missing world tiles Player.cs:16596");
     i = slot;
 
-    /* Player.cs:21784 */
-    if (p->rope_count > 0)
-        p->rope_count--;
-
-    if (!p->pulley && !p->frozen && !p->webbed && !p->stoned && !p->control_jump
-        && p->grav_dir == 1.0f && p->rope_count == 0 && p->grappling[0] == -1
-        && !p->tongued && !p->mount.active)
-        find_pulley(sim, p);
-
+    if (took_pulley_arm)
+        *took_pulley_arm = 0;
     if (p->pulley) {
         if (p->mount.active)
             p->pulley = 0;
@@ -491,6 +478,8 @@ int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot)
     if (p->forced_gravity > 0)
         p->grav_dir = -1.0f;
 
+    if (took_pulley_arm)
+        *took_pulley_arm = p->pulley ? 1 : 0;
     if (p->pulley) {
         p->fall_start = tr_f32_to_i32(p->position.y) / 16;
         p->wing_frame = 0;
@@ -632,13 +621,21 @@ int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot)
         p->rocket_frame = 0;
         p->can_rocket = 0;
         p->rocket_release = 0;
-        rc = dash_movement_rope(sim, p);
+        rc = tr_player_dash_movement(sim, slot);
         if (rc != TR_TICK_OK)
             return rc;
-        update_control_holds(sim, p);
+        tr_player_update_control_holds(sim, p);
     }
 
     return TR_TICK_OK;
+}
+
+int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot)
+{
+    int rc = tr_player_rope_find_pulley(sim, slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_player_rope_pulley(sim, slot, NULL);
 }
 
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot)

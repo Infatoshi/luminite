@@ -1,12 +1,16 @@
 /* Item.UpdateItem liquid arms. Item.cs MoveInWorld 49686-49861,
- * CheckLavaDeath 49552-49614, Shimmering 48972-48998.
+ * CheckLavaDeath 49552-49614, Shimmering Item.cs 48972-48998.
  * WetCollision sets Collision.honey / Collision.shimmer; there is no
  * separate HoneyCollision or ShimmerCollision call. 1.4.4.9 has no
  * ItemID.Sets.ItemsThatFloat; wet items share the sinking gravity /
  * wetVelocity drag already applied in Item.UpdateItem.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/rng_stream.h"
@@ -26,107 +30,58 @@ static void init_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
-/* Dust.NewDust off-screen cull returns 6000 without RNG (Dust.cs 164).
- * MoveInWorld still writes Main.dust[6000]. Item.cs 49701-49835. */
-static int splash_dummy_dust(tr_tick_sim_t *sim, int loops, float dy,
-                             int scale_assign, float scale_value)
+/* Item splash dust, Item.cs 49701-49835 (critters lane: real Dust.NewDust
+ * so on-screen splashes run; culled ones land on Main.dust[6000]). */
+static int splash_real_dust(tr_tick_sim_t *sim, const tr_tick_item_t *it, int32_t dtype,
+                            int loops, float dy, int scale_assign, float scale_value,
+                            float y_off)
 {
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
     int i;
-    int sec;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for splash Item.cs 49740");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "collections section missing for splash Item.cs 49740");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        || dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for splash Item.cs 49740");
-    slot = &dusts->u.seq.items[6000];
     for (i = 0; i < loops; i++) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.y -= dy;
-            f->u.vec2.x *= 2.5f;
-        }
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32) {
-            if (scale_assign)
-                f->u.f32 = scale_value;
-            else
-                f->u.f32 *= scale_value;
-        }
-        f = ck_obj_field(slot, "alpha");
-        if (f && f->kind == TR_CK_KIND_I32)
-            f->u.i32 = 100;
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, it->position.x - 6.0f,
+                                 it->position.y + (float)(it->height / 2) + y_off,
+                                 it->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -0.0f, -dy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                     scale_assign ? scale_value
+                                                  : tr_npc_dust_get_scale(sim, ds) * scale_value);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
 
-static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
-                        uint8_t a)
+/* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+static int32_t item_dust_water(const tr_tick_sim_t *sim)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site)
-{
-    int32_t pick;
-
-    pick = tr_rng_next_max(&sim->main_rand, 6, site);
-    switch (pick) {
-    case 0:
-        return ck_set_color(slot, 255, 255, 210, 255);
-    case 1:
-        return ck_set_color(slot, 190, 245, 255, 255);
-    case 2:
-        return ck_set_color(slot, 255, 150, 255, 255);
-    default:
-        return ck_set_color(slot, 190, 175, 255, 255);
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
     }
 }
+
+
 
 static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
                                  int lava_flag, int leaving)
@@ -137,49 +92,41 @@ static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
 
     use_lava = leaving ? (it->lava_wet ? 1 : 0) : lava_flag;
     if (use_lava)
-        return splash_dummy_dust(sim, 5, 1.5f, 1, 1.3f);
+        return splash_real_dust(sim, it, 35, 5, 1.5f, 1, 1.3f, -8.0f);
     if (it->shimmer_wet) {
-        tr_ck_value_t *dusts;
-        tr_ck_value_t *slot;
-        tr_ck_value_t *f;
+        /* Item.cs 49702-49723 (real dust, critters lane). */
+        static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                           { 255, 150, 255 }, { 190, 175, 255 } };
         int k;
-        int sec;
-
-        /* Item.cs 49702-49723. NewDust culls; Next(6) and dummy writes run. */
-        if (!sim->ck)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-        if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-        if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-            || dusts->n < 6001 || !dusts->u.seq.items)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        slot = &dusts->u.seq.items[6000];
         for (k = 0; k < 10; k++) {
-            f = ck_obj_field(slot, "velocity");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.y -= 4.0f;
-                f->u.vec2.x *= 2.5f;
-            }
-            f = ck_obj_field(slot, "scale");
-            if (f && f->kind == TR_CK_KIND_F32)
-                f->u.f32 = 0.8f;
-            f = ck_obj_field(slot, "noGravity");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
-            if (shimmer_dust_color(sim, slot, 49709u) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].color missing Item.cs 49709");
+            int32_t ds = 6000, c;
+            float vx, vy;
+            int rc = tr_npc_dust_new(sim, it->position.x - 6.0f,
+                                     it->position.y + (float)(it->height / 2) - 8.0f,
+                                     it->width + 12, 24, 308, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.5f, vy - 4.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            c = tr_rng_next_max(&sim->main_rand, 6, 49709u);
+            if (c > 3)
+                c = 3;
+            rc = tr_npc_dust_set_color(sim, ds, "color", col[c][0], col[c][1], col[c][2], 255);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }
     if (it->honey_wet)
-        return splash_dummy_dust(sim, 5, 1.0f, 1, 1.3f);
-    return splash_dummy_dust(sim, 10, 4.0f, 0, 0.8f);
+        return splash_real_dust(sim, it, 152, 5, 1.0f, 1, 1.3f, -8.0f);
+    return splash_real_dust(sim, it, item_dust_water(sim), 10, 4.0f, 0, 0.8f,
+                            leaving ? 0.0f : -8.0f); /* Item.cs 49813 has no -8. */
 }
 
 int tr_item_liquids_detect(tr_tick_sim_t *sim, tr_tick_item_t *it)
@@ -273,6 +220,10 @@ int tr_item_liquids_clip(tr_tick_sim_t *sim, tr_tick_item_t *it,
         it->velocity.x = clipped.x;
         it->velocity.y = clipped.y;
     }
+    /* Collision.TileCollision writes the Collision.up/down statics
+     * (Collision.cs:1595-1596). */
+    sim->world.collision_up = ctx.up ? 1u : 0u;
+    sim->world.collision_down = ctx.down ? 1u : 0u;
     return TR_TICK_OK;
 }
 
@@ -285,8 +236,88 @@ int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t i)
     it = &sim->items[i];
     /* Item.cs 49552-49614. NetMessage is culled at netMode 0. */
     if (it->type == 267) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CheckLavaDeath type 267 Item.cs:49554");
+        /* Guide Voodoo Doll in lava. Item.cs 49554-49607: kill every Guide
+         * (each kill tries SpawnWOF at the doll), then if any Guide died,
+         * spend the rest of the stack on random town NPCs. */
+        int32_t num = it->stack, j, k;
+        int flag = 0;
+        float px = it->position.x, py = it->position.y;
+
+        if (sim->world.net_mode == 1)
+            return TR_TICK_OK;
+        it->active = 0;
+        it->type = 0;
+        it->stack = 0;
+        for (j = 0; j < 200 && j < sim->npc_count; j++) {
+            tr_tick_npc_t *n = &sim->npcs[j];
+
+            if (n->active && n->type == 22) {
+                int32_t num2 = -n->direction;
+                tr_npc_hit_info_t hit;
+                int32_t dealt = 0;
+                int rc;
+
+                if (!(n->type >= 13 && n->type <= 15) || n->boss) {
+                    rc = tr_bestiary_register_kill(sim, n);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                /* StrikeNPCNoInteraction(9999, 10f, -num2): 9999 is an
+                 * InstantKill HitInfo (NPC.cs 65583-65593). */
+                memset(&hit, 0, sizeof(hit));
+                hit.knockback = 10.0f;
+                hit.hit_direction = -num2;
+                hit.instant_kill = 1;
+                rc = tr_npc_strike_npc_hit(sim, j, &hit, 0, 1, &dealt);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                num--;
+                flag = 1;
+                rc = tr_npc_spawn_wof(sim, px, py);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (flag) {
+            int32_t list[200];
+            int32_t count = 0;
+
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                const tr_tick_npc_t *n = &sim->npcs[k];
+
+                if (num <= 0)
+                    break;
+                if (n->active && (tr_npc_sets_acts_like_town_npc(n->type) || n->town_npc))
+                    list[count++] = k;
+            }
+            while (num > 0 && count > 0) {
+                int32_t index = tr_rng_next_max(&sim->main_rand, count, 49594u);
+                int32_t num3 = list[index];
+                tr_tick_npc_t *n = &sim->npcs[num3];
+                int32_t num4 = -n->direction;
+                tr_npc_hit_info_t hit;
+                int32_t dealt = 0;
+                int rc;
+
+                memmove(&list[index], &list[index + 1],
+                        sizeof(list[0]) * (size_t)(count - index - 1));
+                count--;
+                if (!(n->type >= 13 && n->type <= 15) || n->boss) {
+                    rc = tr_bestiary_register_kill(sim, n);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                memset(&hit, 0, sizeof(hit));
+                hit.knockback = 10.0f;
+                hit.hit_direction = -num4;
+                hit.instant_kill = 1;
+                rc = tr_npc_strike_npc_hit(sim, num3, &hit, 0, 1, &dealt);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                num--;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (it->player_index_the_item_is_reserved_for == sim->world.my_player
         && it->rare == 0 && it->type >= 0
@@ -296,13 +327,4 @@ int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t i)
         it->stack = 0;
     }
     return TR_TICK_OK;
-}
-
-int tr_item_shimmering(tr_tick_sim_t *sim, int32_t i)
-{
-    (void)i;
-    /* Item.cs 48972-48998 and GetShimmered 49017. No fixture reaches this
-     * arm; keep fail-closed rather than a silent no-op. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Item.Shimmering Item.cs:49419");
 }

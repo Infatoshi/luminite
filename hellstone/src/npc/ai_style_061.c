@@ -8,6 +8,9 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
+#include "terraria/tile_query.h"
+#include "terraria/world.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -46,12 +49,12 @@ static float entity_center_y(float pos_y, int32_t height)
     return pos_y + (float)(height / 2);
 }
 
-/* Item.NPCtoBanner default for ids not in the switch. Item.cs 2636-2640. */
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    if (id == 346)
-        return 0;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)
@@ -193,14 +196,33 @@ int tr_npc_ai_style_061(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     pl_cx = entity_center_x(pl->position.x, pl->width);
     pl_cy = entity_center_y(pl->position.y, pl->height);
 
-    /* Lighting.AddLight is presentation. WorldGen.InWorld / SolidTile have
-     * no RNG. NPC.cs 24272-24275. */
+    {
+        /* NPC.cs 24272-24275: AddLight(Center) when the centre tile is in
+         * the world and not WorldGen.SolidTile (WorldGen.cs 51917). */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t tx = (int32_t)(npc_cx / 16.0f), ty = (int32_t)(npc_cy / 16.0f);
+        if (tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x, sim->world.max_tiles_y)) {
+            size_t id = tr_tile_id(w, tx, ty);
+            uint32_t bits = w->state[id].bits;
+            uint16_t t = w->tile_type[id];
+            int solid = (bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+                && !sim->world.tile_solid_top[t] && !(bits & TR_STATE_HALF_BLOCK)
+                && !(bits & TR_STATE_SLOPE_MASK) && !(bits & TR_STATE_ACTUATED);
+            if (!solid) {
+                int lrc = tr_light_add_pos(sim, npc_cx, npc_cy, 0.3f, 0.26f, 0.05f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
+    }
 
-    /* NPC.cs 24277-24323. Day despawn is not in this lane's fixtures. */
-    if (sim->world.day_time)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_061 day despawn NPC.cs 24277");
-    if (npc->ai[0] == 0.0f) {
+    /* NPC.cs 24277-24323. */
+    if (sim->world.day_time) {
+        tr_npc_encourage_despawn(npc, 10);
+        num966 = 8.0f;
+        if (npc->velocity.x == 0.0f)
+            npc->velocity.x = 0.1f;
+    } else if (npc->ai[0] == 0.0f) {
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 300.0f && sim->world.net_mode != 1) {
             rc = tr_npc_target_closest(sim, npc, 1);
@@ -427,10 +449,12 @@ int tr_npc_find_frame_style61(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 346) {
         npc->position.x -= npc->net_offset.x;

@@ -10,6 +10,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
@@ -54,7 +55,11 @@ typedef struct {
     int32_t y;
 } tr_player_hurt_tile_t;
 
-static tr_ck_value_t g_touched_items[TR_PLAYER_TOUCHED_CAP];
+/* TouchedTiles backing storage, per sim (tr_tick_sim_pool id 46). */
+enum { TR_PF_POOL_TOUCHED = 46 };
+typedef struct {
+    tr_ck_value_t items[TR_PLAYER_TOUCHED_CAP];
+} touched_pool_t;
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -125,25 +130,6 @@ static float cs_fmod(float a, float b)
 static float cs_fmin(float a, float b)
 {
     return (a < b) ? a : b;
-}
-
-static int32_t cs_math_round(double x)
-{
-    /* System.Math.Round MidpointRounding.ToEven. Main.cs:57341. */
-    double floor_v;
-    double diff;
-    int64_t n;
-
-    floor_v = floor(x);
-    diff = x - floor_v;
-    if (diff > 0.5)
-        return (int32_t)(floor_v + 1.0);
-    if (diff < 0.5)
-        return (int32_t)floor_v;
-    n = (int64_t)floor_v;
-    if ((n % 2) == 0)
-        return (int32_t)n;
-    return (int32_t)(n + 1);
 }
 
 static int point_in(const tr_player_point_t *pts, int32_t n, tr_player_point_t p)
@@ -234,15 +220,7 @@ static int slope_right(uint8_t s)
 
 static tr_ck_value_t *obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
@@ -250,6 +228,7 @@ static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
 {
     tr_ck_value_t *obj;
     tr_ck_value_t *v;
+    touched_pool_t *tp;
     int32_t i;
 
     if (!sim->ck || !sim->ck->players.objects)
@@ -272,14 +251,17 @@ static int store_touched_tiles(tr_tick_sim_t *sim, int32_t slot,
     if (n > TR_PLAYER_TOUCHED_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TouchedTiles overflow Player.cs:47562");
+    tp = (touched_pool_t *)tr_tick_sim_pool(sim, TR_PF_POOL_TOUCHED, sizeof(touched_pool_t));
+    if (!tp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TouchedTiles pool");
     for (i = 0; i < n; i++) {
-        memset(&g_touched_items[i], 0, sizeof(g_touched_items[i]));
-        g_touched_items[i].kind = TR_CK_KIND_POINT;
-        g_touched_items[i].u.point.x = pts[i].x;
-        g_touched_items[i].u.point.y = pts[i].y;
+        memset(&tp->items[i], 0, sizeof(tp->items[i]));
+        tp->items[i].kind = TR_CK_KIND_POINT;
+        tp->items[i].u.point.x = pts[i].x;
+        tp->items[i].u.point.y = pts[i].y;
     }
     v->n = n;
-    v->u.seq.items = (n > 0) ? g_touched_items : v->u.seq.items;
+    v->u.seq.items = (n > 0) ? tp->items : v->u.seq.items;
     return TR_TICK_OK;
 }
 
@@ -631,7 +613,7 @@ static int can_tile_hurt(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
         || tr_tile_sets_suffocate((int32_t)type)
         || tr_tile_sets_touch_damage_immediate((int32_t)type) > 0)
         return 1;
-    if (tr_tile_sets_touch_damage_hot((int32_t)type) && !p->fire_walk)
+    if (tr_tile_sets_touch_damage_hot((int32_t)type) && (!p || !p->fire_walk))
         return 1;
     return 0;
 }
@@ -721,6 +703,17 @@ static int hurt_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return 0;
 }
 
+int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                                   int32_t height)
+{
+    /* Collision.AnyHurtingTiles Collision.cs:2138 (player null). */
+    tr_player_hurt_tile_t ht;
+    tr_vec2_t pos;
+    pos.x = x;
+    pos.y = y;
+    return hurt_tiles(sim, NULL, pos, width, height, &ht);
+}
+
 static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                          tr_player_hurt_tile_t *out)
 {
@@ -732,10 +725,8 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t i;
 
     height = p->height;
-    if (p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetHurtTile mount.Cart Player.cs:23619");
-    }
+    if (p->mount.active && tr_mount_is_cart(p->mount.type))
+        height -= 16; /* Player.cs:23619 */
     pos.x = p->position.x;
     pos.y = p->position.y;
     if (hurt_tiles(sim, p, pos, p->width, height, out))
@@ -773,33 +764,6 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     }
     return TR_TICK_OK;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
@@ -845,17 +809,9 @@ static int apply_touch_damage(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     num = tr_tile_sets_touch_damage_immediate(tile_id);
     if (num > 0) {
-        int32_t roll;
-        float varied;
-
-        if (p->luck != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED DamageVar luck Player.cs:23657");
-        roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
-                                 TR_PLAYER_DAMAGE_VAR_PERCENT + 1,
+        /* Main.DamageVar(num, -luck) Player.cs:23657. */
+        num = tr_main_damage_var(sim, (float)num, 0.0f - p->luck,
                                  TR_PLAYER_HURT_DAMAGEVAR_SITE);
-        varied = (float)num * (1.0f + (float)roll * 0.01f);
-        num = cs_math_round((double)varied);
         rc = player_hurt(sim, p, num, 0, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -942,13 +898,15 @@ static int sticky_tiles(tr_tick_sim_t *sim, tr_vec2_t position, tr_vec2_t veloci
                         roll = tr_rng_next_max(&sim->main_rand, 30,
                                               TR_PLAYER_STICKY_DUST_SITE);
                         if (roll == 0) {
-                            tr_tick_vec2_t dpos;
-
-                            dpos.x = (float)(i * 16);
-                            dpos.y = (float)(j * 16);
-                            if (sim->world.net_mode != 2 && dust_on_screen(sim, dpos))
-                                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                        "UNIMPLEMENTED StickyTiles Dust.NewDust Collision.cs:2428");
+                            int32_t d;
+                            /* Dust.NewDust((i*16, j*16), 16, 16, 30)
+                             * Collision.cs:2428. Defaults SpeedX/Y 0, Alpha 0,
+                             * Scale 1; cull/netMode handled inside. */
+                            int rc = tr_npc_dust_new(sim, (float)(i * 16), (float)(j * 16),
+                                                     16, 16, 30, 0.0f, 0.0f, 0,
+                                                     0, 0, 0, 0, 1.0f, &d);
+                            if (rc != TR_TICK_OK)
+                                return rc;
                         }
                     }
                     out->x = (float)i;
@@ -993,6 +951,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
     tr_vec2_t hit;
     int32_t type;
     int rc;
+    int fast_cart;
 
     /* Player.StickyMovement Player.cs:19049. */
     rc = require_slot(sim, slot, &p);
@@ -1000,9 +959,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         return rc;
     if (p->shimmering)
         return TR_TICK_OK;
-    if (p->mount.type > 0 && p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement mount.Cart Player.cs:19055");
+    /* Player.cs:19054: a fast cart tears through cobwebs. */
+    fast_cart = p->mount.type > 0 && tr_mount_is_cart(p->mount.type) && fabsf(p->velocity.x) > 5.0f;
 
     pos.x = p->position.x;
     pos.y = p->position.y;
@@ -1013,7 +971,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
     rc = sticky_tiles(sim, pos, vel, p->width, p->height, &hit);
     if (rc != TR_TICK_OK)
         return rc;
-    if (hit.x == -1.0f && hit.y == -1.0f)
+    if (hit.x == -1.0f || hit.y == -1.0f)
         return TR_TICK_OK;
 
     type = tile_type_at(sim, tr_f32_to_i32(hit.x), tr_f32_to_i32(hit.y));
@@ -1023,7 +981,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
 
         p->sticky_break++;
         lim = tr_rng_next_range(&sim->main_rand, 20, 100, TR_PLAYER_STICKY_BREAK_SITE);
-        if (p->sticky_break > lim) {
+        if (p->sticky_break > lim || fast_cart) {
             int32_t tx;
             int32_t ty;
 
@@ -1037,6 +995,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         }
     }
 
+    if (fast_cart)
+        return TR_TICK_OK; /* Player.cs:19076 */
     p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
     if (type != TR_TILE_HONEY_BLOCK)
         p->jump = 0;
@@ -1051,17 +1011,26 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         p->velocity.x *= 0.6f;
 
     if (p->grav_dir == -1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement gravDir -1 Player.cs:19094");
+        /* Player.cs:19094-19100: gravDir == -1 mirrors the clamp and damp. */
+        if (p->velocity.y < -1.0f)
+            p->velocity.y = -1.0f;
+        if (p->velocity.y > 5.0f)
+            p->velocity.y = 5.0f;
+        if (p->velocity.y > 0.0f)
+            p->velocity.y *= 0.96f;
+        else
+            p->velocity.y *= 0.3f;
+    } else {
+        /* Player.cs:19101-19108. */
+        if (p->velocity.y > 1.0f)
+            p->velocity.y = 1.0f;
+        if (p->velocity.y < -5.0f)
+            p->velocity.y = -5.0f;
+        if (p->velocity.y < 0.0f)
+            p->velocity.y *= 0.96f;
+        else
+            p->velocity.y *= 0.3f;
     }
-    if (p->velocity.y > 1.0f)
-        p->velocity.y = 1.0f;
-    if (p->velocity.y < -5.0f)
-        p->velocity.y = -5.0f;
-    if (p->velocity.y < 0.0f)
-        p->velocity.y *= 0.96f;
-    else
-        p->velocity.y *= 0.3f;
 
     if (type != TR_TILE_HONEY_BLOCK
         || tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_HONEY_DUST_SITE) != 0
@@ -1071,6 +1040,8 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         tr_tick_vec2_t dpos;
         int32_t num3 = tr_f32_to_i32(hit.x);
         int32_t num4 = tr_f32_to_i32(hit.y);
+        int32_t d;
+        int drc;
 
         if ((float)(num3 * 16) < p->position.x + (float)(p->width / 2)) {
             dpos.x = p->position.x - 4.0f;
@@ -1079,13 +1050,27 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
             dpos.x = p->position.x + (float)p->width - 2.0f;
             dpos.y = (float)(num4 * 16);
         }
-        /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG.
-         * Main.dust is 6001 slots so a culled index 6000 is in range;
-         * Next(0,6) still runs. Player.cs:19124. */
-        if (sim->world.net_mode != 2 && dust_on_screen(sim, dpos))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED StickyMovement honey dust Player.cs:19119");
-        (void)tr_rng_next_range(&sim->main_rand, 0, 6, TR_PLAYER_HONEY_DUST_SCALE_SITE);
+        /* Dust.NewDust(pos, 4, 16, 153, 0, 0, 50) Player.cs:19119/19124.
+         * Screen cull / netMode 2 return the dummy slot 6000 before
+         * NewDust RNG (Dust.cs:158-165); Main.dust is 6001 slots so the
+         * scale/velocity/noGravity writes below still hit Main.dust[6000]
+         * exactly as the C# does on a cull. Next(0,6) runs on both paths. */
+        drc = tr_npc_dust_new(sim, dpos.x, dpos.y, 4, 16, 153, 0.0f, 0.0f, 50,
+                             0, 0, 0, 0, 1.0f, &d);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_scale_plus(sim, d,
+                                    (float)tr_rng_next_range(&sim->main_rand, 0, 6,
+                                                             TR_PLAYER_HONEY_DUST_SCALE_SITE)
+                                        * 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_scale_velocity(sim, d, 0.1f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+        drc = tr_npc_dust_set_bool(sim, d, "noGravity", 1);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
     return TR_TICK_OK;
 }

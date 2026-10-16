@@ -4,12 +4,14 @@
  * Main.StartInvasion(4) on despawn stays fail-closed until a fixture reaches
  * NPC.cs 27879-27882. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/world/invasion_start.h"
 
 #include <float.h>
 #include <math.h>
@@ -259,13 +261,27 @@ int tr_npc_ai_style_080(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = min_f(npc->velocity.x + npc->ai[3] * 0.05f, 4.0f);
         if ((npc->position.y < (float)(-npc->height) || npc->ai[1] >= 180.0f)
             && sim->world.net_mode != 1) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Main.StartInvasion(4) NPC.cs 27880");
+            /* Main.StartInvasion(4) (Main.cs 55962-56005), then the probe
+             * leaves. NPC.cs 27880-27882. */
+            int irc = tr_tick_start_invasion(sim, 4);
+            if (irc != TR_TICK_OK)
+                return irc;
+            npc->active = 0;
+            npc->net_update = 1;
         }
     }
 
-    /* Lighting.AddLight. NPC.cs 27886-27891. Presentation, no RNG. */
-    return TR_TICK_OK;
+    {
+        /* NPC.cs 27886-27891: Color.SkyBlue (135, 206, 235), or Red when
+         * ai[0] == 2, ToVector3() * 0.65. */
+        float lr = 135.0f / 255.0f, lg = 206.0f / 255.0f, lb = 235.0f / 255.0f;
+        if (npc->ai[0] == 2.0f) {
+            lr = 1.0f;
+            lg = 0.0f;
+            lb = 0.0f;
+        }
+        return tr_light_add_center(sim, npc->position.x, npc->position.y, npc->width, npc->height, lr * 0.65f, lg * 0.65f, lb * 0.65f);
+    }
 }
 
 int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -276,10 +292,12 @@ int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style80_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

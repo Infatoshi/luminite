@@ -13,7 +13,10 @@
 #define B2P  "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b002"
 #define B3P  "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003"
 #define B107 "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b107"
-#define NEG  "/home/infatoshi/dev/luminite-b3/out/hellstone/b3-hardened/neg"
+/* Scratch directory for the negative cases: a private mkdtemp per run, so
+ * concurrent make test runs (other worktrees, the .asan build) do not race. */
+static char g_neg[64];
+#define NEG g_neg
 #define ARENA_BYTES ((size_t)768 * 1024 * 1024)
 #define PACKED_FIELD_COUNT (387 + 141 + 1 + 7 + 20 + 4)
 
@@ -1134,6 +1137,11 @@ static void test_recursive_clr_validation(void)
 
 int main(void)
 {
+    snprintf(g_neg, sizeof(g_neg), "/tmp/luminite-checkpoint-neg-XXXXXX");
+    if (!mkdtemp(g_neg)) {
+        fprintf(stderr, "FAIL mkdtemp %s errno=%d\n", g_neg, errno);
+        return 1;
+    }
     g_mem = malloc(ARENA_BYTES);
     if (!g_mem) {
         fprintf(stderr, "FAIL arena malloc\n");
@@ -1156,5 +1164,11 @@ int main(void)
     test_schema_layout_negatives();
     test_recursive_clr_validation();
     free(g_mem);
+    {
+        char cmd[96];
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_neg);
+        if (system(cmd) != 0)
+            fprintf(stderr, "warning: could not remove %s\n", g_neg);
+    }
     return g_fails ? 1 : 0;
 }

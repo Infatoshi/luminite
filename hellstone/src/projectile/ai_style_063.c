@@ -7,6 +7,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -292,108 +293,10 @@ static int collision_step_up(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_kill379(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    /* Projectile.cs 54693-54698. Culled NewDust still writes the dummy. */
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "scale");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-    v->u.f32 = scale;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity");
-    v->b = 1;
-    v = ck_obj_field(slot, "fadeIn");
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].fadeIn");
-    v->u.f32 = 1.5f;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity");
-    v->u.vec2.x *= 0.75f;
-    v->u.vec2.y *= 0.75f;
-    return TR_TICK_OK;
-}
 
 int tr_projectile_ai_style_063_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
@@ -424,21 +327,28 @@ int tr_projectile_ai_style_063_kill_visuals(tr_tick_sim_t *sim,
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 63 Kill has no sim");
-    if (!tr_projectile_style63_supported_type(proj->type)) {
+    if (!tr_projectile_style63_supported_type(proj->type) && proj->type != 377) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill aiStyle 63 type=%d Projectile.cs 54691",
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 54691-54699. Five NewDust(171) then dummy writes.
-     * Screen cull skips NewDust RNG; Next(1, 10) still runs. */
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54693");
-    }
+    /* Projectile.cs 54691-54699. Shared with 377 (ai_style_053.c). */
     for (n = 0; n < 5; n++) {
-        scale = (float)tr_rng_next_range(&sim->main_rand, 1, 10, 54694u) * 0.1f;
-        rc = dust_dummy_kill379(sim, scale);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 171, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK) {
+            scale = (float)tr_rng_next_range(&sim->main_rand, 1, 10, 54694u) * 0.1f;
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", scale);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.75f, 0.75f);
         if (rc != TR_TICK_OK)
             return rc;
     }

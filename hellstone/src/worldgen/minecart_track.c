@@ -13,6 +13,8 @@
 
 enum { TR_MINECART_FRAMES = 36, TR_MINECART_LOOKUPS = 64 };
 
+/* Minecart.Initialize tables: built once from constants (g_inited), then
+ * read only; identical in every run. */
 static int g_inited;
 static int g_left[TR_MINECART_FRAMES];
 static int g_right[TR_MINECART_FRAMES];
@@ -253,6 +255,7 @@ void tr_worldgen_minecart_init(void)
     g_inited = 1;
 }
 
+/* Minecart.PlaceTrack Minecart.cs 1313-1332 */
 int tr_worldgen_minecart_place_track(tr_worldgen_sim_t *sim, int32_t x,
                                      int32_t y, int32_t style)
 {
@@ -289,6 +292,7 @@ int tr_worldgen_minecart_place_track(tr_worldgen_sim_t *sim, int32_t x,
     return TR_WG_OK;
 }
 
+/* Minecart.GetNearbyTilesSetLookupIndex Minecart.cs 1021-1043 */
 static int nearby_lookup(const tr_world_t *w, int32_t i, int32_t j)
 {
     int num = 0;
@@ -312,6 +316,14 @@ static int nearby_lookup(const tr_world_t *w, int32_t i, int32_t j)
         && w->tile_type[tr_tile_id(w, i + 1, j + 1)] == 314)
         num += 32;
     return num;
+}
+
+int tr_worldgen_minecart_track_type(int32_t frame)
+{
+    tr_worldgen_minecart_init();
+    if (frame < 0 || frame >= TR_MINECART_FRAMES)
+        return -1;
+    return g_track_type[frame];
 }
 
 int tr_worldgen_minecart_frame_track(tr_worldgen_sim_t *sim, int32_t i,

@@ -4,6 +4,7 @@
  * fail-closed until a death fixture. SoundEngine is presentation. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
@@ -208,9 +209,14 @@ int tr_npc_ai_style_071(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (style71_solid(sim, npc)) {
             /* PlaySound is presentation. NPC.cs 25396-25397.
              * HitEffect type 372/373. NPC.cs 25399 / 68320-68337. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect type %d NPC.cs 68320",
-                                    (int)type);
+            int hrc;
+
+            npc->life = 0;
+            hrc = tr_npc_combat_hit_effect(sim, npc);
+            if (hrc != TR_TICK_OK)
+                return hrc;
+            npc->active = 0;
+            return TR_TICK_OK;
         }
     }
 
@@ -231,10 +237,12 @@ int tr_npc_find_frame_style71(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style71_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

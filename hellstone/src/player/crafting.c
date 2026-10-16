@@ -191,7 +191,7 @@ static int adj_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int flag;
     int rc;
 
-    /* Player.AdjTiles Player.cs:29389 */
+    /* Player.AdjTiles Player.cs 29396-29491 (29389 is the signature). */
     if (p->ate_artisan_bread) {
         num += 4;
         num2 += 4;
@@ -221,8 +221,10 @@ static int adj_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 continue;
             if (active) {
                 if (type >= TR_CRAFT_ADJ) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED Player.AdjTiles type=%d Player.cs:29417",
+                    /* adjTile has TileLoader.TileCount entries; no vanilla
+                     * tile type reaches 699. */
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Player.AdjTiles tile type %d out of range",
                                             (int)type);
                 }
                 p->adj_tile[type] = 1;
@@ -413,10 +415,6 @@ static int fill_empty(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
     /* Player.GetItem_FillEmptyInventorySlot Player.cs:32689 */
     if (p->inventory[i].type != 0)
         return TR_TICK_OK;
-    if (new_item->type == 5095) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LucyAxeMessage Player.cs:32709");
-    }
     ret->shimmered = 0;
     p->inventory[i] = *ret;
     rc = do_coins(sim, p, i);
@@ -424,6 +422,13 @@ static int fill_empty(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
         return rc;
     if (plr == sim->world.my_player) {
         rc = recipe_find(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Player.cs 32709: AchievementsHelper.NotifyItemPickup has no tick
+     * state; LucyAxeMessage.Create(PickedUp, Top, (0, -7)). */
+    if (plr == sim->world.my_player && new_item->type == 5095) {
+        rc = tr_player_lucy_create(sim, p);
         if (rc != TR_TICK_OK)
             return rc;
     }

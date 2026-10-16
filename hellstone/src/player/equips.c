@@ -2,17 +2,24 @@
  * Oracle: Player.cs. Dedicated-server netMode 0.
  *
  * Player.armor[] is an Item[] and stays unbound in the typed sim; this
- * body reads the retained checkpoint objects. DefenseStat is an empty
- * layout (Positive/Negative are private setters plus AddableFloat /
- * MultipliableFloat), so statDefense writes are not stored. extraJumps
- * is a value array and is written back on the checkpoint tree.
- * Player.damageData is skipped as tmodloader_hook, so GetDamage /
- * GetCritChance / GetAttackSpeed / GetKnockback / GetArmorPenetration
- * writes are not stored. Item references (starCloakItem, equippedWings)
+ * body reads the retained checkpoint objects. DefenseStat (schema-empty)
+ * lives in sim->player_defense (defense.c). extraJumps is a value array
+ * and is written back on the checkpoint tree. Player.damageData is
+ * skipped as tmodloader_hook: GetAttackSpeed lives in
+ * sim->player_attack_speed / player_crit_bonus (attack_speed.c); GetDamage /
+ * GetKnockback / GetArmorPenetration writes go to attack_speed.c. Item
+ * references (starCloakItem, equippedWings)
  * stay unbound entity references.
  */
 
+#include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
+#include "terraria/light.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
+#include "terraria/tables/tile_sets.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -74,14 +81,7 @@ static int master_mode(const tr_tick_sim_t *sim)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *player_object(tr_tick_sim_t *sim, int32_t slot)
@@ -91,6 +91,22 @@ static tr_ck_value_t *player_object(tr_tick_sim_t *sim, int32_t slot)
     if (slot < 0 || slot >= sim->ck->players.count)
         return NULL;
     return &sim->ck->players.objects[slot];
+}
+
+void tr_player_set_item_ref(tr_tick_sim_t *sim, const tr_tick_player_t *p, const char *name,
+                            const tr_ck_value_t *item)
+{
+    /* Player Item reference fields (honeyCombItem, starCloakItem,
+     * equippedWings): C# points them at the armor[] Item itself, so the
+     * checkpoint field aliases that slot's object; NULL clears it. */
+    tr_ck_value_t *player = player_object(sim, p->who_am_i);
+    tr_ck_value_t *f = player ? ck_obj_field(player, name) : NULL;
+    if (!f)
+        return;
+    if (item)
+        *f = *item;
+    else
+        memset(f, 0, sizeof(*f));
 }
 
 static tr_ck_value_t *item_at(tr_ck_value_t *player, const char *arr, int32_t i)
@@ -104,6 +120,85 @@ static tr_ck_value_t *item_at(tr_ck_value_t *player, const char *arr, int32_t i)
     if (i >= a->n)
         return NULL;
     return &a->u.seq.items[i];
+}
+
+static void ck_set_i32(tr_ck_value_t *item, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(item, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static tr_ck_value_t *armor_at(const tr_tick_player_t *p, tr_ck_value_t *player, int32_t k)
+{
+    /* Player.armor[k]. The typed armor columns (tick_sim_layout armor_*) are
+     * the live state; the checkpoint item object is refreshed from them
+     * first, so reads of it and item references copied from it are not
+     * stale. Untyped fields (prefix, defense, accessory, ...) come from the
+     * object as stored. */
+    tr_ck_value_t *item = item_at(player, "armor", k);
+    if (!item || item->kind != TR_CK_KIND_OBJECT || k < 0 || k >= 20)
+        return item;
+    ck_set_i32(item, "type", p->armor_type[k]);
+    ck_set_i32(item, "stack", p->armor_stack[k]);
+    ck_set_i32(item, "dye", p->armor_dye[k]);
+    ck_set_i32(item, "headSlot", p->armor_head_slot[k]);
+    ck_set_i32(item, "bodySlot", p->armor_body_slot[k]);
+    ck_set_i32(item, "legSlot", p->armor_leg_slot[k]);
+    ck_set_i32(item, "handOnSlot", p->armor_hand_on_slot[k]);
+    ck_set_i32(item, "handOffSlot", p->armor_hand_off_slot[k]);
+    ck_set_i32(item, "backSlot", p->armor_back_slot[k]);
+    ck_set_i32(item, "frontSlot", p->armor_front_slot[k]);
+    ck_set_i32(item, "shoeSlot", p->armor_shoe_slot[k]);
+    ck_set_i32(item, "waistSlot", p->armor_waist_slot[k]);
+    ck_set_i32(item, "shieldSlot", p->armor_shield_slot[k]);
+    ck_set_i32(item, "neckSlot", p->armor_neck_slot[k]);
+    ck_set_i32(item, "faceSlot", p->armor_face_slot[k]);
+    ck_set_i32(item, "beardSlot", p->armor_beard_slot[k]);
+    ck_set_i32(item, "balloonSlot", p->armor_balloon_slot[k]);
+    ck_set_i32(item, "wingSlot", p->armor_wing_slot[k]);
+    ck_set_i32(item, "stringColor", p->armor_string_color[k]);
+    return item;
+}
+
+int tr_player_armor_load(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t k,
+                         tr_tick_item_t *out)
+{
+    /* Player.armor[k] as a full Item: the checkpoint object refreshed from
+     * the typed columns. */
+    tr_ck_value_t *obj = armor_at(p, player_object(sim, p->who_am_i), k);
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.armor[%d] missing", (int)k);
+    return tr_tick_sim_load_item_object(sim, obj, out);
+}
+
+int tr_player_armor_store(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
+                          const tr_tick_item_t *it)
+{
+    /* Writes Player.armor[k]: the typed columns and the checkpoint object. */
+    tr_ck_value_t *obj = item_at(player_object(sim, p->who_am_i), "armor", k);
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || k < 0 || k >= 20)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.armor[%d] missing", (int)k);
+    p->armor_type[k] = it->type;
+    p->armor_stack[k] = it->stack;
+    p->armor_dye[k] = it->dye;
+    p->armor_head_slot[k] = it->head_slot;
+    p->armor_body_slot[k] = it->body_slot;
+    p->armor_leg_slot[k] = it->leg_slot;
+    p->armor_hand_on_slot[k] = it->hand_on_slot;
+    p->armor_hand_off_slot[k] = it->hand_off_slot;
+    p->armor_back_slot[k] = it->back_slot;
+    p->armor_front_slot[k] = it->front_slot;
+    p->armor_shoe_slot[k] = it->shoe_slot;
+    p->armor_waist_slot[k] = it->waist_slot;
+    p->armor_shield_slot[k] = it->shield_slot;
+    p->armor_neck_slot[k] = it->neck_slot;
+    p->armor_face_slot[k] = it->face_slot;
+    p->armor_beard_slot[k] = it->beard_slot;
+    p->armor_balloon_slot[k] = it->balloon_slot;
+    p->armor_wing_slot[k] = it->wing_slot;
+    p->armor_string_color[k] = it->string_color;
+    return tr_tick_sim_store_item_object(sim, it, obj);
 }
 
 static int item_i32(tr_ck_value_t *item, const char *name, int32_t *out)
@@ -185,6 +280,12 @@ static int intern_set_bonus(tr_tick_sim_t *sim, tr_tick_player_t *p, const char 
     if (n > 2147483647u)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "setBonus too long Player.cs:13266");
+    /* The pool is append-only; keep the index when the text is unchanged
+     * so a per-tick reset does not exhaust it on long tapes. */
+    if (p->set_bonus >= 0 && p->set_bonus < sim->str_n
+        && sim->str_len[p->set_bonus] == (int32_t)n
+        && (n == 0 || memcmp(sim->str_buf + sim->str_off[p->set_bonus], s, n) == 0))
+        return TR_TICK_OK;
     if (tr_tick_sim_intern(sim, s, (int32_t)n, &p->set_bonus) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "setBonus intern Player.cs:13266");
@@ -314,19 +415,28 @@ static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t prefix)
 {
     /* Player.GrantPrefixBenefits Player.cs:11551. PrefixID 62-80.
-     * statDefense / allCrit / allDamage / meleeSpeed write DefenseStat or
-     * damageData and are not stored. */
+     * Damage, meleeSpeed, crit and statDefense live in sim (attack_speed.c,
+     * defense.c). */
     if (prefix == 0)
         return TR_TICK_OK;
-    if (prefix == 62 || prefix == 63 || prefix == 64 || prefix == 65)
+    if (prefix >= 62 && prefix <= 65) {
+        tr_player_defense_add(sim, p, prefix - 61); /* Player.cs:11554-11563 */
         return TR_TICK_OK;
+    }
     if (prefix == 66) {
         p->stat_mana_max2 += 20;
         return TR_TICK_OK;
     }
-    if (prefix == 67 || prefix == 68 || prefix == 69 || prefix == 70
-        || prefix == 71 || prefix == 72)
+    if (prefix == 67 || prefix == 68) {
+        tr_player_crit_add(sim, p, 1, prefix == 67 ? 2.0f : 4.0f); /* allCrit Player.cs:11568-11577 */
         return TR_TICK_OK;
+    }
+    if (prefix == 69 || prefix == 70 || prefix == 71 || prefix == 72) {
+        /* allDamage += 0.01f .. 0.04f Player.cs:11586-11617. */
+        static const float k_add[4] = { 0.01f, 0.02f, 0.03f, 0.04f };
+        tr_player_damage_add(sim, p, 1, k_add[prefix - 69]);
+        return TR_TICK_OK;
+    }
     if (prefix == 73) {
         p->move_speed += 0.01f;
         return TR_TICK_OK;
@@ -343,8 +453,12 @@ static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed += 0.04f;
         return TR_TICK_OK;
     }
-    if (prefix == 77 || prefix == 78 || prefix == 79 || prefix == 80)
+    if (prefix >= 77 && prefix <= 80) {
+        /* meleeSpeed += 0.01f..0.04f Player.cs:11639-11648 */
+        static const float hasty[4] = {0.01f, 0.02f, 0.03f, 0.04f};
+        tr_player_attack_speed_add(sim, p, 2, hasty[prefix - 77]);
         return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11551",
                             (int)prefix);
@@ -363,7 +477,7 @@ static int tile_in(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
-static int worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     size_t id;
@@ -405,6 +519,63 @@ static void copy_paint_coating(tr_world_t *w, size_t dst, size_t src)
                                       & (uint8_t)(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT)));
 }
 
+
+/* WorldGen.PlatformProperTopFrame WorldGen.cs 51958-51974 (PlatformFrameWidth
+ * 18, TileObjectData.cs:4964). */
+static int platform_proper_top(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
+/* Player.DoBootsEffect(DoBootsEffect_PlaceFlamesOnTile) Player.cs 11678-11698:
+ * netMode 0 spawns the FlameWaders particles directly, whose RNG and dust
+ * are sim state (tr_particle_flames). */
+static int boots_flames(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    const tr_world_t *w;
+    int32_t x, y;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+    if ((p->misc_counter % 2) != 0 || p->velocity.y != 0.0f
+        || p->grappling[0] != -1 || p->velocity.x == 0.0f)
+        return TR_TICK_OK;
+    x = tr_f32_to_i32(p->position.x + (float)(p->width / 2)) / 16;
+    y = tr_f32_to_i32(p->position.y + (float)p->height - 1.0f) / 16;
+    if (!tile_in(sim, x, y + 1))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED flame boots off the map Player.cs:11689");
+    w = &sim->ck->world;
+    id = tr_tile_id(w, x, y + 1);
+    bits = w->state[id].bits;
+    t = (int32_t)w->tile_type[id];
+    if (!(bits & TR_STATE_ACTIVE) || w->liquid[id].amount > 0)
+        return TR_TICK_OK;
+    /* WorldGen.SolidTileAllowBottomSlope WorldGen.cs 51968-51979. */
+    if (!(t < 699 && (sim->world.tile_solid[t] || sim->world.tile_solid_top[t])))
+        return TR_TICK_OK;
+    {
+        int32_t sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+        if (sl == 1 || sl == 2) {
+            /* topSlope() only passes for a platform with a proper top
+             * frame (WorldGen.cs:51975). */
+            if (!tr_tile_sets_platforms(t)
+                || !platform_proper_top(w->state[id].frame_x))
+                return TR_TICK_OK;
+                }
+    }
+    if ((bits & TR_STATE_HALF_BLOCK) || (bits & TR_STATE_ACTUATED))
+        return TR_TICK_OK;
+    return tr_particle_flames(sim, (float)(x * 16 + 8), (float)(y * 16 + 16), 16);
+}
+
 static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     tr_world_t *w;
@@ -420,7 +591,8 @@ static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t num;
     int32_t idx;
 
-    /* Player.DoBootsEffect Player.cs:11678 then PlaceFlowersOnTile 11700. */
+    /* Player.DoBootsEffect Player.cs 11678, then DoBootsEffect_PlaceFlowersOnTile
+     * Player.cs 11700-11785. */
     if ((p->misc_counter % 2) != 0 || p->velocity.y != 0.0f
         || p->grappling[0] != -1 || p->velocity.x == 0.0f)
         return TR_TICK_OK;
@@ -434,8 +606,10 @@ static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (w->liquid[id].amount != 0)
         return TR_TICK_OK;
-    if (!worldgen_solid_tile(sim, x, y + 1))
+    if (!tr_player_worldgen_solid_tile(sim, x, y + 1))
         return TR_TICK_OK;
+    /* Every path below writes Main.tile[x, y]; re-hash its chunk. */
+    tr_tick_mark_tile_dirty(sim->ck, x, y);
     w->state[id].frame_y = 0;
     w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
     w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
@@ -604,7 +778,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item_i32(item, "lifeRegen", &life_regen) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "armor lifeRegen Player.cs:10676");
-    /* statDefense += defense: DefenseStat unbound. */
+    tr_player_defense_add(sim, p, defense);
     p->life_regen += life_regen;
     if (item_i32(item, "shieldSlot", &shield) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -617,15 +791,15 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         case 3797:
             p->max_turrets++;
             p->mana_cost -= 0.1f;
-            { /* skipped magicDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
             break;
         case 3798:
-            { /* skipped magicDamage += 0.1f */ }
-            { /* skipped minionDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
             break;
         case 3799:
-            { /* skipped minionDamage += 0.1f */ }
-            { /* skipped magicCrit += 20 */ }
+            { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
+            tr_player_crit_add(sim, p, 5, 20.0f); /* magicCrit */
             p->move_speed += 0.2f;
             break;
         case 3800:
@@ -633,97 +807,97 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->life_regen += 4;
             break;
         case 3801:
-            { /* skipped meleeDamage += 0.15f */ }
-            { /* skipped minionDamage += 0.15f */ }
+            { tr_player_damage_add(sim, p, 2, 0.15f); /* meleeDamage += 0.15f */ }
+            { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
             break;
         case 3802:
-            { /* skipped minionDamage += 0.15f */ }
-            { /* skipped meleeCrit += 15 */ }
+            { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
+            tr_player_crit_add(sim, p, 2, 15.0f); /* meleeCrit */
             p->move_speed += 0.15f;
             break;
         case 3806:
             p->max_turrets++;
-            { /* skipped meleeSpeed += 0.2f */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed */
             break;
         case 3807:
-            { /* skipped meleeDamage += 0.2f */ }
-            { /* skipped minionDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 2, 0.2f); /* meleeDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
             break;
         case 3808:
-            { /* skipped minionDamage += 0.1f */ }
-            { /* skipped meleeCrit += 15 */ }
+            { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
+            tr_player_crit_add(sim, p, 2, 15.0f); /* meleeCrit */
             p->move_speed += 0.2f;
             break;
         case 3803:
             p->max_turrets++;
-            { /* skipped rangedCrit += 10 */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             break;
         case 3804:
-            { /* skipped rangedDamage += 0.2f */ }
-            { /* skipped minionDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 4, 0.2f); /* rangedDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
             p->huntress_ammo_cost90 = 1;
             break;
         case 3805:
-            { /* skipped minionDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
             p->move_speed += 0.2f;
             break;
         case 3871:
             p->max_turrets += 2;
-            { /* skipped meleeDamage += 0.1f */ }
-            { /* skipped minionDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
             break;
         case 3872:
-            { /* skipped minionDamage += 0.3f */ }
+            { tr_player_damage_add(sim, p, 6, 0.3f); /* minionDamage += 0.3f */ }
             p->life_regen += 8;
             break;
         case 3873:
-            { /* skipped minionDamage += 0.2f */ }
-            { /* skipped meleeCrit += 20 */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
+            tr_player_crit_add(sim, p, 2, 20.0f); /* meleeCrit */
             p->move_speed += 0.2f;
             break;
         case 3874:
             p->max_turrets += 2;
-            { /* skipped magicDamage += 0.15f */ }
-            { /* skipped minionDamage += 0.15f */ }
+            { tr_player_damage_add(sim, p, 5, 0.15f); /* magicDamage += 0.15f */ }
+            { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
             break;
         case 3875:
-            { /* skipped minionDamage += 0.25f */ }
-            { /* skipped magicDamage += 0.1f */ }
+            { tr_player_damage_add(sim, p, 6, 0.25f); /* minionDamage += 0.25f */ }
+            { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
             p->mana_cost -= 0.15f;
             break;
         case 3876:
-            { /* skipped minionDamage += 0.2f */ }
-            { /* skipped magicCrit += 25 */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
+            tr_player_crit_add(sim, p, 5, 25.0f); /* magicCrit */
             p->move_speed += 0.2f;
             break;
         case 3877:
             p->max_turrets += 2;
-            { /* skipped minionDamage += 0.1f */ }
-            { /* skipped rangedCrit += 10 */ }
+            { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             break;
         case 3878:
-            { /* skipped minionDamage += 0.25f */ }
-            { /* skipped rangedDamage += 0.25f */ }
+            { tr_player_damage_add(sim, p, 6, 0.25f); /* minionDamage += 0.25f */ }
+            { tr_player_damage_add(sim, p, 4, 0.25f); /* rangedDamage += 0.25f */ }
             p->ammo_cost80 = 1;
             break;
         case 3879:
-            { /* skipped minionDamage += 0.25f */ }
-            { /* skipped rangedCrit += 10 */ }
+            { tr_player_damage_add(sim, p, 6, 0.25f); /* minionDamage += 0.25f */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             p->move_speed += 0.2f;
             break;
         case 3880:
             p->max_turrets += 2;
-            { /* skipped minionDamage += 0.2f */ }
-            { /* skipped meleeDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
+            { tr_player_damage_add(sim, p, 2, 0.2f); /* meleeDamage += 0.2f */ }
             break;
         case 3881:
-            { /* skipped meleeSpeed += 0.2f */ }
-            { /* skipped meleeCrit += 5 */ }
-            { /* skipped minionDamage += 0.2f */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed */
+            tr_player_crit_add(sim, p, 2, 5.0f); /* meleeCrit */
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
             break;
         case 3882:
-            { /* skipped minionDamage += 0.2f */ }
-            { /* skipped meleeCrit += 20 */ }
+            { tr_player_damage_add(sim, p, 6, 0.2f); /* minionDamage += 0.2f */ }
+            tr_player_crit_add(sim, p, 2, 20.0f); /* meleeCrit */
             p->move_speed += 0.3f;
             break;
     }
@@ -733,7 +907,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 268)
         p->acc_diving_helm = 1;
     if (type == 238) {
-        { /* skipped magicDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 5, 0.05f); /* magicDamage += 0.05f */ }
         if (sim->world.tenth_anniversary_world)
             p->max_minions++;
     }
@@ -742,293 +916,293 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 4404)
         p->can_float_in_water = 1;
     if (type == 3776) {
-        { /* skipped magicDamage += 0.15f */ }
-        { /* skipped minionDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 5, 0.15f); /* magicDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
     }
     if (type == 3777) {
         p->stat_mana_max2 += 40;
-        { /* skipped minionDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
         p->max_minions++;
     }
     if (type == 3778) {
         p->stat_mana_max2 += 40;
-        { /* skipped magicDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
         p->max_minions++;
     }
     if (type == 3212)
-        { /* skipped armorPenetration += 5 */ }
+        tr_player_armor_pen_add(sim, p, 1, 5.0f); /* armorPenetration += 5 Player.cs:10831 */
     if (type == 2277) {
-        { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 5 */ }
-        { /* skipped meleeSpeed += 0.1f */ }
+        { tr_player_damage_add(sim, p, 1, 0.05f); /* allDamage += 0.05f */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
         p->move_speed += 0.1f;
     }
     if (type == 2279) {
-        { /* skipped magicDamage += 0.06f */ }
-        { /* skipped magicCrit += 6 */ }
+        { tr_player_damage_add(sim, p, 5, 0.06f); /* magicDamage += 0.06f */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
         p->mana_cost -= 0.1f;
     }
     if (type == 3109 || type == 4008)
         p->night_vision = 1;
     if (type == 256 || type == 257 || type == 258) {
-        { /* skipped allCrit += 3 */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
     }
     if (type == 3374)
-        { /* skipped rangedCrit += 4 */ }
+        tr_player_crit_add(sim, p, 4, 4.0f); /* rangedCrit */
     if (type == 3375)
-        { /* skipped rangedDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 4, 0.05f); /* rangedDamage += 0.05f */ }
     if (type == 3376)
-        { /* skipped rangedCrit += 4 */ }
+        tr_player_crit_add(sim, p, 4, 4.0f); /* rangedCrit */
     if (type == 151 || type == 959 || type == 152 || type == 153)
-        { /* skipped rangedDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 4, 0.05f); /* rangedDamage += 0.05f */ }
     if (type == 2275) {
-        { /* skipped magicDamage += 0.06f */ }
-        { /* skipped magicCrit += 6 */ }
+        { tr_player_damage_add(sim, p, 5, 0.06f); /* magicDamage += 0.06f */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 123 || type == 124 || type == 125)
-        { /* skipped magicDamage += 0.09f */ }
+        { tr_player_damage_add(sim, p, 5, 0.09f); /* magicDamage += 0.09f */ }
     if (type == 228 || type == 960) {
         p->stat_mana_max2 += 40;
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 229 || type == 961) {
         p->stat_mana_max2 += 20;
-        { /* skipped magicDamage += 0.06f */ }
+        { tr_player_damage_add(sim, p, 5, 0.06f); /* magicDamage += 0.06f */ }
     }
     if (type == 230 || type == 962) {
         p->stat_mana_max2 += 20;
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 100 || type == 101 || type == 102) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 956 || type == 957 || type == 958) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 792 || type == 793 || type == 794) {
-        { /* skipped allDamage += 0.03f */ }
+        { tr_player_damage_add(sim, p, 1, 0.03f); /* allDamage += 0.03f */ }
     }
     if (type == 231)
-        { /* skipped meleeCrit += 7 */ }
+        tr_player_crit_add(sim, p, 2, 7.0f); /* meleeCrit */
     if (type == 232)
-        { /* skipped meleeDamage += 0.07f */ }
+        { tr_player_damage_add(sim, p, 2, 0.07f); /* meleeDamage += 0.07f */ }
     if (type == 233)
-        { /* skipped meleeSpeed += 0.07f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.07f); /* meleeSpeed */
     if (type == 371) {
-        { /* skipped magicCrit += 9 */ }
-        { /* skipped magicDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
+        { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
         p->stat_mana_max2 += 40;
     }
     if (type == 372) {
         p->move_speed += 0.1f;
-        { /* skipped meleeDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 2, 0.15f); /* meleeDamage += 0.15f */ }
     }
     if (type == 373) {
-        { /* skipped rangedDamage += 0.1f */ }
-        { /* skipped rangedCrit += 10 */ }
+        { tr_player_damage_add(sim, p, 4, 0.1f); /* rangedDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
     }
     if (type == 374) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 375) {
-        { /* skipped allDamage += 0.03f */ }
+        { tr_player_damage_add(sim, p, 1, 0.03f); /* allDamage += 0.03f */ }
         p->move_speed += 0.1f;
     }
     if (type == 376) {
-        { /* skipped magicDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 5, 0.15f); /* magicDamage += 0.15f */ }
         p->stat_mana_max2 += 60;
     }
     if (type == 377) {
-        { /* skipped meleeCrit += 8 */ }
-        { /* skipped meleeDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
+        { tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f */ }
     }
     if (type == 378) {
-        { /* skipped rangedDamage += 0.12f */ }
-        { /* skipped rangedCrit += 7 */ }
+        { tr_player_damage_add(sim, p, 4, 0.12f); /* rangedDamage += 0.12f */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
     }
     if (type == 379) {
-        { /* skipped allDamage += 0.07f */ }
+        { tr_player_damage_add(sim, p, 1, 0.07f); /* allDamage += 0.07f */ }
     }
     if (type == 380) {
-        { /* skipped allCrit += 10 */ }
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
     }
     if (type >= 2367 && type <= 2369)
         p->fishing_skill += 5;
     if (type == 400) {
-        { /* skipped magicDamage += 0.12f */ }
-        { /* skipped magicCrit += 12 */ }
+        { tr_player_damage_add(sim, p, 5, 0.12f); /* magicDamage += 0.12f */ }
+        tr_player_crit_add(sim, p, 5, 12.0f); /* magicCrit */
         p->stat_mana_max2 += 80;
     }
     if (type == 401) {
-        { /* skipped meleeCrit += 7 */ }
-        { /* skipped meleeDamage += 0.14f */ }
+        tr_player_crit_add(sim, p, 2, 7.0f); /* meleeCrit */
+        { tr_player_damage_add(sim, p, 2, 0.14f); /* meleeDamage += 0.14f */ }
     }
     if (type == 402) {
-        { /* skipped rangedDamage += 0.14f */ }
-        { /* skipped rangedCrit += 10 */ }
+        { tr_player_damage_add(sim, p, 4, 0.14f); /* rangedDamage += 0.14f */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
     }
     if (type == 403) {
-        { /* skipped allDamage += 0.08f */ }
+        { tr_player_damage_add(sim, p, 1, 0.08f); /* allDamage += 0.08f */ }
     }
     if (type == 404) {
-        { /* skipped allCrit += 7 */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
         p->move_speed += 0.05f;
     }
     if (type == 1205) {
-        { /* skipped meleeDamage += 0.12f */ }
-        { /* skipped meleeSpeed += 0.12f */ }
+        { tr_player_damage_add(sim, p, 2, 0.12f); /* meleeDamage += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 1206) {
-        { /* skipped rangedDamage += 0.09f */ }
-        { /* skipped rangedCrit += 9 */ }
+        { tr_player_damage_add(sim, p, 4, 0.09f); /* rangedDamage += 0.09f */ }
+        tr_player_crit_add(sim, p, 4, 9.0f); /* rangedCrit */
     }
     if (type == 1207) {
-        { /* skipped magicDamage += 0.09f */ }
-        { /* skipped magicCrit += 9 */ }
+        { tr_player_damage_add(sim, p, 5, 0.09f); /* magicDamage += 0.09f */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
         p->stat_mana_max2 += 60;
     }
     if (type == 1208) {
-        { /* skipped allDamage += 0.03f */ }
-        { /* skipped allCrit += 2 */ }
+        { tr_player_damage_add(sim, p, 1, 0.03f); /* allDamage += 0.03f */ }
+        tr_player_crit_add(sim, p, 1, 2.0f); /* allCrit */
     }
     if (type == 1209) {
-        { /* skipped allDamage += 0.02f */ }
-        { /* skipped allCrit += 1 */ }
+        { tr_player_damage_add(sim, p, 1, 0.02f); /* allDamage += 0.02f */ }
+        tr_player_crit_add(sim, p, 1, 1.0f); /* allCrit */
     }
     if (type == 1210) {
-        { /* skipped meleeDamage += 0.11f */ }
-        { /* skipped meleeSpeed += 0.11f */ }
+        { tr_player_damage_add(sim, p, 2, 0.11f); /* meleeDamage += 0.11f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.11f); /* meleeSpeed */
         p->move_speed += 0.07f;
     }
     if (type == 1211) {
-        { /* skipped rangedCrit += 15 */ }
+        tr_player_crit_add(sim, p, 4, 15.0f); /* rangedCrit */
         p->move_speed += 0.08f;
     }
     if (type == 1212) {
-        { /* skipped magicCrit += 18 */ }
+        tr_player_crit_add(sim, p, 5, 18.0f); /* magicCrit */
         p->stat_mana_max2 += 80;
     }
     if (type == 1213) {
-        { /* skipped allCrit += 6 */ }
+        tr_player_crit_add(sim, p, 1, 6.0f); /* allCrit */
     }
     if (type == 1214) {
         p->move_speed += 0.11f;
-        { /* skipped allDamage += 0.08f */ }
+        { tr_player_damage_add(sim, p, 1, 0.08f); /* allDamage += 0.08f */ }
     }
     if (type == 1215) {
-        { /* skipped meleeDamage += 0.09f */ }
-        { /* skipped meleeCrit += 9 */ }
-        { /* skipped meleeSpeed += 0.09f */ }
+        { tr_player_damage_add(sim, p, 2, 0.09f); /* meleeDamage += 0.09f */ }
+        tr_player_crit_add(sim, p, 2, 9.0f); /* meleeCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.09f); /* meleeSpeed */
     }
     if (type == 1216) {
-        { /* skipped rangedDamage += 0.16f */ }
-        { /* skipped rangedCrit += 7 */ }
+        { tr_player_damage_add(sim, p, 4, 0.16f); /* rangedDamage += 0.16f */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
     }
     if (type == 1217) {
-        { /* skipped magicDamage += 0.16f */ }
-        { /* skipped magicCrit += 7 */ }
+        { tr_player_damage_add(sim, p, 5, 0.16f); /* magicDamage += 0.16f */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
         p->stat_mana_max2 += 100;
     }
     if (type == 1218) {
-        { /* skipped allDamage += 0.04f */ }
-        { /* skipped allCrit += 3 */ }
+        { tr_player_damage_add(sim, p, 1, 0.04f); /* allDamage += 0.04f */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
     }
     if (type == 1219) {
-        { /* skipped allDamage += 0.03f */ }
-        { /* skipped allCrit += 3 */ }
+        { tr_player_damage_add(sim, p, 1, 0.03f); /* allDamage += 0.03f */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
         p->move_speed += 0.06f;
     }
     if (type == 558 || type == 4898) {
-        { /* skipped magicDamage += 0.12f */ }
-        { /* skipped magicCrit += 12 */ }
+        { tr_player_damage_add(sim, p, 5, 0.12f); /* magicDamage += 0.12f */ }
+        tr_player_crit_add(sim, p, 5, 12.0f); /* magicCrit */
         p->stat_mana_max2 += 100;
     }
     if (type == 559 || type == 4896) {
-        { /* skipped meleeCrit += 10 */ }
-        { /* skipped meleeDamage += 0.1f */ }
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_crit_add(sim, p, 2, 10.0f); /* meleeCrit */
+        { tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
     }
     if (type == 553 || type == 4897) {
-        { /* skipped rangedDamage += 0.15f */ }
-        { /* skipped rangedCrit += 8 */ }
+        { tr_player_damage_add(sim, p, 4, 0.15f); /* rangedDamage += 0.15f */ }
+        tr_player_crit_add(sim, p, 4, 8.0f); /* rangedCrit */
     }
     if (type == 4873 || type == 4899) {
-        { /* skipped minionDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
         p->max_minions++;
     }
     if (type == 551 || type == 4900) {
-        { /* skipped allCrit += 7 */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
     }
     if (type == 552 || type == 4901) {
-        { /* skipped allDamage += 0.07f */ }
+        { tr_player_damage_add(sim, p, 1, 0.07f); /* allDamage += 0.07f */ }
         p->move_speed += 0.08f;
     }
     if (type == 4982) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
         p->mana_cost -= 0.1f;
     }
     if (type == 4983) {
-        { /* skipped allDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 1, 0.05f); /* allDamage += 0.05f */ }
         p->huntress_ammo_cost90 = 1;
     }
     if (type == 4984) {
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
         p->move_speed += 0.2f;
     }
     if (type == 1001) {
-        { /* skipped meleeDamage += 0.16f */ }
-        { /* skipped meleeCrit += 6 */ }
+        { tr_player_damage_add(sim, p, 2, 0.16f); /* meleeDamage += 0.16f */ }
+        tr_player_crit_add(sim, p, 2, 6.0f); /* meleeCrit */
     }
     if (type == 1002) {
-        { /* skipped rangedDamage += 0.16f */ }
+        { tr_player_damage_add(sim, p, 4, 0.16f); /* rangedDamage += 0.16f */ }
         p->chloro_ammo_cost80 = 1;
     }
     if (type == 1003) {
         p->stat_mana_max2 += 80;
         p->mana_cost -= 0.17f;
-        { /* skipped magicDamage += 0.16f */ }
+        { tr_player_damage_add(sim, p, 5, 0.16f); /* magicDamage += 0.16f */ }
     }
     if (type == 1004) {
-        { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 7 */ }
+        { tr_player_damage_add(sim, p, 1, 0.05f); /* allDamage += 0.05f */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
     }
     if (type == 1005) {
-        { /* skipped allCrit += 8 */ }
+        tr_player_crit_add(sim, p, 1, 8.0f); /* allCrit */
         p->move_speed += 0.05f;
     }
     if (type == 2189) {
         p->stat_mana_max2 += 60;
         p->mana_cost -= 0.13f;
-        { /* skipped magicDamage += 0.1f */ }
-        { /* skipped magicCrit += 10 */ }
+        { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 5, 10.0f); /* magicCrit */
     }
     if (type == 1504) {
-        { /* skipped magicDamage += 0.07f */ }
-        { /* skipped magicCrit += 7 */ }
+        { tr_player_damage_add(sim, p, 5, 0.07f); /* magicDamage += 0.07f */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
     }
     if (type == 1505) {
-        { /* skipped magicDamage += 0.08f */ }
+        { tr_player_damage_add(sim, p, 5, 0.08f); /* magicDamage += 0.08f */ }
         p->move_speed += 0.08f;
     }
     if (type == 1546) {
-        { /* skipped rangedCrit += 5 */ }
-        { /* skipped arrowDamage *= 1.15f */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
+        { tr_player_ammo_damage_mul(sim, p, 0, 1.15f); /* arrowDamage */ }
     }
     if (type == 1547) {
-        { /* skipped rangedCrit += 5 */ }
-        { /* skipped bulletDamage *= 1.15f */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
+        { tr_player_ammo_damage_mul(sim, p, 1, 1.15f); /* bulletDamage */ }
     }
     if (type == 1548) {
-        { /* skipped rangedCrit += 5 */ }
-        { /* skipped specialistDamage *= 1.15f */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
+        { tr_player_ammo_damage_mul(sim, p, 2, 1.15f); /* specialistDamage */ }
     }
     if (type == 1549) {
-        { /* skipped rangedCrit += 13 */ }
-        { /* skipped rangedDamage += 0.13f */ }
+        tr_player_crit_add(sim, p, 4, 13.0f); /* rangedCrit */
+        { tr_player_damage_add(sim, p, 4, 0.13f); /* rangedDamage += 0.13f */ }
         p->ammo_cost80 = 1;
     }
     if (type == 1550) {
-        { /* skipped rangedCrit += 7 */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
         p->move_speed += 0.12f;
     }
     if (type == 1282) {
@@ -1058,65 +1232,65 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 1316 || type == 1317 || type == 1318)
         p->aggro += 250;
     if (type == 1316)
-        { /* skipped meleeDamage += 0.06f */ }
+        { tr_player_damage_add(sim, p, 2, 0.06f); /* meleeDamage += 0.06f */ }
     if (type == 1317) {
-        { /* skipped meleeDamage += 0.08f */ }
-        { /* skipped meleeCrit += 8 */ }
+        { tr_player_damage_add(sim, p, 2, 0.08f); /* meleeDamage += 0.08f */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
     }
     if (type == 1318)
-        { /* skipped meleeCrit += 4 */ }
+        tr_player_crit_add(sim, p, 2, 4.0f); /* meleeCrit */
     if (type == 2199 || type == 2202)
         p->aggro += 250;
     if (type == 2201)
         p->aggro += 400;
     if (type == 2199)
-        { /* skipped meleeDamage += 0.06f */ }
+        { tr_player_damage_add(sim, p, 2, 0.06f); /* meleeDamage += 0.06f */ }
     if (type == 2200) {
-        { /* skipped meleeDamage += 0.08f */ }
-        { /* skipped meleeCrit += 8 */ }
-        { /* skipped meleeSpeed += 0.06f */ }
+        { tr_player_damage_add(sim, p, 2, 0.08f); /* meleeDamage += 0.08f */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.06f); /* meleeSpeed */
         p->move_speed += 0.06f;
     }
     if (type == 2201) {
-        { /* skipped meleeDamage += 0.05f */ }
-        { /* skipped meleeCrit += 5 */ }
+        { tr_player_damage_add(sim, p, 2, 0.05f); /* meleeDamage += 0.05f */ }
+        tr_player_crit_add(sim, p, 2, 5.0f); /* meleeCrit */
     }
     if (type == 2202) {
-        { /* skipped meleeSpeed += 0.06f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.06f); /* meleeSpeed */
         p->move_speed += 0.06f;
     }
     if (type == 684) {
-        { /* skipped rangedDamage += 0.16f */ }
-        { /* skipped meleeDamage += 0.16f */ }
+        { tr_player_damage_add(sim, p, 4, 0.16f); /* rangedDamage += 0.16f */ }
+        { tr_player_damage_add(sim, p, 2, 0.16f); /* meleeDamage += 0.16f */ }
     }
     if (type == 685) {
-        { /* skipped meleeCrit += 11 */ }
-        { /* skipped rangedCrit += 11 */ }
+        tr_player_crit_add(sim, p, 2, 11.0f); /* meleeCrit */
+        tr_player_crit_add(sim, p, 4, 11.0f); /* rangedCrit */
     }
     if (type == 686) {
         p->move_speed += 0.08f;
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
     }
     if (type == 5068) {
         p->max_minions++;
-        { /* skipped minionDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 6, 0.05f); /* minionDamage += 0.05f */ }
     }
     if (type == 2361) {
         p->max_minions++;
-        { /* skipped minionDamage += 0.04f */ }
+        { tr_player_damage_add(sim, p, 6, 0.04f); /* minionDamage += 0.04f */ }
     }
     if (type == 2362) {
         p->max_minions++;
-        { /* skipped minionDamage += 0.04f */ }
+        { tr_player_damage_add(sim, p, 6, 0.04f); /* minionDamage += 0.04f */ }
     }
     if (type == 2363)
-        { /* skipped minionDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 6, 0.05f); /* minionDamage += 0.05f */ }
     if (type == 3266)
-        { /* skipped minionDamage += 0.08f */ }
+        { tr_player_damage_add(sim, p, 6, 0.08f); /* minionDamage += 0.08f */ }
     if (type == 3267)
         p->max_minions++;
     if (type == 3268)
-        { /* skipped minionDamage += 0.08f */ }
+        { tr_player_damage_add(sim, p, 6, 0.08f); /* minionDamage += 0.08f */ }
     if (type == 410)
         p->pick_speed -= 0.1f;
     if (type == 411)
@@ -1126,81 +1300,81 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 1159)
         p->whip_range_multiplier += 0.1f;
     if (type >= 1159 && type <= 1161)
-        { /* skipped minionDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
     if (type >= 2370 && type <= 2371) {
-        { /* skipped minionDamage += 0.05f */ }
+        { tr_player_damage_add(sim, p, 6, 0.05f); /* minionDamage += 0.05f */ }
         p->max_minions++;
     }
     if (type == 2372) {
-        { /* skipped minionDamage += 0.06f */ }
+        { tr_player_damage_add(sim, p, 6, 0.06f); /* minionDamage += 0.06f */ }
         p->max_minions++;
     }
     if (type == 3381) {
         p->max_minions++;
         p->max_turrets++;
-        { /* skipped minionDamage += 0.22f */ }
+        { tr_player_damage_add(sim, p, 6, 0.22f); /* minionDamage += 0.22f */ }
     }
     if (type == 3382 || type == 3383) {
         p->max_minions += 2;
         p->whip_range_multiplier += 0.15f;
-        { /* skipped minionDamage += 0.22f */ }
+        { tr_player_damage_add(sim, p, 6, 0.22f); /* minionDamage += 0.22f */ }
     }
     if (type == 2763) {
         p->aggro += 300;
-        { /* skipped meleeCrit += 26 */ }
+        tr_player_crit_add(sim, p, 2, 26.0f); /* meleeCrit */
         p->life_regen += 2;
     }
     if (type == 2764) {
         p->aggro += 300;
-        { /* skipped meleeDamage += 0.29f */ }
+        { tr_player_damage_add(sim, p, 2, 0.29f); /* meleeDamage += 0.29f */ }
         p->life_regen += 2;
     }
     if (type == 2765) {
         p->aggro += 300;
-        { /* skipped meleeSpeed += 0.15f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.15f); /* meleeSpeed */
         p->move_speed += 0.15f;
         p->life_regen += 2;
     }
     if (type == 2757) {
-        { /* skipped rangedCrit += 7 */ }
-        { /* skipped rangedDamage += 0.16f */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
+        { tr_player_damage_add(sim, p, 4, 0.16f); /* rangedDamage += 0.16f */ }
     }
     if (type == 2758) {
         p->ammo_cost75 = 1;
-        { /* skipped rangedCrit += 12 */ }
-        { /* skipped rangedDamage += 0.12f */ }
+        tr_player_crit_add(sim, p, 4, 12.0f); /* rangedCrit */
+        { tr_player_damage_add(sim, p, 4, 0.12f); /* rangedDamage += 0.12f */ }
     }
     if (type == 2759) {
-        { /* skipped rangedCrit += 8 */ }
-        { /* skipped rangedDamage += 0.08f */ }
+        tr_player_crit_add(sim, p, 4, 8.0f); /* rangedCrit */
+        { tr_player_damage_add(sim, p, 4, 0.08f); /* rangedDamage += 0.08f */ }
         p->move_speed += 0.1f;
     }
     if (type == 2760) {
         p->stat_mana_max2 += 60;
         p->mana_cost -= 0.15f;
-        { /* skipped magicCrit += 7 */ }
-        { /* skipped magicDamage += 0.07f */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
+        { tr_player_damage_add(sim, p, 5, 0.07f); /* magicDamage += 0.07f */ }
     }
     if (type == 2761) {
-        { /* skipped magicDamage += 0.09f */ }
-        { /* skipped magicCrit += 9 */ }
+        { tr_player_damage_add(sim, p, 5, 0.09f); /* magicDamage += 0.09f */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
     }
     if (type == 2762) {
         p->move_speed += 0.1f;
-        { /* skipped magicDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 5, 0.1f); /* magicDamage += 0.1f */ }
     }
     if (type == 1832) {
         p->max_minions++;
-        { /* skipped minionDamage += 0.11f */ }
+        { tr_player_damage_add(sim, p, 6, 0.11f); /* minionDamage += 0.11f */ }
     }
     if (type == 1833) {
         p->max_minions += 2;
-        { /* skipped minionDamage += 0.11f */ }
+        { tr_player_damage_add(sim, p, 6, 0.11f); /* minionDamage += 0.11f */ }
     }
     if (type == 1834) {
         p->move_speed += 0.2f;
         p->max_minions++;
-        { /* skipped minionDamage += 0.11f */ }
+        { tr_player_damage_add(sim, p, 6, 0.11f); /* minionDamage += 0.11f */ }
     }
     if (type == 4256 || (type >= 1282 && type <= 1287))
         p->has_gem_robe = 1;
@@ -1489,6 +1663,221 @@ static int apply_wilson_beard(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+/* Collision.SolidCollision / WetCollision share one ctx. Player.cs 35419. */
+static void spore_sac_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+}
+
+/* Collision.CanHit with the tile_solid tables filled (Player.cs 35423). */
+static void spore_sac_can_hit_init(tr_tick_sim_t *sim, tr_collision_query_t *cq)
+{
+    tr_collision_query_init(cq, &sim->ck->world);
+    cq->max_tiles_x = sim->world.max_tiles_x;
+    cq->max_tiles_y = sim->world.max_tiles_y;
+    cq->tile_solid = sim->world.tile_solid;
+    cq->tile_solid_len = 699;
+    cq->tile_solid_top = sim->world.tile_solid_top;
+    cq->tile_solid_top_len = 699;
+}
+
+/* Player.SporeSac. Player.cs 35392-35458. GetProjectileSource_Accessory
+ * (35454) has no ported-side effect: Projectile.NewProjectile ignores the
+ * source without mods. */
+static int player_spore_sac(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int damage = 70;
+    float knock_back = 1.5f;
+    int num = 0;
+    int i, j, k;
+
+    /* Player.cs 35396-35398. */
+    if (tr_rng_next_max(&sim->main_rand, 15, 35396u) != 0)
+        return TR_TICK_OK;
+
+    /* Player.cs 35399-35403. */
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        if (sim->projectiles[i].active && sim->projectiles[i].owner == p->who_am_i
+            && (sim->projectiles[i].type == 567 || sim->projectiles[i].type == 568))
+            num++;
+    }
+    if (tr_rng_next_max(&sim->main_rand, 15, 35405u) < num || num >= 10)
+        return TR_TICK_OK;
+
+    for (j = 0; j < 50; j++) {
+        /* Player.cs 35412-35417. */
+        int num5 = tr_rng_next_range(&sim->main_rand, 200 - j * 2, 400 + j * 2, 35412u);
+        tr_collision_ctx_t ctx;
+        tr_collision_query_t cq;
+        tr_vec2_t center;
+        float hit_x, hit_y;
+        int num6, num7, flag = 0;
+
+        center.x = p->position.x + (float)(p->width / 2);
+        center.y = p->position.y + (float)(p->height / 2);
+        center.x += (float)tr_rng_next_range(&sim->main_rand, -num5, num5 + 1, 35414u);
+        center.y += (float)tr_rng_next_range(&sim->main_rand, -num5, num5 + 1, 35415u);
+        spore_sac_collision_ctx(sim, &ctx);
+        if (tr_collision_solid_collision(&ctx, center, 24, 24)
+            || tr_collision_wet_collision(&ctx, center, 24, 24))
+            continue;
+
+        center.x += 24 / 2;
+        center.y += 24 / 2;
+        hit_x = p->position.x + (float)(p->width / 2);
+        hit_y = p->position.y;
+        spore_sac_can_hit_init(sim, &cq);
+        if (!tr_collision_can_hit(&cq, hit_x, hit_y, 1, 1, center.x, center.y, 1, 1)
+            && !tr_collision_can_hit(&cq, hit_x, hit_y - 50.0f, 1, 1,
+                                     center.x, center.y, 1, 1))
+            continue;
+
+        /* Player.cs 35429-35443. */
+        num6 = tr_f32_to_i32(center.x) / 16;
+        num7 = tr_f32_to_i32(center.y) / 16;
+        if (tr_rng_next_max(&sim->main_rand, 3, 35427u) == 0
+            && tile_in(sim, num6, num7)
+            && sim->ck->world.wall_type[tr_tile_id(&sim->ck->world, num6, num7)] > 0) {
+            flag = 1;
+        } else {
+            center.x -= 90 / 2;
+            center.y -= 90 / 2;
+            spore_sac_collision_ctx(sim, &ctx);
+            if (tr_collision_solid_collision(&ctx, center, 90, 90)) {
+                center.x += 90 / 2;
+                center.y += 90 / 2;
+                flag = 1;
+            } else if (tile_in(sim, num6, num7)
+                       && (sim->ck->world.state[tr_tile_id(&sim->ck->world, num6, num7)].bits
+                           & TR_STATE_ACTIVE) != 0
+                       && sim->ck->world.tile_type[tr_tile_id(&sim->ck->world, num6, num7)] == 19) {
+                flag = 1;
+            }
+        }
+
+        if (!flag)
+            continue;
+
+        /* Player.cs 35445-35451. */
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[k];
+            float dx = center.x - (q->position.x + (float)(q->width / 2));
+            float dy = center.y - (q->position.y + (float)(q->height / 2));
+            if (q->active && q->owner == p->who_am_i && q->ai_style == 105
+                && sqrtf(dx * dx + dy * dy) < 48.0f) {
+                flag = 0;
+                break;
+            }
+        }
+
+        /* Player.cs 35453-35455. */
+        if (flag && sim->world.my_player == p->who_am_i) {
+            int32_t slot = -1;
+            int rc = tr_projectile_new(sim, center.x, center.y, 0.0f, 0.0f,
+                                       567 + tr_rng_next_max(&sim->main_rand, 2, 35454u),
+                                       damage, knock_back, p->who_am_i, 0.0f, 0.0f, 0.0f,
+                                       &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* FNA Vector2.Normalize. Vector2.cs 198 (local copy; item_shoot.c keeps its
+ * own). */
+static void gelatin_normalize_fna(float *x, float *y)
+{
+    float val;
+
+    val = 1.0f / (float)sqrt((double)(*x * *x + *y * *y));
+    *x *= val;
+    *y *= val;
+}
+
+/* Utils.SafeNormalize. Utils.cs 1046 (local copy; item_shoot.c keeps its
+ * own). */
+static void gelatin_safe_normalize(float x, float y, float defx, float defy,
+                                   float *ox, float *oy)
+{
+    if ((x == 0.0f && y == 0.0f) || (x != x) || (y != y)) {
+        *ox = defx;
+        *oy = defy;
+        return;
+    }
+    gelatin_normalize_fna(&x, &y);
+    *ox = x;
+    *oy = y;
+}
+
+/* Player.VolatileGelatin Player.cs 35460-35491. GetProjectileSource_Accessory
+ * (35489) has no ported-side effect: Projectile.NewProjectile ignores the
+ * source without mods. */
+static int player_volatile_gelatin(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    float num = 640.0f;
+    float cx, cy;
+    int32_t target = -1;
+    int i;
+
+    /* Player.cs 35462-35466. */
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    p->volatile_gelatin_counter++;
+    if (p->volatile_gelatin_counter <= 40)
+        return TR_TICK_OK;
+    p->volatile_gelatin_counter = 0;
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    /* Player.cs 35468-35479: nearest chaseable NPC the player can hit. */
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float ncx, ncy, dx, dy, dist;
+        tr_collision_query_t cq;
+        /* NPC.CanBeChasedBy NPC.cs 73489-73494. */
+        if (!n->active || !n->chaseable || n->life_max <= 5 || n->dont_take_damage
+            || n->friendly || n->immortal)
+            continue;
+        spore_sac_can_hit_init(sim, &cq);
+        /* Collision.CanHit(this, nPC2), the Entity overload. Collision.cs 313. */
+        if (!tr_collision_can_hit(&cq, p->position.x, p->position.y, p->width,
+                                  p->height, n->position.x, n->position.y,
+                                  n->width, n->height))
+            continue;
+        ncx = n->position.x + (float)(n->width / 2);
+        ncy = n->position.y + (float)(n->height / 2);
+        dx = ncx - cx;
+        dy = ncy - cy;
+        /* Vector2.Distance. Vector2.cs 265. */
+        dist = (float)sqrt((double)(dx * dx + dy * dy));
+        if (dist < num) {
+            num = dist;
+            target = i;
+        }
+    }
+    if (target >= 0) {
+        const tr_tick_npc_t *n = &sim->npcs[target];
+        float vx, vy;
+        int32_t pslot = -1;
+        int rc;
+        gelatin_safe_normalize(n->position.x + (float)(n->width / 2) - cx,
+                               n->position.y + (float)(n->height / 2) - cy,
+                               0.0f, 0.0f, &vx, &vy);
+        vx *= 12.0f;
+        vy *= 12.0f;
+        vy -= 1.3f;
+        rc = tr_projectile_new(sim, cx, cy, vx, vy, 937, 65, 7.0f, p->who_am_i,
+                               0.0f, 0.0f, 0.0f, &pslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   int32_t slot, tr_ck_value_t *item, int hide)
 {
@@ -1498,8 +1887,6 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t wing = 0;
     int32_t string_color = 0;
     int32_t held_use_ammo = 0;
-    tr_ck_value_t *player;
-    tr_ck_value_t *held;
     int rc;
 
     /* Player.ApplyEquipFunctional Player.cs:11878. */
@@ -1533,10 +1920,9 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item_i32(item, "wingSlot", &wing) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "wingSlot Player.cs:12859");
-    player = player_object(sim, slot);
-    held = item_at(player, "inventory", p->selected_item);
-    if (item_i32(held, "useAmmo", &held_use_ammo) != 0)
-        held_use_ammo = 0;
+    /* Typed inventory: the checkpoint objects are only repacked for the state log. */
+    held_use_ammo = (p->selected_item >= 0 && p->selected_item < 59)
+        ? p->inventory[p->selected_item].use_ammo : 0;
     switch (type) {
         case 4056:
             p->chisel_speed = 1;
@@ -1556,7 +1942,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->kb_glove = 1;
             p->auto_reuse_glove = 1;
             p->melee_scale_glove = 1;
-            { /* skipped meleeSpeed += 0.12f */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
             p->aggro += 400;
             break;
         case 3993:
@@ -1615,12 +2001,16 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         case 4001:
             p->mana_flower = 1;
             p->mana_cost -= 0.08f;
-            { /* skipped starCloakItem = currentItem */ }
-            { /* skipped starCloakItem_manaCloakOverrideItem = currentItem */ }
+            sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+            tr_player_set_item_ref(sim, p, "starCloakItem", item);
+            {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][2] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_manaCloakOverrideItem", item);
+        }
             break;
         case 4002:
             p->magic_quiver = 1;
-            { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+            { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
             p->has_molten_quiver = 1;
             break;
         case 4004:
@@ -1631,18 +2021,19 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->fire_walk = 1;
             break;
         case 4005:
-            { /* skipped rangedCrit += 10 */ }
-            { /* skipped rangedDamage += 0.1f */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
+            { tr_player_damage_add(sim, p, 4, 0.1f); /* rangedDamage += 0.1f */ }
             p->aggro -= 400;
             break;
         case 4006:
             p->aggro -= 400;
             p->magic_quiver = 1;
-            { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+            { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
             break;
         case 4007:
-            { /* skipped honeyCombItem = currentItem */ }
-            { /* skipped armorPenetration += 5 */ }
+            sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+            tr_player_set_item_ref(sim, p, "honeyCombItem", item);
+            tr_player_armor_pen_add(sim, p, 1, 5.0f); /* armorPenetration += 5 Player.cs:11988 */
             break;
         case 4341:
         case 5126:
@@ -1662,16 +2053,21 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 5107:
             p->has_magiluminescence = 1;
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
-            /* presentation / lighting Player.cs */
+            {
+                /* v3_1 = (0.9, 0.8, 0.5); CastLightOpen Center..Center +
+                 * velocity * 6 and Left..Right, width 20. Player.cs 12004-12008. */
+                int lrc = tr_cast_light_entity(sim, p->position.x, p->position.y, p->width,
+                                               p->height, p->velocity.x, p->velocity.y, 6.0f,
+                                               20.0f, 20.0f, 0.9f, 0.8f, 0.5f);
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
             break;
     }
     if (type == 3015) {
         p->aggro -= 400;
-        { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 5 */ }
+        { tr_player_damage_add(sim, p, 1, 0.05f); /* allDamage += 0.05f */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 3016)
         p->aggro += 400;
@@ -1762,13 +2158,17 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed += 0.075f;
     }
     if (type == 3336) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SporeSac Player.cs:12108");
+        rc = player_spore_sac(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         p->spore_sac = 1;
     }
     if (type == 4987) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED VolatileGelatin Player.cs:12113");
+        /* VolatileGelatin(currentItem) then volatileGelatin = true
+         * (Player.cs 12112-12114). */
+        rc = player_volatile_gelatin(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         p->volatile_gelatin = 1;
     }
     switch (type) {
@@ -1936,13 +2336,15 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 3251) {
         p->jump_boost = 1;
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
         p->no_fall_dmg = 1;
         p->has_luck_lucky_horseshoe = 1;
     }
     if (type == 1249) {
         p->jump_boost = 1;
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
     }
     if (type == 3241) {
         p->jump_boost = 1;
@@ -1962,12 +2364,12 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if ((type == 1300 || type == 1858 || type == 4005) && (held_use_ammo == 97 || held_use_ammo == 1783 || held_use_ammo == 1836 || held_use_ammo == 23 || held_use_ammo == 780))
         p->scope = 1;
     if (type == 1858) {
-        { /* skipped rangedCrit += 10 */ }
-        { /* skipped rangedDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
+        { tr_player_damage_add(sim, p, 4, 0.1f); /* rangedDamage += 0.1f */ }
     }
     if (type == 1301) {
-        { /* skipped allDamage += 0.1f */ }
-        { /* skipped allCrit += 8 */ }
+        { tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage += 0.1f */ }
+        tr_player_crit_add(sim, p, 1, 8.0f); /* allCrit */
     }
     if (type == 111)
         p->stat_mana_max2 += 20;
@@ -1984,7 +2386,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->mana_magnet = 1;
     if (type == 2220) {
         p->mana_magnet = 1;
-        { /* skipped magicDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 5, 0.15f); /* magicDamage += 0.15f */ }
     }
     if (type == 2221) {
         p->mana_magnet = 1;
@@ -1996,12 +2398,17 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         sim->world.player_tile_range_y++;
     }
     if (type == 1247) {
-        { /* skipped starCloakItem = currentItem */ }
-        { /* skipped honeyCombItem = currentItem */ }
-        { /* skipped starCloakItem_beeCloakOverrideItem = currentItem */ }
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][1] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_beeCloakOverrideItem", item);
+        }
     }
     if (type == 1248) {
-        { /* skipped allCrit += 10 */ }
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
     }
     if (type == 854)
         p->discount_equipped = 1;
@@ -2074,10 +2481,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1131)
         p->grav_control2 = 1;
-    if (type == 1132)
-        { /* skipped honeyCombItem = currentItem */ }
+    if (type == 1132) {
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
+    }
     if (type == 1578) {
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
         p->panic = 1;
     }
     if (type == 3224)
@@ -2098,7 +2508,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     if (type == 211) {
         p->auto_reuse_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 223)
         p->mana_cost -= 0.06f;
@@ -2121,9 +2531,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (type == 862) {
-        { /* skipped starCloakItem = currentItem */ }
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
         p->long_invince = 1;
-        { /* skipped starCloakItem_starVeilOverrideItem = currentItem */ }
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][0] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_starVeilOverrideItem", item);
+        }
     }
     if (type == 860)
         p->p_stone = 1;
@@ -2141,8 +2555,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->lava_max += 420;
         p->lava_rose = 1;
     }
-    if ((!p->mount.active || p->mount.type != 47) && !hide && (type == 4822 || type == 4874))
-        /* DoBootsEffect_PlaceFlamesOnTile is presentation (particles). */
+    if ((!p->mount.active || p->mount.type != 47) && !hide && (type == 4822 || type == 4874)) {
+        int frc = boots_flames(sim, p); /* Player.cs 12489-12490 */
+        if (frc != TR_TICK_OK)
+            return frc;
+    }
     if (type == 906 || type == 4038 || type == 3999 || type == 4003)
         p->lava_max += 420;
     if (type == 485) {
@@ -2187,10 +2604,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (type == 1303) {
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12534-12538. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 1.8f : 0.225f, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 1860) {
         {
@@ -2199,10 +2616,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
         p->acc_diving_helm = 1;
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12544-12548. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 1.8f : 0.225f, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 1861) {
         p->arctic_diving_gear = 1;
@@ -2213,10 +2630,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         p->acc_diving_helm = 1;
         p->ice_skate = 1;
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12556-12560. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f, p->wet ? 1.8f : 0.225f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 2214)
         p->equipped_any_tile_speed_acc = 1;
@@ -2246,32 +2663,32 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 1343) {
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
-        { /* skipped meleeDamage += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
+        { tr_player_damage_add(sim, p, 2, 0.12f); /* meleeDamage += 0.12f */ }
         p->magma_stone = 1;
     }
     if (type == 1167) {
-        { /* skipped minionKB += 2.0f */ }
-        { /* skipped minionDamage += 0.15f */ }
+        tr_player_knockback_base_add(sim, p, 6, 2.0f); /* minionKB Player.cs:12611/12616 */
+        { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
     }
     if (type == 1864) {
-        { /* skipped minionKB += 2.0f */ }
-        { /* skipped minionDamage += 0.15f */ }
+        tr_player_knockback_base_add(sim, p, 6, 2.0f); /* minionKB Player.cs:12611/12616 */
+        { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
         p->max_minions++;
     }
     if (type == 1845) {
-        { /* skipped minionDamage += 0.1f */ }
+        { tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f */ }
         p->max_minions++;
     }
     if (type == 1321) {
         p->magic_quiver = 1;
-        { /* skipped arrowDamageAdditiveStack += 0.1f */ }
+        { tr_player_ammo_damage_add(sim, p, 0, 0.1f); /* arrowDamageAdditiveStack */ }
     }
     if (type == 1322)
         p->magma_stone = 1;
@@ -2292,8 +2709,8 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
-        { /* skipped meleeDamage += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
+        { tr_player_damage_add(sim, p, 2, 0.12f); /* meleeDamage += 0.12f */ }
     }
     if (type == 898) {
         p->acc_run_speed = 6.75f;
@@ -2345,15 +2762,15 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 407)
         p->block_range++;
     if (type == 489)
-        { /* skipped magicDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 5, 0.15f); /* magicDamage += 0.15f */ }
     if (type == 490)
-        { /* skipped meleeDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 2, 0.15f); /* meleeDamage += 0.15f */ }
     if (type == 491)
-        { /* skipped rangedDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 4, 0.15f); /* rangedDamage += 0.15f */ }
     if (type == 2998)
-        { /* skipped minionDamage += 0.15f */ }
+        { tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f */ }
     if (type == 935) {
-        { /* skipped allDamage += 0.12f */ }
+        { tr_player_damage_add(sim, p, 1, 0.12f); /* allDamage += 0.12f */ }
     }
     if (wing != -1)
         p->wing_time_max = wing_fly_time(wing);
@@ -2488,8 +2905,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->melee_scale_glove = 1;
     }
-    if (type == 532)
-        { /* skipped starCloakItem = currentItem */ }
+    if (type == 532) {
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
+    }
     if (type == 554)
         p->long_invince = 1;
     if (type == 555) {
@@ -2500,7 +2919,8 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (!hide || (p->velocity.y != 0.0f && !p->mount.active))
             p->wings = wing;
         p->wings_logic = wing;
-        { /* skipped equippedWings = currentItem */ }
+        sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* equippedWings Player.cs:12864 */
+        tr_player_set_item_ref(sim, p, "equippedWings", item);
     }
 
     /* ItemLoader.UpdateAccessory: no ModItem. */
@@ -2582,8 +3002,10 @@ static int apply_equip_vanity(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->force_merman = 1;
     }
     if ((!p->mount.active || p->mount.type != 47) && (type == 4822 || type == 4874)) {
-        /* DoBootsEffect_PlaceFlamesOnTile is presentation (particles). */
+        int frc = boots_flames(sim, p); /* Player.cs 11842-11843 */
         (void)hide;
+        if (frc != TR_TICK_OK)
+            return frc;
     }
     if (sim->world.my_player == p->who_am_i)
         apply_music_box(sim, type);
@@ -2611,12 +3033,12 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t v = 0;
 
     /* Player.ApplyArmorSoundAndDustChanges Player.cs:31379. */
-    a0 = item_at(player, "armor", 0);
-    a1 = item_at(player, "armor", 1);
-    a2 = item_at(player, "armor", 2);
-    a10 = item_at(player, "armor", 10);
-    a11 = item_at(player, "armor", 11);
-    a12 = item_at(player, "armor", 12);
+    a0 = armor_at(p, player, 0);
+    a1 = armor_at(p, player, 1);
+    a2 = armor_at(p, player, 2);
+    a10 = armor_at(p, player, 10);
+    a11 = armor_at(p, player, 11);
+    a12 = armor_at(p, player, 12);
     if (item_i32(a0, "headSlot", &num) != 0
         || item_i32(a1, "bodySlot", &num2) != 0
         || item_i32(a2, "legSlot", &num3) != 0)
@@ -2653,35 +3075,72 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int find_buff_index(const tr_tick_player_t *p, int32_t type)
 {
     int32_t i;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] == type)
+    /* Player.FindBuffIndex Player.cs:3690. */
+    if (type >= 0 && type < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0]))
+        && p->buff_immune[type])
+        return -1;
+    for (i = 0; i < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); i++) {
+        if (p->buff_time[i] >= 1 && p->buff_type[i] == type)
             return (int)i;
     }
     return -1;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
+static int eyebrella_rain(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
+    /* DoEyebrellaRainEffect Player.cs:11858-11866 after Main.rand.Next(4)
+     * == 0. Main.rain is not in the schema; Rain.NewRainForced (Rain.cs:121)
+     * is taken to find a free slot (750 drops rarely fill up). */
+    const tr_world_t *w = &sim->ck->world;
+    float mount_offset = 0.0f;
+    float vx;
+    float vy;
+    int32_t tx;
+    int32_t ty;
+    size_t id;
+    int solid3;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    return rect_intersects(tr_f32_to_i32(x), tr_f32_to_i32(y), 10, 10,
-                           rx, ry, rw, rh);
+    if (p->mount.active) {
+        if (!tr_mount_supported(p->mount.type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED HeightOffsetHitboxCenter mount type %d Player.cs:2241",
+                                    (int)p->mount.type);
+        mount_offset = (float)tr_mount_player_offset_hitbox(p);
+    } else if (p->portable_stool_info.is_in_use) {
+        mount_offset = (float)(p->portable_stool_info.height_boost
+                               - p->portable_stool_info.visual_y_offset);
+    }
+    /* MountedCenter - (0, height * 0.5) + ((NextFloat - 0.5) * (width + 18), -30). */
+    vx = p->position.x + (float)(p->width / 2);
+    vy = p->position.y + 21.0f + mount_offset;
+    vy -= (float)p->height * 0.5f;
+    vx += (-0.5f + (float)tr_rng_next_double(&sim->main_rand, 11858u))
+        * (float)(p->width + 18);
+    vy += -30.0f;
+    tx = (int32_t)(vx / 16.0f);
+    ty = (int32_t)(vy / 16.0f);
+    /* WorldGen.InWorld(x, y) fluff 0. */
+    if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x || ty >= sim->world.max_tiles_y)
+        return TR_TICK_OK;
+    if (!w->state || tx >= w->width || ty >= w->height)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "eyebrella tile %d,%d", (int)tx, (int)ty);
+    id = tr_tile_id(w, tx, ty);
+    /* WorldGen.SolidTile3 WorldGen.cs:52120. */
+    solid3 = 0;
+    if ((w->state[id].bits & TR_STATE_ACTIVE) && !(w->state[id].bits & TR_STATE_ACTUATED)) {
+        uint16_t t = w->tile_type[id];
+        if (t < 699 && sim->world.tile_solid[t])
+            solid3 = !sim->world.tile_solid_top[t];
+    }
+    if (solid3 || (w->liquid && w->liquid[id].amount > 0))
+        return TR_TICK_OK;
+    /* Rain.NewRainForced Rain.cs:121-150: scale roll, then the type roll for
+     * vanilla water styles (Main.maxLiquidTypes 15). */
+    (void)tr_rng_next_range(&sim->main_rand, -20, 21, 138u);
+    if (sim->world.water_style < 15)
+        (void)tr_rng_next_max(&sim->main_rand, 3, 149u);
+    return TR_TICK_OK;
 }
 
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
@@ -2709,19 +3168,13 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "player object missing UpdateEquips Player.cs:10500");
 
-    item = item_at(player, "inventory", p->selected_item);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "HeldItem type Player.cs:10502");
+    type = (p->selected_item >= 0 && p->selected_item < 59) ? p->inventory[p->selected_item].type : 0;
     if (type == 277 && (!p->mount.active || !tr_mount_is_cart(p->mount.type)))
         p->trident = 1;
 
     flag = 0;
     for (k = 0; k < 58; k++) {
-        item = item_at(player, "inventory", k);
-        if (item_i32(item, "type", &type) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "inventory[%d].type Player.cs:10507", (int)k);
+        type = p->inventory[k].type;
         /* ItemLoader.UpdateInventory: no ModItem. */
         refresh_info_accs(p, type);
         refresh_mech_accs(p, type);
@@ -2730,15 +3183,12 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         if (type == 4131)
             flag = 1;
     }
-    item = item_at(player, "inventory", 58);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "inventory[58].type Player.cs:10520");
+    type = p->inventory[58].type;
     if (type == 4743)
         p->has_football = 1;
 
     for (k = 0; k < 10; k++) {
-        item = item_at(player, "armor", k);
+        item = armor_at(p, player, k);
         if (item_is_air(item))
             continue;
         if (!slot_unlocked(sim, p, k))
@@ -2767,21 +3217,12 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (flag) {
-        tr_ck_value_t *bank4;
         int32_t l;
         int32_t type2 = 0;
 
         /* Player.UpdateEquips void vault Player.cs:10533. */
-        bank4 = ck_obj_field(player, "bank4");
-        if (!bank4 || bank4->kind != TR_CK_KIND_OBJECT)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "bank4 missing WorksInVoidBag Player.cs:10533");
         for (l = 0; l < 40; l++) {
-            item = item_at(bank4, "item", l);
-            if (item_i32(item, "type", &type2) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "bank4.item[%d].type Player.cs:10535",
-                                        (int)l);
+            type2 = p->bank4_item[l].type;
             if (!tr_item_sets_works_in_void_bag(type2))
                 continue;
             /* ItemLoader.UpdateInventory: no ModItem. */
@@ -2799,7 +3240,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     for (m = 3; m < 10; m++) {
         if (!slot_unlocked(sim, p, m))
             continue;
-        item = item_at(player, "armor", m);
+        item = armor_at(p, player, m);
         hide = 0;
         if (m >= 0 && m < 10)
             hide = p->hide_visible_accessory[m] ? 1 : 0;
@@ -2809,25 +3250,28 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     /* PlayerLoader.UpdateEquips: no ModPlayer. */
-    /* kbGlove GetKnockback(Melee) *= 2f: damageData skipped. Player.cs:10559. */
+    if (p->kb_glove) /* GetKnockback(Melee) *= 2f, Player.cs:10559-10560. */
+        tr_player_knockback_mul(sim, p, 2, 2.0f);
     if (p->acc_fishing_bobber)
         p->fishing_skill += 10;
     if (p->sky_stone_effects) {
         p->life_regen += 2;
-        /* statDefense += 4: DefenseStat unbound. Player.cs:10567. */
-        /* meleeSpeed += 0.1f / allDamage / allCrit: damageData skipped. */
+        tr_player_defense_add(sim, p, 4); /* Player.cs:10567 */
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed Player.cs:10568 */
+        tr_player_crit_add(sim, p, 1, 2.0f); /* allCrit Player.cs:10570 */
+        tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage Player.cs:10569 */
         p->pick_speed -= 0.15f;
-        /* minionKB += 0.5f: GetKnockback Summon, damageData skipped. */
+        tr_player_knockback_base_add(sim, p, 6, 0.5f); /* minionKB Player.cs:10583 */
     }
     if (p->dd2_accessory) {
-        /* minionDamage += 0.1f: damageData skipped. Player.cs:10587. */
+        tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage Player.cs:10587 */
         p->max_turrets++;
     }
 
     for (num = 13; num < 20; num++) {
         if (!slot_unlocked(sim, p, num))
             continue;
-        item = item_at(player, "armor", num);
+        item = armor_at(p, player, num);
         rc = apply_equip_vanity(sim, p, item, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -2847,14 +3291,18 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
         }
     }
-    /* SceneMetrics.HasClock is a skipped auto-property and restores at 0. */
+    /* Player.cs 10611: a clock in the last VisualScanArea (world lane). */
+    {
+        tr_scene_env_t env;
+        if (p->who_am_i == sim->world.my_player && tr_scene_env_get(sim, &env)
+            && env.has_clock && p->acc_watch < 3)
+            p->acc_watch++;
+    }
     {
         int32_t create_tile = 0;
 
-        item = item_at(player, "inventory", p->selected_item);
-        if (item_i32(item, "createTile", &create_tile) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "HeldItem createTile Player.cs:10614");
+        create_tile = (p->selected_item >= 0 && p->selected_item < 59)
+            ? p->inventory[p->selected_item].create_tile : -1;
         if (p->equipped_any_tile_speed_acc && create_tile != 4)
             p->tile_speed += 0.5f;
     }
@@ -2878,31 +3326,29 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         p->dps_end.ticks = k_calendar_ticks;
         p->dps_end.kind = TR_DATETIME_KIND_LOCAL;
     }
-    item = item_at(player, "inventory", p->selected_item);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "HeldItem type Player.cs:10643");
+    type = (p->selected_item >= 0 && p->selected_item < 59) ? p->inventory[p->selected_item].type : 0;
     if (type == 4760 && p->owned_projectile_counts[866] < 1)
         p->has_raisable_shield = 1;
 
     {
         int32_t t0 = 0;
         int32_t t10 = 0;
-        item = item_at(player, "armor", 0);
+        item = armor_at(p, player, 0);
         if (item_i32(item, "type", &t0) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[0].type Player.cs:10648");
-        item = item_at(player, "armor", 10);
+        item = armor_at(p, player, 10);
         if (item_i32(item, "type", &t10) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[10].type Player.cs:10648");
         if (t0 == 5101 || t10 == 5101) {
             /* DoEyebrellaRainEffect Player.cs:11854. dedServ returns
              * before Main.rand. */
-            if (!(sim->world.net_mode == 2 || sim->world.ded_serv)) {
-                if (tr_rng_next_max(&sim->main_rand, 4, 11856u) != 0) {
-                    /* presentation rain spawn stays skipped. */
-                }
+            if (!(sim->world.net_mode == 2 || sim->world.ded_serv)
+                && tr_rng_next_max(&sim->main_rand, 4, 11856u) == 0) {
+                int rc_rain = eyebrella_rain(sim, p);
+                if (rc_rain != TR_TICK_OK)
+                    return rc_rain;
             }
             p->eyebrella_cloud = 1;
         }
@@ -2952,7 +3398,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "1 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense++ unbound. */
+        tr_player_defense_add(sim, p, 1); /* Player.cs:13274 */
     }
     if (p->head == 278 && p->body == 246 && p->legs == 234) {
         rc = intern_set_bonus(sim, p, "Reduces damage from touching lava");
@@ -2966,7 +3412,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "2 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 2 unbound. */
+        tr_player_defense_add(sim, p, 2); /* Player.cs:13284 */
     }
     if ((p->head == 3 && p->body == 3 && p->legs == 3)
         || ((p->head == 73 || p->head == 4) && p->body == 4 && p->legs == 4)
@@ -2975,19 +3421,19 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "3 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 3 unbound. */
+        tr_player_defense_add(sim, p, 3); /* Player.cs:13289 */
     }
     if (p->head == 50 && p->body == 31 && p->legs == 30) {
         rc = intern_set_bonus(sim, p, "4 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 4 unbound. */
+        tr_player_defense_add(sim, p, 4); /* Player.cs:13294 */
     }
     if (p->head == 112 && p->body == 75 && p->legs == 64) {
         rc = intern_set_bonus(sim, p, "10% increased damage");
         if (rc != TR_TICK_OK)
             return rc;
-        /* allDamage unbound. */
+        tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage += 0.1f Player.cs:13299 */
     }
     if (p->head == 180 && p->body == 182 && p->legs == 122) {
         rc = intern_set_bonus(sim, p, "Grants immunity to knockback");
@@ -3011,9 +3457,10 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% increased ranged critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* rangedCrit unbound. */
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit Player.cs:13325 */
     }
 
+    /* Player.UpdateArmorSets Player.cs 13328-13368 (BeetleDamage). */
     if (p->head == 157 && p->body == 105 && p->legs == 98) {
         int32_t num = 0;
         int32_t num2 = 400;
@@ -3059,6 +3506,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             }
         }
     } else if (p->head == 157 && p->body == 106 && p->legs == 98) {
+        /* Player.UpdateArmorSets Player.cs 13369-13394 (BeetleDefense). */
         int32_t num5 = 180;
 
         rc = intern_set_bonus(sim, p, "Beetles protect you from damage");
@@ -3114,7 +3562,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             p->beetle_vel[m].y += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 13412u) * 0.005f;
             x = p->beetle_pos[m].x;
             y = p->beetle_pos[m].y;
-            num6 = (float)sqrt((double)x * (double)x + (double)y * (double)y);
+            num6 = (float)sqrt((double)(x * x + y * y));
             if (num6 > 100.0f) {
                 num6 = 20.0f / num6;
                 x *= 0.0f - num6;
@@ -3132,7 +3580,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             }
             x = p->beetle_vel[m].x;
             y = p->beetle_vel[m].y;
-            num6 = (float)sqrt((double)x * (double)x + (double)y * (double)y);
+            num6 = (float)sqrt((double)(x * x + y * y));
             if (num6 > 2.0f) {
                 p->beetle_vel[m].x *= 0.9f;
                 p->beetle_vel[m].y *= 0.9f;
@@ -3146,7 +3594,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% increased magic critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* magicCrit unbound. */
+        tr_player_crit_add(sim, p, 5, 10.0f); /* magicCrit Player.cs:13445 */
     }
     if (p->head == 159 && ((p->body >= 58 && p->body <= 63) || p->body == 167 || p->body == 213)) {
         rc = intern_set_bonus(sim, p, "Increases maximum mana by 60");
@@ -3172,7 +3620,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         if (rc != TR_TICK_OK)
             return rc;
         p->ghost_heal = 1;
-        /* magicDamage unbound. */
+        tr_player_damage_add(sim, p, 5, -0.4f); /* magicDamage -= 0.4f Player.cs:13467 */
     }
     if (p->head == 156 && p->body == 66 && p->legs == 55) {
         rc = intern_set_bonus(sim, p, "Magic damage done will hurt extra nearby enemies");
@@ -3191,7 +3639,8 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         if (rc != TR_TICK_OK)
             return rc;
         p->frost_burn = 1;
-        /* meleeDamage / rangedDamage unbound. */
+        tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f Player.cs:13479 */
+        tr_player_damage_add(sim, p, 4, 0.1f); /* rangedDamage += 0.1f Player.cs:13480 */
     }
     if ((p->head == 76 || p->head == 8) && (p->body == 49 || p->body == 8)
         && (p->legs == 45 || p->legs == 8)) {
@@ -3204,7 +3653,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% extra melee damage,\nCannot be set on fire");
         if (rc != TR_TICK_OK)
             return rc;
-        /* meleeDamage unbound. */
+        tr_player_damage_add(sim, p, 2, 0.1f); /* meleeDamage += 0.1f Player.cs:13493 */
         if (24 < (int)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0])))
             p->buff_immune[24] = 1;
     }
@@ -3281,7 +3730,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "15% increased melee speed");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeSpeed unbound. */
+            tr_player_attack_speed_add(sim, p, 2, 0.15f); /* meleeSpeed Player.cs:13553 */
         } else if (p->head == 31) {
             rc = intern_set_bonus(sim, p, "20% chance to save ammo");
             if (rc != TR_TICK_OK)
@@ -3299,7 +3748,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "10% increased melee critical strike chance");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeCrit unbound. */
+            tr_player_crit_add(sim, p, 2, 10.0f); /* meleeCrit Player.cs:13568 */
         } else if (p->head == 34) {
             rc = intern_set_bonus(sim, p, "20% chance to save ammo");
             if (rc != TR_TICK_OK)
@@ -3317,7 +3766,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "20% increased melee and movement speed");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeSpeed unbound. */
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed Player.cs:13583 */
             p->move_speed += 0.2f;
         } else if (p->head == 37) {
             rc = intern_set_bonus(sim, p, "25% chance to save ammo");
@@ -3368,7 +3817,8 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Allows the ability to dash\n10% increased damage and critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* allDamage / allCrit unbound. */
+        tr_player_damage_add(sim, p, 1, 0.1f); /* allDamage += 0.1f Player.cs:13635 */
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit Player.cs:13636 */
         p->dash_type = 5;
     }
     if (p->head == 82 && p->body == 53 && p->legs == 48) {
@@ -3382,19 +3832,19 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Increases summon damage by 25%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.25f); /* minionDamage += 0.25f Player.cs:13657 */
     }
     if (p->head == 160 && p->body == 168 && p->legs == 103) {
         rc = intern_set_bonus(sim, p, "Increases summon damage by 10%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. AchievementsHelper skipped. */
+        tr_player_damage_add(sim, p, 6, 0.1f); /* minionDamage += 0.1f Player.cs:13662; AchievementsHelper is presentation */
     }
     if (p->head == 162 && p->body == 170 && p->legs == 105) {
         rc = intern_set_bonus(sim, p, "Increases summon damage by 12%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.12f); /* minionDamage += 0.12f Player.cs:13669 */
     }
 
     if (p->head == 171 && p->body == 177 && p->legs == 112) {
@@ -3420,9 +3870,24 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 rc = tr_player_add_buff(sim, p, 170 + p->solar_shields, 5, 0);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (dust_on_screen(sim, p->position.x, p->position.y))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED Solar Dust.NewDust Player.cs:13689");
+                for (i = 0; i < 16; i++) {
+                    /* Player.cs:13688-13695; shader = ArmorSetDye() draws
+                     * Next(3) even for the Main.dust[6000] dummy. */
+                    int32_t ds = 6000;
+                    rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width,
+                                         p->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.7f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    (void)tr_rng_next_max(&sim->main_rand, 3, 8056u);
+                }
                 p->solar_counter = 0;
             } else {
                 p->solar_counter = num9;
@@ -3495,9 +3960,20 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (p->owned_projectile_counts[623] < 1)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Stardust NewProjectile 623 Player.cs:13754");
+            if (p->owned_projectile_counts[623] < 1) {
+                /* Player.cs 13754-13758: num14 = 10 knockback, num15 = 30
+                 * damage, velocity (0, -1), then originalDamage = num15. */
+                int32_t gslot = -1;
+                rc = tr_projectile_new(sim,
+                                       p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2),
+                                       0.0f, -1.0f, 623, 30, 10.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                       &gslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->projectiles[gslot].original_damage = 30;
+            }
         }
     } else if (find_buff_index(p, 187) != -1) {
         tr_player_del_buff(p, find_buff_index(p, 187));
@@ -3522,7 +3998,11 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
                 n656++;
         }
         p->set_forbidden_cooldown_locked = n656 > 1 ? 1 : 0;
-        /* Lighting.AddLight is presentation. */
+        /* Player.cs 13770. */
+        rc = tr_light_add_center(sim, p->position.x, p->position.y, p->width, p->height, 0.8f,
+                                 0.7f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (p->head == 204 && p->body == 201 && p->legs == 145) {
         rc = intern_set_bonus(sim, p, "Increases your max number of sentries\nBallista pierces more targets and panics when you take damage");
@@ -3588,9 +4068,9 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Increases whip range by 30% and speed by 15%,\nIncreases summon damage by 15%");
         if (rc != TR_TICK_OK)
             return rc;
-        /* minionDamage unbound. */
+        tr_player_damage_add(sim, p, 6, 0.15f); /* minionDamage += 0.15f Player.cs:13827 */
         p->whip_range_multiplier += 0.3f;
-        /* summonerWeaponSpeedBonus unbound. */
+        tr_player_attack_speed_add(sim, p, 7, 1.15f - 1.0f); /* summonerWeaponSpeedBonus += num17 - 1 Player.cs:13834 */
     }
 
     rc = apply_armor_sound_dust(sim, p, player, slot);

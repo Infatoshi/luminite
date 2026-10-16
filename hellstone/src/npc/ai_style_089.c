@@ -29,77 +29,14 @@ int tr_npc_style89_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                            int32_t bx, int32_t by, int32_t bw, int32_t bh)
 {
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static void set_bool(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
-}
-
-static void set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
-}
-
-static void set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-}
-
-static void set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
 }
 
 /* Dust.NewDust screen-cull. Dust.cs 144-165. Returns 1 if the call is a
@@ -128,32 +65,20 @@ static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
     return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
+static int dust_slot6000(tr_tick_sim_t *sim, tr_tick_dust_t **out)
 {
-    tr_ck_value_t *dusts;
-    int sec;
-
     *out = NULL;
     if (!sim->ck)
         return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
+    if (sim->dust_pool_n < 6001)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
+    *out = &sim->dust[6000];
     return TR_TICK_OK;
 }
 
 static int dust_set_nogravity(tr_tick_sim_t *sim)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *slot;
     int rc;
 
     rc = dust_slot6000(sim, &slot);
@@ -161,15 +86,12 @@ static int dust_set_nogravity(tr_tick_sim_t *sim)
         return rc;
     if (!slot)
         return TR_TICK_OK;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
+    slot->no_gravity = 1;
     return TR_TICK_OK;
 }
 
 /* Gore.NewGore. Gore.cs 1092-1260. ChildSafety.Disabled is true, so the
- * DangerousGore remap is skipped. Main.gore is a skipped other_section
- * array; write through the collections tree when present. */
+ * DangerousGore remap is skipped. Writes go to the typed sim->gores pool. */
 static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
                         float vx, float vy, int32_t type, float scale)
 {
@@ -177,13 +99,10 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     int32_t dx;
     float out_vx;
     float out_vy;
-    int sec;
-    tr_ck_value_t *gores;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *slot;
     int32_t i;
 
-    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen)
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused || sim->world.world_gen_gen)
         return TR_TICK_OK;
 
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
@@ -191,52 +110,40 @@ static int gore_newgore(tr_tick_sim_t *sim, float px, float py,
     out_vy = vy - (float)dy * 0.1f;
     out_vx = vx + (float)dx * 0.1f;
 
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return TR_TICK_OK;
-    gores = ck_named(&sim->ck->bin_section[sec], "Main.gore");
-    if (!gores)
-        return TR_TICK_OK;
-    if (gores->kind != TR_CK_KIND_ARRAY && gores->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore kind");
-    if (!gores->u.seq.items)
-        return TR_TICK_OK;
     slot = NULL;
-    for (i = 0; i < gores->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&gores->u.seq.items[i], "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
-            slot = &gores->u.seq.items[i];
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
+            slot = &sim->gores[i];
             break;
         }
     }
     if (!slot)
         return TR_TICK_OK;
 
-    frame = ck_obj_field(slot, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        set_u8(frame, "ColumnCount", 1);
-        set_i32(frame, "PaddingX", 2);
-        set_i32(frame, "PaddingY", 2);
-        set_u8(frame, "RowCount", 1);
-        set_u8(frame, "_currentColumn", 0);
-        set_u8(frame, "_currentRow", 0);
-    }
-    set_u8(slot, "frameCounter", 0);
-    set_bool(slot, "behindTiles", 0);
-    set_f32(slot, "light", 0.0f);
-    set_vec2(slot, "position", px, py);
-    set_vec2(slot, "velocity", out_vx, out_vy);
-    set_i32(slot, "type", type);
-    set_bool(slot, "active", 1);
-    set_i32(slot, "alpha", 0);
-    set_f32(slot, "rotation", 0.0f);
-    set_f32(slot, "scale", scale);
-    set_bool(slot, "sticky", 1);
-    set_i32(slot, "timeLeft", sim->world.gore_gore_time);
-    set_i32(slot, "realType", 0);
-    set_vec2(slot, "drawOffset", 0.0f, 0.0f);
+    slot->frame_column_count = 1;
+    slot->frame_padding_x = 2;
+    slot->frame_padding_y = 2;
+    slot->frame_row_count = 1;
+    slot->frame_current_column = 0;
+    slot->frame_current_row = 0;
+    slot->frame_counter = 0;
+    slot->behind_tiles = 0;
+    slot->light = 0.0f;
+    slot->position[0] = px;
+    slot->position[1] = py;
+    slot->velocity[0] = out_vx;
+    slot->velocity[1] = out_vy;
+    slot->type = type;
+    slot->active = 1;
+    slot->alpha = 0;
+    slot->rotation = 0.0f;
+    slot->scale = scale;
+    slot->sticky = 1;
+    slot->time_left = sim->world.gore_gore_time;
+    slot->real_type = 0;
+    slot->draw_offset[0] = 0.0f;
+    slot->draw_offset[1] = 0.0f;
     return TR_TICK_OK;
 }
 
@@ -478,10 +385,12 @@ int tr_npc_find_frame_style89(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type == 478) {
         npc->position.x -= npc->net_offset.x;

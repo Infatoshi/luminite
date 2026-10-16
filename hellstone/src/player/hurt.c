@@ -11,8 +11,16 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/dust_update.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/game_mode.h"
+#include "terraria/player/melee_hit.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
+#include "terraria/tables/item_defaults.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/item/item.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
@@ -47,8 +55,6 @@ enum {
     TR_PLAYER_CACTUS_THORNS_DMG = 15,
     TR_PLAYER_FOOTBALL_ITEM = 4743,
     TR_PLAYER_INVIS_BUFF = 10,
-    TR_NPC_BANNER_SLIME = 69,
-    TR_NPC_BANNER_JUNGLE_SLIME = 90,
     TR_DUST_DUMMY = 6000
 };
 
@@ -189,8 +195,10 @@ static int combat_text_rand(tr_tick_sim_t *sim, int32_t width, int32_t height)
     xmax = tr_f64_to_i32((double)width * 0.5) + 1;
     ymin = -tr_f64_to_i32((double)height * 0.5);
     ymax = tr_f64_to_i32((double)height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
+    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
+        (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
+        (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
+    }
     return TR_TICK_OK;
 }
 
@@ -231,8 +239,19 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
                       0, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
+        /* frost / bone armor: shader = ArmorSetDye() Next(3) Player.cs 8058. */
+        if (dtype == 135 || dtype == 26)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 8058u);
     }
     return TR_TICK_OK;
+}
+
+int tr_player_dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                       int32_t height, int32_t type, float speed_x, float speed_y,
+                       int32_t alpha, float scale, int32_t *out_slot)
+{
+    return dust_new(sim, pos, width, height, type, speed_x, speed_y, alpha, scale,
+                    out_slot);
 }
 
 static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t time)
@@ -258,138 +277,18 @@ static void set_immune_time_for_all_types(tr_tick_player_t *p, int32_t time)
         p->hurt_cooldowns[i] = time;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+/* Typed Main.dust: NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_npc_dust_obj(sim, index);
 }
 
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
+static int dust_is_active(const tr_tick_dust_t *obj)
 {
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
+    return obj && obj->active;
 }
 
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int ck_set_rect(tr_ck_value_t *obj, const char *name, int32_t x, int32_t y,
-                       int32_t w, int32_t h)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_RECT)
-        return -1;
-    f->u.rect.x = x;
-    f->u.rect.y = y;
-    f->u.rect.w = w;
-    f->u.rect.h = h;
-    return 0;
-}
-
-static int ck_set_color(tr_ck_value_t *obj, const char *name, uint8_t r, uint8_t g,
-                        uint8_t b, uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
-static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
-{
-    tr_ck_field_t *f;
-
-    if (!sim->ck)
-        return NULL;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY || !f->value.u.seq.items)
-        return NULL;
-    if (index < 0 || index >= f->value.n)
-        return NULL;
-    if (f->value.u.seq.items[index].kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    return &f->value.u.seq.items[index];
-}
-
-static int dust_is_active(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
-}
-
-static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+static int dust_fill_slot(tr_tick_sim_t *sim, tr_tick_dust_t *dust, int32_t index,
                           tr_tick_vec2_t pos, int32_t width, int32_t height,
                           int32_t type, float speed_x, float speed_y,
                           int32_t alpha, float scale)
@@ -408,20 +307,25 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         num2 = 5;
     if (num3 < 5)
         num3 = 5;
-    ck_set_f32(dust, "fadeIn", 0.0f);
-    ck_set_bool(dust, "active", 1);
-    ck_set_i32(dust, "type", type);
-    ck_set_bool(dust, "noGravity", 0);
-    ck_set_color(dust, "color", 0, 0, 0, 0);
-    ck_set_i32(dust, "alpha", alpha);
+    dust->fade_in = 0.0f;
+    dust->active = 1;
+    dust->type = type;
+    dust->no_gravity = 0;
+    dust->color_r = 0;
+    dust->color_g = 0;
+    dust->color_b = 0;
+    dust->color_a = 0;
+    dust->alpha = alpha;
     fx = tr_rng_next_max(&sim->main_rand, num2 - 4, TR_PLAYER_DUST_NEW_SITE);
     fy = tr_rng_next_max(&sim->main_rand, num3 - 4, TR_PLAYER_DUST_NEW_SITE);
-    ck_set_vec2(dust, "position", pos.x + (float)fx + 4.0f, pos.y + (float)fy + 4.0f);
+    dust->position_x = pos.x + (float)fx + 4.0f;
+    dust->position_y = pos.y + (float)fy + 4.0f;
     vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE) * 0.1f
         + speed_x;
     vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE) * 0.1f
         + speed_y;
-    ck_set_vec2(dust, "velocity", vx, vy);
+    dust->velocity_x = vx;
+    dust->velocity_y = vy;
     fy = 10 * tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_DUST_NEW_SITE);
     fx = 10 * type;
     num4 = type;
@@ -430,17 +334,20 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         fx -= 1000;
         fy += 30;
     }
-    ck_set_rect(dust, "frame", fx, fy, 8, 8);
-    ck_set_bool(dust, "noLightEmittence", 0);
-    ck_set_f32(dust, "rotation", 0.0f);
+    dust->frame_x = fx;
+    dust->frame_y = fy;
+    dust->frame_w = 8;
+    dust->frame_h = 8;
+    dust->no_light_emittence = 0;
+    dust->rotation = 0.0f;
     sc = 1.0f
         + (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE)
             * 0.01f;
     sc *= scale;
-    ck_set_f32(dust, "scale", sc);
-    ck_set_bool(dust, "noLight", 0);
-    ck_set_bool(dust, "firstFrame", 1);
-    ck_set_i32(dust, "dustIndex", index);
+    dust->scale = sc;
+    dust->no_light = 0;
+    dust->first_frame = 1;
+    dust->dust_index = index;
     if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
         || type == 242 || type == 75 || type == 169 || type == 29
         || (type >= 59 && type <= 65) || type == 158 || type == 293 || type == 294
@@ -448,50 +355,30 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         || type == 307 || type == 310) {
         vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, TR_PLAYER_DUST_NEW_SITE)
             * 0.1f;
-        {
-            tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-            tr_ck_value_t *scf = ck_obj_field(dust, "scale");
-
-            if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                vel->u.vec2.x *= 0.3f;
-                vel->u.vec2.y = vy;
-            }
-            if (scf && scf->kind == TR_CK_KIND_F32)
-                scf->u.f32 *= 0.7f;
-        }
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y = vy;
+        dust->scale *= 0.7f;
     }
     if (type == 127 || type == 187) {
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-        tr_ck_value_t *scf = ck_obj_field(dust, "scale");
-
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y *= 0.3f;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y *= 0.3f;
+        dust->scale *= 0.7f;
     }
     if (type == 308) {
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
     if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
-        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
-
-        ck_set_i32(dust, "alpha", 170);
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->alpha = 170;
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
-    if (type == 41)
-        ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
+    if (type == 41) {
+        dust->velocity_x = 0.0f;
+        dust->velocity_y = 0.0f;
+    }
     if (type == 80)
-        ck_set_i32(dust, "alpha", 50);
+        dust->alpha = 50;
     if (type == 34 || type == 35 || type == 152)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Dust.NewDust type %d WetCollision Dust.cs:265",
@@ -506,7 +393,7 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
     /* Dust.NewDust Dust.cs:144-273. */
     int32_t i;
     int32_t maxd;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     int rc;
 
     if (out_slot)
@@ -556,10 +443,7 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           int32_t *out_slot)
 {
     /* Gore.NewGore Gore.cs:1092-1143. ChildSafety.Disabled is true. */
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -569,73 +453,60 @@ static int ninja_new_gore(tr_tick_sim_t *sim, float x, float y, int32_t type,
 
     if (out_slot)
         *out_slot = 600;
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen || type <= 0)
         return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Player.cs:31350");
-    arr = &f->value;
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++)
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
-    }
     if (out_slot)
         *out_slot = num;
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = tr_tick_gore_slot(sim, num);
+    if (!g)
+        return TR_TICK_OK;
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, TR_PLAYER_NINJA_GORE_SITE);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_GORE_SITE);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", 1.0f);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = 1.0f;
     if (type == 61 || type == 62 || type == 63)
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     return TR_TICK_OK;
 }
 
 static int ninja_patch_gore(tr_tick_sim_t *sim, int32_t slot, float vx, float vy)
 {
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
+    tr_tick_gore_t *g;
 
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Player.cs:31351");
-    if (slot < 0 || slot >= f->value.n)
+    g = tr_tick_gore_slot(sim, slot);
+    if (!g)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.gore slot %d Player.cs:31351", (int)slot);
-    obj = &f->value.u.seq.items[slot];
-    ck_set_f32(obj, "scale", 1.5f);
-    ck_set_vec2(obj, "velocity", vx * 0.4f, vy * 0.4f);
+    g->scale = 1.5f;
+    g->velocity[0] = vx * 0.4f;
+    g->velocity[1] = vy * 0.4f;
     return TR_TICK_OK;
 }
 
@@ -654,8 +525,7 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
     float gy;
     float vx;
     float vy;
-    tr_ck_value_t *dust;
-    tr_ck_value_t *f;
+    tr_tick_dust_t *dust;
     int rc;
 
     time = p->long_invince ? 120 : 80;
@@ -672,23 +542,11 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
         nx = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_DUST_SITE);
         ny = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_DUST_SITE);
         if (dust) {
-            f = ck_obj_field(dust, "position");
-            if (!f || f->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust position Player.cs:31339");
-            f->u.vec2.x += (float)nx;
-            f->u.vec2.y += (float)ny;
-            f = ck_obj_field(dust, "velocity");
-            if (!f || f->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust velocity Player.cs:31341");
-            f->u.vec2.x *= 0.4f;
-            f->u.vec2.y *= 0.4f;
-            f = ck_obj_field(dust, "scale");
-            if (!f || f->kind != TR_CK_KIND_F32)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust scale Player.cs:31342");
-            f->u.f32 *= 1.0f
+            dust->position_x += (float)nx;
+            dust->position_y += (float)ny;
+            dust->velocity_x *= 0.4f;
+            dust->velocity_y *= 0.4f;
+            dust->scale *= 1.0f
                 + (float)tr_rng_next_max(&sim->main_rand, 40,
                                          TR_PLAYER_NINJA_DUST_SITE) * 0.01f;
         } else {
@@ -697,14 +555,8 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_NINJA_DUST_SITE) == 0) {
             nx = tr_rng_next_max(&sim->main_rand, 40, TR_PLAYER_NINJA_DUST_SITE);
             if (dust) {
-                f = ck_obj_field(dust, "scale");
-                if (f && f->kind == TR_CK_KIND_F32)
-                    f->u.f32 *= 1.0f + (float)nx * 0.01f;
-                f = ck_obj_field(dust, "noGravity");
-                if (!f || f->kind != TR_CK_KIND_BOOL)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust noGravity Player.cs:31346");
-                f->b = 1u;
+                dust->scale *= 1.0f + (float)nx * 0.01f;
+                dust->no_gravity = 1;
             }
         }
     }
@@ -764,20 +616,85 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner Item.cs:1897. Slime type 1 -> 69, jungle netID -6 -> 90. */
-    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
-        || id == 336)
-        return TR_NPC_BANNER_SLIME;
-    if (id == -6)
-        return TR_NPC_BANNER_JUNGLE_SLIME;
-    if (id >= 0 && id < 688)
-        return 0;
-    return -1;
+    /* Item.NPCtoBanner Item.cs:1897. */
+    return tr_item_npc_to_banner(id);
 }
+
+static float banner_defense_mul(const tr_tick_sim_t *sim, int32_t banner)
+{
+    /* Player.ApplyBannerDefenseBuff Player.cs:17261-17268:
+     * IncomingDamageMultiplier *= BannerStrength Normal/ExpertDamageReceived. */
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_received_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_received_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
+}
+
+float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* Player.ApplyBannerOffenseBuff Player.cs:17248-17256:
+     * TargetDamageMultiplier *= BannerStrength Normal/ExpertDamageDealt. */
+    int32_t banner = npc_to_banner(npc_banner_id(npc));
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_dealt_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_dealt_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
+}
+
+static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
+                                    float knockback, int32_t direction, int crit, int32_t dc);
 
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                tr_tick_npc_t *npc, int32_t npc_slot,
                                int32_t damage, float knockback, int32_t direction)
+{
+    return apply_damage_to_npc_crit(sim, p, npc, npc_slot, damage, knockback, direction, 0, 1);
+}
+
+int tr_player_apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                  int32_t damage, float knockback, int32_t direction, int crit)
+{
+    if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ApplyDamageToNPC slot %d", (int)npc_slot);
+    return apply_damage_to_npc_crit(sim, p, &sim->npcs[npc_slot], npc_slot, damage, knockback,
+                                    direction, crit, 1);
+}
+
+int tr_player_apply_damage_to_npc_dc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t npc_slot,
+                                     int32_t damage, float knockback, int32_t direction, int crit,
+                                     int32_t damage_class)
+{
+    /* ApplyDamageToNPC with damageType: GetTotalArmorPenetration(damageType). */
+    if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ApplyDamageToNPC slot %d", (int)npc_slot);
+    return apply_damage_to_npc_crit(sim, p, &sim->npcs[npc_slot], npc_slot, damage, knockback,
+                                    direction, crit, damage_class);
+}
+
+static int apply_damage_to_npc_crit(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    tr_tick_npc_t *npc, int32_t npc_slot, int32_t damage,
+                                    float knockback, int32_t direction, int crit, int32_t dc)
 {
     /* Player.ApplyDamageToNPC Player.cs:17284 then StrikeNPCDirect 17311.
      * GetIncomingStrikeModifiers NPC.cs:65610. damageVariation is false. */
@@ -795,12 +712,6 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     if (npc->dont_take_damage)
         return TR_TICK_OK;
-    if (player_on_hit_armed(p))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC OnHit accessory Player.cs:4914");
-    if (p->acc_dream_catcher)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC accDreamCatcher DateTime.Now Player.cs:44598");
 
     dmg = (float)damage;
     flat_bonus = 0.0f;
@@ -815,12 +726,23 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (npc->betsys_curse)
         def_flat -= 40.0f;
     dmg += flat_bonus;
+    /* ApplyBannerOffenseBuff Player.cs:17297; GetDamage NPC.TML.Hit.cs:215. */
+    dmg *= tr_player_banner_offense_mul(sim, npc);
     def = def_base + def_flat;
+    if (def < 0.0f)
+        def = 0.0f;
+    /* modifiers.ArmorPenetration += GetTotalArmorPenetration(damageType ??
+     * Generic) Player.cs:17300; GetDamage NPC.TML.Hit.cs:222. */
+    def = def - tr_player_total_armor_pen(sim, p, dc);
     if (def < 0.0f)
         def = 0.0f;
     dmg = dmg - def * 0.5f;
     if (dmg < 1.0f)
         dmg = 1.0f;
+    /* (crit ? CritDamage : NonCritDamage).ApplyTo NPC.TML.Hit.cs 228:
+     * CritDamage is x2. */
+    if (crit)
+        dmg *= 2.0f;
     dmg *= npc->taken_damage_multiplier;
     hit.source_damage = damage;
     if (hit.source_damage < 1)
@@ -828,7 +750,7 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     hit.damage = tr_f32_to_i32(dmg);
     if (hit.damage < 1)
         hit.damage = 1;
-    hit.crit = 0;
+    hit.crit = crit ? 1 : 0;
     hit.hit_direction = direction;
     hit.instant_kill = 0;
     hit.hide_combat_text = 0;
@@ -842,7 +764,18 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     hit.knockback = kb;
 
+    /* StrikeNPCDirect Player.cs 17311: OnHit(npc.Center) (Player.cs 4905,
+     * OnHit_Inner 4914) runs before NPC.StrikeNPC. */
+    if (player_on_hit_armed(p))
+        TR_TRY(tr_player_melee_on_hit(sim, p, npc->position.x + (float)(npc->width / 2),
+                                      npc->position.y + (float)(npc->height / 2), npc));
     rc = tr_npc_strike_npc_hit(sim, npc_slot, &hit, 0, 0, &dealt);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs 17321-17322: accDreamCatcher && !HideStrikeDamage ->
+     * addDPS(dmg); the oracle's clock is pinned to calendar_date (strip
+     * 0080 LuminiteTickClock). */
+    rc = tr_player_melee_add_dps(sim, p, npc, (int32_t)dealt);
     if (rc != TR_TICK_OK)
         return rc;
 
@@ -1160,6 +1093,22 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
 }
 
 static float s_hurt_incoming_mul = 1.0f;
+/* HurtModifiers.SourceDamage multiplicative part (CombinedHooks.cs 193). */
+static float s_hurt_source_mul = 1.0f;
+/* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
+ * Player.cs:31796, defense effectiveness 0.5. Reset after each call. */
+static int s_hurt_pvp = 0;
+static int32_t s_hurt_death_player = -1;
+
+void tr_player_hurt_set_death_player(int32_t player_index)
+{
+    s_hurt_death_player = player_index;
+}
+
+void tr_player_hurt_set_pvp(int pvp)
+{
+    s_hurt_pvp = pvp;
+}
 static const tr_tick_npc_t *s_hurt_npc;
 static int32_t s_hurt_proj_type = -1;
 
@@ -1206,26 +1155,8 @@ static int teammate_has_paladin(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 
 static void stop_vanity_actions(tr_tick_player_t *p)
 {
-    /* Player.StopVanityActions Player.cs:27064. NetMessage is netMode 0 no-op. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-    }
-    if (p->sleeping.is_sleeping) {
-        /* SetIsSleepingAndAdjustPlayerRotation(false) PlayerSleepingHelper.cs:52. */
-        p->sleeping.is_sleeping = 0;
-        p->full_rotation = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-        p->sleeping.time_sleeping = 0;
-        p->sleeping.sleeping_index = -1;
-        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
-        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
-    }
+    /* Player.StopVanityActions Player.cs:27064 (src/player/sitting.c). */
+    tr_player_stop_vanity_actions(p);
 }
 
 static int shadow_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1293,14 +1224,150 @@ static int beetle_on_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static void apply_item_source_stats(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                    int32_t slot, int32_t item_type)
+{
+    /* EntitySource_ItemUse_OnHurt: ApplyStatsFromSource item branch
+     * (Projectile.TML.cs 126-137). */
+    tr_tick_item_t it;
+
+    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return;
+    memset(&it, 0, sizeof(it));
+    it.type = item_type;
+    it.crit = tr_item_defaults_crit((uint32_t)item_type);
+    sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &it);
+    it.armor_penetration = tr_item_defaults_armor_penetration((uint32_t)item_type);
+    sim->projectiles[slot].armor_penetration += tr_player_weapon_armor_pen(sim, p, &it);
+    if (tr_item_defaults_damage((uint32_t)item_type) >= 0)
+        sim->projectiles[slot].original_damage = tr_item_defaults_damage((uint32_t)item_type);
+    /* Projectile.TML.cs 136-137. */
+    sim->proj_original_crit[slot] += it.crit;
+    sim->proj_original_armor_pen[slot] += it.armor_penetration;
+}
+
+static int star_cloak_stars(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t w)
+{
+    /* Player.Hurt starCloakItem Player.cs:31826-31862. */
+    int32_t k;
+    int rc;
+
+    for (k = 0; k < 3; k++) {
+        float x = p->position.x + (float)tr_rng_next_range(&sim->main_rand, -400, 400, 31828u);
+        float y = p->position.y - (float)tr_rng_next_range(&sim->main_rand, 500, 800, 31829u);
+        float num16 = p->position.x + (float)(p->width / 2) - x;
+        float num17 = p->position.y + (float)(p->height / 2) - y;
+        float num18;
+        int32_t type = 726;
+        int32_t item = sim->player_star_cloak_item[w];
+        int32_t num19 = 75;
+        int32_t slot = -1;
+
+        num16 += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 31833u);
+        num18 = (float)sqrt((double)(num16 * num16 + num17 * num17));
+        num18 = 23.0f / num18;
+        num16 *= num18;
+        num17 *= num18;
+        if (sim->player_star_cloak_override[w][0] > 0) {
+            item = sim->player_star_cloak_override[w][0];
+            type = 725;
+        }
+        if (sim->player_star_cloak_override[w][1] > 0) {
+            item = sim->player_star_cloak_override[w][1];
+            type = 724;
+        }
+        if (sim->player_star_cloak_override[w][2] > 0) {
+            item = sim->player_star_cloak_override[w][2];
+            type = 723;
+        }
+        if (sim->world.override_for_master_mode)
+            num19 *= 3;
+        else if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            num19 *= 2;
+        rc = tr_projectile_new(sim, x, y, num16, num17, type, num19, 5.0f, p->who_am_i, 0.0f,
+                               p->position.y, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        apply_item_source_stats(sim, p, slot, item);
+    }
+    return TR_TICK_OK;
+}
+
+static int honey_comb_bees(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t item_type)
+{
+    /* Player.Hurt honeyCombItem Player.cs:31865-31892: bees, then Honey. */
+    int32_t num20 = 1;
+    float num21;
+    int32_t i;
+    int rc;
+
+    if (tr_rng_next_max(&sim->main_rand, 3, 31867u) == 0)
+        num20++;
+    if (tr_rng_next_max(&sim->main_rand, 3, 31870u) == 0)
+        num20++;
+    if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 3, 31873u) == 0)
+        num20++;
+    num21 = p->strong_bees ? 18.0f : 13.0f;
+    if (sim->world.override_for_master_mode)
+        num21 *= 2.0f;
+    else if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        num21 *= 1.5f;
+    for (i = 0; i < num20; i++) {
+        float sx = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 31887u) * 0.02f;
+        float sy = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 31888u) * 0.02f;
+        int32_t type;
+        int32_t dmg;
+        float kb;
+        int32_t slot = -1;
+
+        /* beeType / beeDamage / beeKB Player.cs 10131-10155. */
+        if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 2, 10133u) == 0) {
+            p->make_strong_bee = 1;
+            type = 566;
+        } else {
+            p->make_strong_bee = 0;
+            type = 181;
+        }
+        if (p->make_strong_bee)
+            dmg = (int32_t)num21 + tr_rng_next_range(&sim->main_rand, 1, 4, 10145u);
+        else
+            dmg = (int32_t)num21 + tr_rng_next_max(&sim->main_rand, 2, 10147u);
+        kb = p->make_strong_bee ? 0.5f + 0.0f * 1.1f : 0.0f;
+        rc = tr_projectile_new(sim, p->position.x, p->position.y, sx, sy, type, dmg, kb,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        apply_item_source_stats(sim, p, slot, item_type);
+    }
+    return add_buff(sim, p, 48, 300);
+}
+
+int tr_player_hurt_on_hurt_accessories(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       int32_t cooldown_counter)
+{
+    /* starCloakItem / honeyCombItem Player.cs:31825-31893 (equipped item
+     * types in sim, src/player/equips.c). */
+    int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    if (sim->player_star_cloak_item[w] > 0 && (cooldown_counter == -1 || cooldown_counter == 1)) {
+        int rc = star_cloak_stars(sim, p, w);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (sim->player_honey_comb_item[w] > 0)
+        return honey_comb_bees(sim, p, sim->player_honey_comb_item[w]);
+    return TR_TICK_OK;
+}
+
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out)
 {
     /* Player.Hurt Player.cs:31431 then Hurt(HurtInfo) Player.cs:31761.
      * Owner: player-hurt-modifiers. Touch tiles call this copy.
-     * statDefense is an empty object layout and stays unbound; copper
-     * loadout defense is 0 so GetDamage is identity before FinalDamage. */
+     * statDefense / DefenseEffectiveness: src/player/defense.c. */
     int flag;
     int flag2;
     int i;
@@ -1361,14 +1428,24 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     if (incoming <= 0.0f)
         incoming = 1.0f;
 
-    /* ToHurtInfo Player.TML.Hurt.cs:163. defense 0. GetDamage applies
-     * incoming then FinalDamage. */
-    source_damage = damage;
+    /* ToHurtInfo(Damage, statDefense, pvp ? 0.5f : DefenseEffectiveness)
+     * Player.cs:31487, GetDamage Player.TML.Hurt.cs:136: incoming, minus
+     * defense * effectiveness (no armor penetration), at least 1, then
+     * FinalDamage. */
+    /* HurtInfo.SourceDamage = (int)SourceDamage.ApplyTo(damage). */
+    source_damage = (int32_t)((float)damage * s_hurt_source_mul);
     if (source_damage < 1)
         source_damage = 1;
-    applied = (float)source_damage * incoming;
-    if (applied < 1.0f)
-        applied = 1.0f;
+    {
+        float def = (float)tr_player_stat_defense(sim, p);
+        float eff = s_hurt_pvp ? 0.5f : tr_player_defense_effectiveness(sim, p);
+        float pen = def * 0.0f + 0.0f;
+        def = def - pen > 0.0f ? def - pen : 0.0f;
+        applied = (float)damage * s_hurt_source_mul * incoming;
+        applied = applied - def * eff;
+        if (applied < 1.0f)
+            applied = 1.0f;
+    }
     applied = applied * final_mul;
     info_damage = (int32_t)applied;
     if (info_damage < 1)
@@ -1416,11 +1493,50 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     }
     p->stealth = 1.0f;
     if (p->who_am_i == sim->world.my_player && p->has_football) {
+        /* Player.cs 31545-31553: every Football (4743) in the 59 slots is
+         * dropped as projectile 861 (GetProjectileSource_Misc, no item
+         * stats) and the slot is SetDefaults()'d. */
         for (i = 0; i < TR_PLAYER_INVENTORY; i++) {
             if (p->inventory[i].stack > 0
-                && p->inventory[i].type == TR_PLAYER_FOOTBALL_ITEM)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Hurt hasFootball NewProjectile 861 Player.cs:31548");
+                && p->inventory[i].type == TR_PLAYER_FOOTBALL_ITEM) {
+                tr_tick_item_t *it = &p->inventory[i];
+                int32_t keep_w;
+                int32_t keep_h;
+                int32_t pslot;
+
+                if (i == 58)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED Hurt hasFootball mouseItem Player.cs:31551");
+                rc = tr_projectile_new(sim, p->position.x + (float)(p->width / 2),
+                                       p->position.y + (float)(p->height / 2),
+                                       (float)(-hit_direction * 4), -6.0f, 861, 0, 0.0f,
+                                       p->who_am_i, 0.0f, 1.0f, 0.0f, &pslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* Item.SetDefaults() on an existing Item (Item.cs 48324):
+                 * ResetStats keeps width and height; netMode 0 reserves for
+                 * myPlayer. */
+                keep_w = it->width;
+                keep_h = it->height;
+                (void)tr_item_set_defaults(it, 0);
+                it->width = keep_w;
+                it->height = keep_h;
+                it->player_index_the_item_is_reserved_for = sim->world.my_player;
+            }
+        }
+    }
+    /* Player.cs 31556-31561: a held Jousting Lance (4788-4790) drops
+     * every owned lance projectile 877-879 with active = false (no Kill). */
+    if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+        && (p->inventory[p->selected_item].type == 4790
+            || p->inventory[p->selected_item].type == 4788
+            || p->inventory[p->selected_item].type == 4789)) {
+        for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            tr_tick_projectile_t *lp = &sim->projectiles[i];
+
+            if (lp->active && lp->owner == p->who_am_i
+                && (lp->type == 879 || lp->type == 877 || lp->type == 878))
+                lp->active = 0;
         }
     }
     /* InterruptChannelOnHurt / StopAnimationOnHurt are tMod item flags
@@ -1461,7 +1577,9 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     switch (cooldown_counter) {
     case -1:
         p->immune = 1;
-        if (p->long_invince)
+        if (s_hurt_pvp)
+            immune_time = 8;
+        else if (p->long_invince)
             immune_time = (num2 == 1.0) ? 40 : 80;
         else
             immune_time = (num2 == 1.0) ? 20 : 40;
@@ -1490,8 +1608,9 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
             return rc;
     }
 
-    /* starCloakItem / honeyCombItem are unbound entity references and
-     * restore null. Player.cs:31822-31889. */
+    rc = tr_player_hurt_on_hurt_accessories(sim, p, cooldown_counter);
+    if (rc != TR_TICK_OK)
+        return rc;
 
     /* StopVanityActions Player.cs:27064. */
     stop_vanity_actions(p);
@@ -1530,18 +1649,72 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 }
 
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t projectile_type, int32_t damage,
+                                   const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out)
 {
     int rc;
 
-    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:11852 then 31431.
-     * projectile_type is SourceProjectileType for DismountsPlayersOnHit. */
-    s_hurt_proj_type = projectile_type;
+    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:31428. The
+     * causing projectile makes PlayerLoader.ModifyHurt (PlayerLoader.cs:494)
+     * run CombinedHooks.ModifyHitByProjectile (CombinedHooks.cs:176-195):
+     * banner defense, resistCold, then SourceDamage *= EnemyDamageMultiplier.
+     * proj->type is SourceProjectileType for DismountsPlayersOnHit. */
+    s_hurt_incoming_mul = 1.0f;
+    if (proj->active) {
+        int32_t pt = proj->type;
+
+        s_hurt_incoming_mul *= banner_defense_mul(sim, proj->banner_id_to_respond_to);
+        if (p->resist_cold && proj->cold_damage)
+            s_hurt_incoming_mul *= 0.7f;
+        /* SourceDamage *= Main.GameModeInfo.EnemyDamageMultiplier
+         * (CombinedHooks.cs 184-194): 1 normal, 2 expert, 3 master
+         * (GameModeData.cs 16-35); getGoodWorld does not change it. */
+        if (!proj->reflected
+            && !(pt >= 0 && pt < TR_PROJ_SETS_COUNT
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(pt))) {
+            int32_t gm = tr_main_game_mode(sim);
+            if (gm == 3) {
+                s_hurt_incoming_mul = 1.0f;
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED journey DifficultySliderPower CombinedHooks.cs:186");
+            }
+            s_hurt_source_mul = gm == 1 ? 2.0f : gm == 2 ? 3.0f : 1.0f;
+        }
+    }
+    s_hurt_proj_type = proj->type;
+    sim->death_proj_plus1 = proj->type + 1;
+    sim->death_proj_player_plus1 = s_hurt_death_player + 1;
     rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
                         damage_out);
+    sim->death_proj_plus1 = 0;
+    sim->death_proj_player_plus1 = 0;
+    s_hurt_death_player = -1;
     s_hurt_proj_type = -1;
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_source_mul = 1.0f;
+    return rc;
+}
+
+int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc_t *n,
+                            int32_t damage, int32_t hit_direction, int32_t cooldown_counter,
+                            int dodgeable, double *damage_out)
+{
+    int rc;
+
+    /* Player.Hurt(PlayerDeathReason.ByNPC) Player.cs:31428; ModifyHurt runs
+     * CombinedHooks.ModifyHitByNPC (CombinedHooks.cs:304): banner defense,
+     * then resistCold. */
+    s_hurt_incoming_mul = banner_defense_mul(sim, npc_to_banner(npc_banner_id(n)));
+    if (p->resist_cold && n->cold_damage)
+        s_hurt_incoming_mul *= 0.7f;
+    s_hurt_npc = n;
+    sim->death_npc_plus1 = (int32_t)(n - sim->npcs) + 1;
+    rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
+                        damage_out);
+    sim->death_npc_plus1 = 0;
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_npc = NULL;
     return rc;
 }
 
@@ -1917,21 +2090,22 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                     return rc;
             }
 
-            banner = npc_to_banner(npc_banner_id(n));
-            if (banner > 0 && banner < 688
-                && sim->world.scene_metrics.npc_banner_buff[banner])
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ApplyBannerDefenseBuff Player.cs:17261");
-
+            /* CombinedHooks.ModifyHitByNPC CombinedHooks.cs:304:
+             * ApplyBannerDefenseBuff (Player.cs:17261), then resistCold. */
             s_hurt_incoming_mul = 1.0f;
+            banner = npc_to_banner(npc_banner_id(n));
+            s_hurt_incoming_mul *= banner_defense_mul(sim, banner);
             if (p->resist_cold && n->cold_damage)
-                s_hurt_incoming_mul = 0.7f;
+                s_hurt_incoming_mul *= 0.7f;
             s_hurt_npc = n;
 
             dodgeable = is_damage_dodgeable(sim, n);
 
             if (flag) {
+                /* PlayerDeathReason.ByNPC Player.cs:25300. */
+                sim->death_npc_plus1 = (int32_t)(n - sim->npcs) + 1;
                 rc = tr_player_hurt(sim, p, num4, hit_dir, special, dodgeable, &hurt);
+                sim->death_npc_plus1 = 0;
                 s_hurt_incoming_mul = 1.0f;
                 s_hurt_npc = NULL;
                 if (rc != TR_TICK_OK)
@@ -1957,4 +2131,15 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
         n->position.y -= n->net_offset.y;
     }
     return TR_TICK_OK;
+}
+
+void tr_player_hurt_sim_reset(void)
+{
+    /* Per-load state (tr_player_sim_reset): the per-call Hurt modifiers. */
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_source_mul = 1.0f;
+    s_hurt_pvp = 0;
+    s_hurt_death_player = -1;
+    s_hurt_npc = NULL;
+    s_hurt_proj_type = -1;
 }

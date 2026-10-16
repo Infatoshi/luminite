@@ -437,10 +437,10 @@ static void test_result_contract_and_prior_mutation(void)
     check_i32(tr_worldgen_add_water(&sim, -2, CY), TR_WG_CS_EXCEPTION,
               "add oob generic alias");
     check_i32(sim.liquid.num_liquid, 1, "add oob keeps prefix");
-    place(&w, 9, 9, 128);
+    place(&w, 9, 9, 334);
     check_i32(tr_worldgen_kill_tile_basic(&sim, 9, 9), TR_WG_ERR_UNIMPLEMENTED,
-              "mannequin kill unimp after same prefix");
-    check(active(&w, 9, 9), "mannequin remains");
+              "weapon rack kill unimp after same prefix");
+    check(active(&w, 9, 9), "weapon rack remains");
     teardown(&sim, &w);
 }
 
@@ -703,8 +703,11 @@ static void test_breakability_and_fail(void)
 
 static void test_special_unimp_and_lava(void)
 {
+    /* 395 / 470 / 471 / 475 (empty tile entities) and the
+     * BlocksWaterDrawingBehindSelf types (54 ...) now break through the
+     * common path. */
     static const uint16_t unimp[] = {
-        21, 88, 128, 235, 269, 334, 395, 419, 423, 470, 471, 475, 520, 54
+        21, 88, 334, 419, 423
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;
@@ -768,13 +771,13 @@ static void test_special_unimp_and_lava(void)
     check(setup(&sim, &w) == 0, "selfframe neighbor");
     apply_prefix(&sim, &w);
     place(&w, CX + 2, CY, 1);
-    place(&w, CX + 3, CY, 385);
+    place(&w, CX + 3, CY, 454);
     check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 2, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "SelfFrame8Way neighbor 385");
-    check(!active(&w, CX + 2, CY), "stone cleared before 385 frame");
-    check(active(&w, CX + 3, CY), "385 remains");
-    check_i32((int32_t)ttype(&w, CX + 3, CY), 385, "385 type kept");
-    check(!active(&w, CX, CY), "prefix kept before 385 frame");
+              TR_WG_ERR_UNIMPLEMENTED, "unported neighbor 454");
+    check(!active(&w, CX + 2, CY), "stone cleared before 454 frame");
+    check(active(&w, CX + 3, CY), "454 remains");
+    check_i32((int32_t)ttype(&w, CX + 3, CY), 454, "454 type kept");
+    check(!active(&w, CX, CY), "prefix kept before 454 frame");
     teardown(&sim, &w);
 }
 

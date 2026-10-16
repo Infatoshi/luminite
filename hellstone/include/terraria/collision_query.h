@@ -84,6 +84,6 @@ int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 			    float origin_y, float dir_x, float dir_y,
 			    float sampling_width, float max_distance,
-			    float samples[3]);
+			    float *samples, int32_t sample_count);
 
 #endif

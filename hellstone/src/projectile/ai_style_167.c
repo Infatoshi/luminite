@@ -7,7 +7,9 @@
  * presentation; Spawn_StellarTune still draws Main.rand.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -63,27 +65,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static int gore_screen_intersects(const tr_tick_sim_t *sim,
                                   const tr_tick_projectile_t *proj)
 {
@@ -114,72 +95,10 @@ static int gore_screen_intersects(const tr_tick_sim_t *sim,
     return rect_intersects(hx, hy, proj->width, proj->height, rx, ry, rw, rh);
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
-}
-
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
     return (float)tr_rng_next_double(&sim->main_rand, site);
-}
-
-static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                              tr_tick_vec2_t vel)
-{
-    /* NewDustPerfect writes Main.dust[6000] after a culled NewDust.
-     * Dust.cs 98-105. */
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-
-    if (!sim || !sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST)
-        || f->value.n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDustPerfect Dust.cs 100");
-    arr = &f->value;
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x = pos.x;
-    v->u.vec2.y = pos.y;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x = vel.x;
-    v->u.vec2.y = vel.y;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    return TR_TICK_OK;
 }
 
 static int new_dust_perfect_stellar(tr_tick_sim_t *sim, tr_tick_vec2_t center,
@@ -202,20 +121,38 @@ static int new_dust_perfect_stellar(tr_tick_sim_t *sim, tr_tick_vec2_t center,
     two_pi = k_pi() * 2.0f;
     ang = turns * two_pi + rng_next_float(sim, site) * two_pi * 0.5f;
     mag = mag0 + rng_next_float(sim, site) * mag_span;
-    (void)rng_next_float(sim, site);
     rad = (double)ang;
     c = (float)cos(rad);
     s = (float)sin(rad);
-    vel.x = -s * mag;
-    vel.y = c * mag;
-    rc = dust_dummy_perfect(sim, center, vel);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+    /* UnitY.RotatedBy: (0 - s, c). */
+    vel.x = (0.0f * c - 1.0f * s) * mag;
+    vel.y = (0.0f * s + 1.0f * c) * mag;
+    {
+        /* Color.Lerp(White, HotPink (ring 1) / Orange (ring 2), NextFloat * 0.5 + 0.5). */
+        float t = rng_next_float(sim, site) * 0.5f + 0.5f;
+        int ring2 = site == 51325u;
+        uint8_t eg = ring2 ? 165 : 105, eb = ring2 ? 0 : 180;
+        uint8_t cg = (uint8_t)tr_f32_to_i32(255.0f + ((float)eg - 255.0f) * t);
+        uint8_t cb = (uint8_t)tr_f32_to_i32(255.0f + ((float)eb - 255.0f) * t);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 278, 0.0f, 0.0f, 150, 255, cg, cb,
+                             255, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", center.x, center.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vel.x, vel.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    }
+    return rc;
 }
 
 static void spawn_stellar_tune_rng(tr_tick_sim_t *sim)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return;
     /* ParticleOrchestrator.Spawn_StellarTune. ParticleOrchestrator.cs 1339-1364.
      * netMode is 0 so SpawnParticlesDirect runs. ParticleSystem is
      * presentation and skipped in the tick schema; Main.rand still draws. */
@@ -288,7 +225,12 @@ int tr_projectile_ai_style_167(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     cy = catmull_rom(value.y, center.y, vector.y, value2.y, num2);
     set_center(proj, cx, cy);
     if (proj->type == 856) {
-        /* Lighting.AddLight is presentation. Projectile.cs 33347. */
+        /* Lighting.AddLight(Center, Color.HotPink.ToVector3() * 0.3).
+         * Projectile.cs 33347. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 255.0f / 255.0f * 0.3f, 105.0f / 255.0f * 0.3f,
+                                      180.0f / 255.0f * 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         proj->rotation = k_pi() * 2.0f * num2 * 1.0f;
     }
     return TR_TICK_OK;
@@ -312,11 +254,18 @@ int tr_projectile_ai_style_167_kill_visuals(tr_tick_sim_t *sim,
                                 (int)proj->type);
     }
 
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 51317");
+    {
+        int k;
+
+        for (k = 0; k < 6; k++) { /* Projectile.cs 51316-51318. */
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.8f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
-    /* Six culled NewDust calls; no RNG and no extra writes. */
 
     center.x = proj->position.x + (float)(proj->width / 2);
     center.y = proj->position.y + (float)(proj->height / 2);
@@ -332,8 +281,15 @@ int tr_projectile_ai_style_167_kill_visuals(tr_tick_sim_t *sim,
     }
 
     if (gore_screen_intersects(sim, proj)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill Gore.NewGore on-screen Projectile.cs 51331");
+        /* Gore.NewGore(position, NextVector2CircularEdge(0.5, 0.5) * 3,
+         * SelectRandom(16)). Projectile.cs 51331-51333. */
+        float a = 0.0f + 6.2831855f * rng_next_float(sim, 51332u);
+        float gx = (float)cos((double)a) * 0.5f * 3.0f, gy = (float)sin((double)a) * 0.5f * 3.0f;
+
+        (void)tr_rng_next_max(&sim->main_rand, 1, 51332u);
+        rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y, gx, gy, 16, 1.0f, NULL);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     spawn_stellar_tune_rng(sim);

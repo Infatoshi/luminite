@@ -11,6 +11,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/proj_sets.h"
@@ -110,8 +111,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    r.x = p.x * c - p.y * s;
-    r.y = p.x * s + p.y * c;
+    r.x = 0.0f + (p.x * c - p.y * s); /* center (0, 0) + ...: -0 becomes +0 */
+    r.y = 0.0f + (p.x * s + p.y * c);
     return r;
 }
 
@@ -194,111 +195,6 @@ static int npc_can_be_chased(const tr_tick_npc_t *npc)
     return !npc->immortal;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dummy_set_bool(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-    if (!obj)
-        return 0;
-    f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v;
-    return 0;
-}
-
-static int dummy_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f;
-    if (!obj)
-        return 0;
-    f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int dummy_get_pos(tr_ck_value_t *obj, tr_tick_vec2_t *out)
-{
-    tr_ck_value_t *f;
-    if (!obj)
-        return -1;
-    f = ck_obj_field(obj, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    out->x = f->u.vec2.x;
-    out->y = f->u.vec2.y;
-    return 0;
-}
-
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!w || !w->tile_type || !w->state)
@@ -342,42 +238,25 @@ static int32_t to_tile_coord(float v)
     return tr_f32_to_i32(v) >> 4;
 }
 
-static int culled_dust(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t line)
-{
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %d",
-                                (int)line);
-    }
-    return TR_TICK_OK;
-}
-
 static int dust_alpha_pair(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                            int32_t line)
 {
     int i;
     int rc;
-    tr_ck_value_t *slot;
+    int32_t d;
 
-    /* Projectile.cs 30327-30331 and 30387-30391. Two culled NewDust writes. */
+    /* Projectile.cs 30327-30331 and 30387-30391: two NewDust 135 (shared
+     * Dust.NewDust port, screen cull included). */
     for (i = 0; i < 2; i++) {
-        rc = culled_dust(sim, proj->position, line);
+        d = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &d);
         if (rc != TR_TICK_OK)
             return rc;
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (!slot)
-            continue;
-        if (dummy_set_bool(slot, "noGravity", 1) != 0)
+        if (tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+            || tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs %d",
-                                    (int)line);
-        if (dummy_set_bool(slot, "noLight", 1) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noLight Projectile.cs %d",
-                                    (int)line);
+                                    "Main.dust noGravity/noLight Projectile.cs %d", (int)line);
     }
     return TR_TICK_OK;
 }
@@ -385,40 +264,31 @@ static int dust_alpha_pair(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 static int dust_keepalive(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
-    tr_ck_value_t *slot;
-    tr_tick_vec2_t dpos;
+    int32_t d;
+    float dx;
+    float dy;
     int32_t tx;
     int32_t ty;
 
     /* Projectile.cs 30218-30225. Next(30) always; NewDust only on 0. */
     if (tr_rng_next_max(&sim->main_rand, 30, 30218u) != 0)
         return TR_TICK_OK;
-    rc = culled_dust(sim, proj->position, 30219);
+    d = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                         135, 0.0f, 0.0f, 0, 0, 0, 0, 0, 2.0f, &d);
     if (rc != TR_TICK_OK)
         return rc;
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    if (dummy_set_bool(slot, "noGravity", 1) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].noGravity Projectile.cs 30220");
-    if (dummy_set_f32(slot, "fadeIn", 2.0f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].fadeIn Projectile.cs 30221");
-    if (dummy_get_pos(slot, &dpos) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].position Projectile.cs 30222");
-    tx = to_tile_coord(dpos.x);
-    ty = to_tile_coord(dpos.y);
-    if (tr_worldgen_in_world(tx, ty, 5, sim->world.max_tiles_x,
-                             sim->world.max_tiles_y)
+    if (tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+        || tr_npc_dust_set_f32(sim, d, "fadeIn", 2.0f) != 0
+        || tr_npc_dust_get_vec2(sim, d, "position", &dx, &dy) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust Projectile.cs 30220-30222");
+    tx = to_tile_coord(dx);
+    ty = to_tile_coord(dy);
+    if (tr_worldgen_in_world(tx, ty, 5, sim->world.max_tiles_x, sim->world.max_tiles_y)
         && solid_tile(sim, tx, ty)) {
-        if (dummy_set_bool(slot, "noLight", 1) != 0)
+        if (tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noLight Projectile.cs 30224");
+                                    "Main.dust noLight Projectile.cs 30224");
     }
     return TR_TICK_OK;
 }
@@ -430,7 +300,16 @@ static int32_t get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int32_t uuid
 
     if (uuid < 0 || uuid >= 1000 || owner < 0 || owner >= 255)
         return -1;
-    num = sim->world.projectile_identity[owner][uuid];
+    {
+        /* The sim is the caller's own; the const is this reader's. */
+        const int32_t *pid = tr_tick_proj_identity((tr_tick_sim_t *)sim, owner, uuid);
+        if (!pid) {
+            (void)tr_tick_sim_fail((tr_tick_sim_t *)sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                   "UNIMPLEMENTED projectileIdentity owner %d (rows 0 and 255 kept)", owner);
+            return -1;
+        }
+        num = *pid;
+    }
     if (num >= 0 && num < TR_TICK_SIM_PROJECTILE_CAP
         && num < sim->projectile_count && sim->projectiles[num].active)
         return num;
@@ -532,8 +411,8 @@ static int head_seek(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (vec_len(vector) > size_len * 0.75f) {
             proj->velocity = vec_add(proj->velocity,
-                                     vec_scale(vec_normalize(vector),
-                                               num9 * 1.5f));
+                                     vec_scale(vec_scale(vec_normalize(vector), num9),
+                                               1.5f));
             if (vec_dot(proj->velocity, vector) < 0.25f)
                 proj->velocity = vec_scale(proj->velocity, 0.8f);
         }
@@ -668,8 +547,8 @@ static int body_follow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (!vec_eq_zero(vector4)) {
                 tr_tick_vec2_t dest;
                 dest = vec_sub(vector3,
-                               vec_scale(vec_normalize(vector4),
-                                         num17 * num18));
+                               vec_scale(vec_scale(vec_normalize(vector4), num17),
+                                         num18));
                 set_entity_center(&proj->position, proj->width, proj->height,
                                   dest);
             }

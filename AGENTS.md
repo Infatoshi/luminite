@@ -129,6 +129,170 @@ Run it on Tetra from a clone (`~/dev/luminite-rl`); runs/ is ignored.
 Its locomotion, frozen tile updates and arena are outside the verified
 tick (stardust/SPEC.md).
 
+<!-- ai: Claude -->
+GPU arena (since 2026-10-06, branch rl-gpu): `stardust/arena/` is a slim
+copy of the arena tick that runs one CUDA thread per env and on the host.
+`gen_slim.py` builds `tg_sim_t` from `tick_sim_layout.inc` using the field
+names in `slim_fields.py` (never hand-edit `arena_state.h`,
+`arena_import.inc` or `arena_dev_gen.inc`; `gen_device.py` lifts hellstone
+functions unchanged into `__host__ __device__` code). Phase code lives in
+`arena_npc.h`, `arena_phase_world.h` and `arena_combat.h`; unported
+branches call `TG_UNPORTED`. On Tetra, `stardust/arena/build.sh` builds
+`out/arena/parity` against the canonical tick objects: `parity --episodes
+N --policy hunt|mix|random` compares every slim field after every tick,
+and `--phases 1` compares after each phase and resyncs. Push edits with
+`stardust/arena/sync.sh` (it skips generated files). Training is PufferLib
+5's native trainer in `~/dev/pufferlib-lum` with the env linked in:
+`stardust/puffer/build.sh` builds `puffer_terraria`; run
+`stardust/puffer/train.sh RUN GPU [--section.key=value ...]` or
+`queue.sh GPU FILE` in tmux. Each run is evaluated on the real tick by
+`out/arena/real_eval` (CPU forward of the PufferLib net), and
+`eval_ckpts.sh` scores intermediate checkpoints. `build_bench.sh` builds
+`bench_env` (env-only throughput) and `gpu_parity` (GPU against host,
+byte for byte). Any change to arena code must pass full parity and
+`gpu_parity` before it trains. Arena options (tick_env, parity,
+real_eval and the GPU env alike): `--fence N` clamps the player within N
+tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
+(`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
+drives the real side with a trained policy.
+Tiles in the slim go through `sim->tiles` (shared world plus a per-env
+overlay of edited tiles, `tg_rd_*` / `tg_wr_*`); a lifted write that is not
+rewritten does not compile. Projectile.Update / Kill / NewProjectile and
+WorldGen.PlaceTile are lifted (`arena_proj.h`, `arena_wg.h`); unlisted
+projectile AI styles are generated fail-closed stubs. `-DTG_LIGHT_OBS`
+builds keep the light map's inputs and compute the 64x36x7 pixel
+observation on demand (`arena_light.h`, `arena_obs_px.h`); on Tetra
+`out/arena/qbl.sh` builds `parity_light`, which checks the map and the
+observation every tick. `bench_env --px-every N` times the observation;
+`-DTG_PX_OBS` trainer builds feed it to the policy (keep total_agents near
+2,000). GPU builds: `stardust/arena/build_rdc.sh MAIN.cu OUT FLAGS` on Tetra
+(after qb.sh regenerates) compiles one -rdc unit per lift plus the kernel
+unit with make and ccache: `-O3` for benches and training binaries, `-O3
+-DTG_FN=__noinline__ -DTG_LIFT_ATTR=__noinline__` for a dev build (about
+40 s after a header edit, 15 s after a lifted-file edit).
+Arena v2 (since 2026-10-06 night, lane/arena): tick_env, parity and
+real_eval default to the base-v2 scenario (`TE_DEFAULT_SCENARIO`, NPCs with
+real stats; `--input` overrides) and to `--player-full 1`, the composed
+oracle-verified Player.Update (`--player-full 0` is the old e0 abort tick
+plus RL locomotion). With full mode `--battle 1` gives the player a Battle
+Potion buff (BuffID 13, 25200 ticks), and `--arena 1` also sets
+`sim->arena_despawn_critters` (critters removed right after SpawnNPC). An
+episode ends on the tick the player dies. The slim's Player.Update is
+lifted, not hand-ported: gen_device.py `SIM_LIFT` copies the listed
+hellstone functions and every static helper they reach into one C++
+namespace per source file (`arena_player_gen.inc`, generated, ignored),
+with the tick types mapped to the slim ones, so a missing slim field is a
+compile error; `arena_player_full.h` provides what the lift skips
+(checkpoint-tree code against an empty tree, presentation, Battle-only
+UpdateBuffs, DrownCollision without the `s_cq` static, a terminal KillMe,
+fail-closed stubs). Item drops use SetDefaults rows built from the verified
+tables (`parity.c` tg_build_item_defs), carried in blob version 2. Parity
+on a death tick compares the player's life and death flag only;
+`--slim 0` runs the real tick alone, `--rngtrace 1` prints both draw-site
+lists on an RNG divergence. Build against a lane with
+`HELLSTONE_OBJS=<lane>`; the v2 trainer lives in `~/dev/pufferlib-lum-v2`
+(`ocean/terraria` links the lane), built as `puffer_terraria_v2`.
+Arena v3 (since 2026-10-07, lane/arena): tick_env, parity and real_eval
+run the tick as the 0083 full tapes record it, a single-player client
+(`--client 1`, the default with `--player-full 1`; `--client 0` is the
+dedicated-server identity): `tr_client_frame_start` after the setup, then
+each tick the client frame (camera, LightingEngine counter with the
+SceneMetrics scan every fourth draw, weather and wind, input releases),
+the tape line, the screen-relative mouse, the world update. The slim lifts
+`client_frame.c`, `client_frame_world.c`, `phase_weather.c` and
+`use_style.c` (tile and wall animation is presentation and not kept); its
+scan reads summed-area tables and keeps only the exported values the tick
+reads (parity compares those, `world.scene_metrics` is otherwise
+NOCOMPARE). Main.dust is a slim pool (`arena_dust.h`, first 384 slots in
+the real order, types 4 and 5 ported, any other on-screen dust fails
+closed); parity compares it slot by slot against the real pool, and the
+live Main.gore count. The arena buffs are Battle plus the SceneMetrics
+environment buffs (`tg_buff_arena`; parity checks their table flags).
+NPC combat covers the green slime, the vulture (61) and the umbrella
+slime (225); the flying fish (224) moves but hitting it fails closed on
+both sides (the CPU port does not cover it). `parity --dust-stats 1`
+prints the most live dust and gore per episode and the types seen.
+State log (since 2026-10-06, branch statelog): any tape can log the whole
+state every tick and be diffed field by field against the port. Oracle
+tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`
+(tick 0 in full, then only what changed each tick, as byte ranges; one
+entry per schema field and per pool slot, tiles per 64x64 chunk) and
+`events.zst` (input changes, combat text, harness repairs, exceptions);
+`rng_trace = 1` adds `rng.zst` (every Main.rand call with its File.cs:line).
+Inactive slots and fields over `statelog_hot_limit` (65536 bytes) are cold:
+re-encoded every `statelog_cold_period` (256) ticks. `player_update = full`
+runs Player.Update to the end (ItemCheck and GrabItems in the game's order)
+instead of the e0 abort at Player.cs:21230; it turns Main.ignoreErrors off
+so any exception stops the tape, and logs each harness repair (null tML
+fields, achievements, showItemText off). Port:
+`tick_tape --conf C --set statelog=<dir> [--set rng_trace=1]
+[--set keep_going=1] [--set player_update=full]` writes the same format,
+every change every tick; keep_going logs RNG and digest mismatches and
+continues. Reader: `uv run --no-project --with zstandard python
+scripts/statelog.py summary|show|events|diff|rng`. `diff ORACLE PORT`
+prints the first ticks that disagree, by field, and compares a cold oracle
+key only on ticks the oracle re-encoded it. Cost: the oracle runs about 18
+ticks/s with the log on (encoding is 95% of that); about 2.4 KB of zstd per
+tick after a 5 MB tick 0. Dev runs: `out/cs/statelog-dev/` on Tetra
+(`run.sh`, `pair.sh`, `make_patch.sh`).
+
+C# reference for port work: the live oracle source,
+`cs/tModLoader/src/tModLoader/Terraria/` (tModLoader 1.4.4.9 plus strip
+0001-0078; the Mac copy was synced to Tetra's on 2026-10-06). C port RNG
+site numbers and oracle `rng.zst` sites are lines in this tree.
+`docs/subsystems.tsv` maps 427 subsystems to their C# methods (current
+line ranges), C files, port status, transfer risk and the tests each needs.
+`scripts/csharp_index.py` writes `out/csharp/methods.tsv`, every method
+with its first and last line (regenerate after any strip patch; never
+commit it). Look a method up with `rg -w NAME out/csharp/methods.tsv`.
+
+Divergence lanes (since 2026-10-06): `scripts/lane.sh new NAME` makes a
+Mac worktree `~/dev/luminite-lanes/NAME` and a Tetra twin (branch
+`lane/NAME` off `statelog`); `lane.sh check NAME RUN` syncs, builds
+tick_tape and replays the cached oracle run `out/cs/statelog-dev/runs/RUN`
+(4 to 9 s for 64 to 1,024 ticks), printing the first divergent fields and
+RNG call; `lane.sh test NAME` runs make test; `lane.sh runs` lists runs.
+Oracle runs are made on Tetra with `out/cs/statelog-dev/oracle.sh NAME
+TICKS TAPE|- abort|full` (`INPUT=<scenario>` for a custom start; scenarios
+via `LUMINITE_OUT=<private dir> cs/luminite-tick.sh scenario`). A lane
+merges into `statelog` only after its runs are clean, `v2-play-full-1024`,
+`v2-play-abort-1024` and `full-walk-256` show no divergence, and make test
+passes. Runs recorded before strip 0081 (2026-10-06 about 20:10) gave NPCs
+zeroed game-mode stats; any of them with an NPC spawn is obsolete (the
+`v2-*` runs use `scen/base-v2/scenario`, rebuilt on 0081). Since strip 0083
+(2026-10-07) full mode is client-faithful: dedServ false, the client frame
+replayed before each tick, with camera, lighting cycle and SceneMetrics
+scans on ticks 1, 5, 9 and so on, weather, quality-1 liquid settings, and
+separate cosmetic and animation RNG streams. The oracle then agrees with
+the real tModLoader client on world RNG, tiles and game state (the client
+harness is `out/client-mod` on Tetra). Full-mode gates are the `v3-*` runs;
+full-mode fixtures recorded before 0083 stay valid only until the port
+mirrors 0083. Abort mode is unchanged. tick_tape
+`statelog_threads` (default 16) sets capture threads; `statelog.py diff
+--follow` reads a log while it is written; `statelog.py rng` fails only on
+op, args or result (oracle site labels inside UpdateWorld are off by JIT
+inlining and are counted, not failed).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+Whole-cache gate (since 2026-10-08): `scripts/run-sweep.sh [--changed]
+WORKTREE` on Tetra replays every cached oracle run and prints one row per
+run (clean, FAIL, stale, unimpl, incomplete); it exits 1 on any FAIL and is
+the gate before a statelog push. `--changed` reuses a run's cached result
+while none of the port files it executed, the build files or the recording
+changed (seconds to minutes). Run `check.sh` one at a time per worktree;
+parallel replays in one tree race. A new strip patch must say whether it
+changes simulation: one that does not goes in `scripts/sim-neutral-patches.txt`,
+after `ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` re-records
+identical; any other patch means re-recording every full-mode run.
+`scripts/coverage-map.py` measures the port against the C# methods.
+Install a strip patch only with `scripts/oracle-install.sh`: it takes
+`oracle-bin.lock` exclusively (the recording scripts hold it shared while
+dotnet runs) and waits until nothing runs from the live bin, so a recording
+never straddles two builds. Swapping the bin by hand under a running
+recording leaves that recording with a digest neither build reproduces.
+<!-- /ai -->
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one

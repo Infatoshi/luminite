@@ -558,8 +558,12 @@ static int flee_or_retarget(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float len;
         float nx;
         float ny;
-        zero_x /= num6;
-        zero_y /= num6;
+        /* FNA Vector2 / float multiplies by 1 / divider. */
+        {
+            float inv_div = 1.0f / num6;
+            zero_x *= inv_div;
+            zero_y *= inv_div;
+        }
         zero_x *= 2.0f;
         zero_y *= 2.0f;
         npc->velocity.x += zero_x;
@@ -645,10 +649,12 @@ int tr_npc_find_frame_style114(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style114_supported_type(type) || type < 0 || type >= 688) {

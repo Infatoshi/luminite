@@ -2,7 +2,7 @@
  * schema_sha256 c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0
  * Do not hand-edit.
  */
-#define TR_TICK_SIM_WORLD_BOUND 1298
+#define TR_TICK_SIM_WORLD_BOUND 1300
 #define TR_TICK_SIM_WORLD_UNBOUND 92
 #define TR_TICK_SIM_PLAYER_BOUND 1079
 #define TR_TICK_SIM_PLAYER_UNBOUND 31
@@ -16,10 +16,14 @@
 #define TR_TICK_SIM_URAND_UNBOUND 0
 #define TR_TICK_SIM_PLAYER_CAP 256
 #define TR_TICK_SIM_NPC_CAP 201
+#ifdef TR_SLIM_CAPS
+#define TR_TICK_SIM_PROJECTILE_CAP 256
+#else
 #define TR_TICK_SIM_PROJECTILE_CAP 1001
+#endif
 #define TR_TICK_SIM_ITEM_CAP 401
-#define TR_TICK_SIM_STR_CAP 8192
-#define TR_TICK_SIM_STR_BYTES 1048576
+#define TR_TICK_SIM_STR_CAP 2048
+#define TR_TICK_SIM_STR_BYTES 65536
 typedef struct { int32_t x, y; } tr_tick_point_t;
 typedef struct { int16_t x, y; } tr_tick_point16_t;
 typedef struct { int32_t x, y, w, h; } tr_tick_rect_t;
@@ -106,6 +110,11 @@ typedef struct {
     int16_t style; /* Terraria.DataStructures.TileObjectPreviewData._style */
     uint16_t type; /* Terraria.DataStructures.TileObjectPreviewData._type */
 } tr_tick_tile_object_preview_data_t;
+
+typedef struct {
+    int32_t game_time; /* Terraria.GameContent.CoinLossRevengeSystem._gameTime */
+    int32_t markers; /* Terraria.GameContent.CoinLossRevengeSystem._markers collection count */
+} tr_tick_coin_loss_revenge_system_t;
 
 typedef struct {
     uint8_t can_spawn_fairies; /* Terraria.GameContent.Events.MysticLogFairiesEvent._canSpawnFairies */
@@ -932,7 +941,7 @@ typedef struct {
     uint8_t proj_hook[1022]; /* Main.projHook */
     uint8_t proj_hostile[1022]; /* Main.projHostile */
     uint8_t proj_pet[1022]; /* Main.projPet */
-    int32_t projectile_identity[256][1001]; /* Main.projectileIdentity */
+    int32_t projectile_identity[2][1001]; /* Main.projectileIdentity */
     uint8_t pumpkin_moon; /* Main.pumpkinMoon */
     uint8_t pvp_buff[355]; /* Main.pvpBuff */
     uint8_t q_release; /* Main.qRelease */
@@ -1143,6 +1152,7 @@ typedef struct {
     int32_t npc_moon_lord_fighting_distance; /* NPC.MoonLordFightingDistance */
     uint8_t npc_prevent_joja_cola_dialog; /* NPC.PreventJojaColaDialog */
     int32_t npc_reroll_dryad_text; /* NPC.RerollDryadText */
+    tr_tick_coin_loss_revenge_system_t npc_revenge_manager; /* NPC.RevengeManager */
     int32_t npc_shield_strength_tower_nebula; /* NPC.ShieldStrengthTowerNebula */
     int32_t npc_shield_strength_tower_solar; /* NPC.ShieldStrengthTowerSolar */
     int32_t npc_shield_strength_tower_stardust; /* NPC.ShieldStrengthTowerStardust */

@@ -1,6 +1,7 @@
 #ifndef TERRARIA_NPC_NPC_AI_H
 #define TERRARIA_NPC_NPC_AI_H
 
+#include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
 
 /*
@@ -156,9 +157,23 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* Town NPC combat. hellstone/src/npc/town_attack.c. NPC.cs 40334-42150. */
 int tr_npc_town_attack_supported_type(int32_t type);
 
+/* Utils.PlotTileLine with DelegateMethods.SearchAvoidedByNPCs. Utils.cs 1334. */
+int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
+                                  float ex, float ey, float width);
+
 int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                                  float danger_range, int *flag13, int *flag14,
+                                  float danger_range, int32_t floor_x, int *flag13, int *flag14,
                                   int32_t *num11, int32_t *num12, int32_t *num13);
+
+/* AI_007_TownEntities_GetWalkPrediction. ai_style_007.c. NPC.cs 42279. */
+int tr_npc_ai_007_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                  int32_t my_tile_x, int32_t home_floor_x,
+                                  int can_breathe, int drowning,
+                                  int32_t tile_x, int32_t tile_y,
+                                  int *keepwalking, int *avoid_falling);
+
+/* Utils.PlotTileLine(Top, Bottom, width, SearchAvoidedByNPCs). town_attack.c. */
+int tr_npc_ai_007_plot_avoided(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
 
 int tr_npc_ai_007_attack_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                float num2, int flag13, int32_t num11,
@@ -508,6 +523,10 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style78(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_style77_supported_type(int32_t type);
+/* MoonlordDeathDrama.ThrowPieces into the captured _pieces list. */
+int tr_npc_moonlord_throw_pieces(tr_tick_sim_t *sim, float cx, float cy, int32_t seed);
+/* MoonlordDeathDrama.Update, once per client frame (Main.cs 14750). */
+int tr_moonlord_death_drama_update(tr_tick_sim_t *sim);
 
 int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
@@ -676,6 +695,26 @@ int tr_npc_find_frame_style106(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_style107_supported_type(int32_t type);
+/* DD2Event (ai_style_105.c). DD2Event.cs. */
+int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *required,
+                               int32_t *current, int in_check, int *victory);
+void tr_dd2_report_loss(tr_tick_sim_t *sim);
+int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win);
+int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim);
+int tr_dd2_update_time(tr_tick_sim_t *sim);
+void tr_dd2_find_arena_hitbox(tr_tick_sim_t *sim);
+void tr_dd2_clear_dead_goblin_spots(tr_tick_sim_t *sim);
+int tr_dd2_announce_goblin_death(tr_tick_sim_t *sim, const tr_tick_npc_t *n);
+int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out);
+int tr_dd2_can_raise_goblins_here(tr_tick_sim_t *sim, float x, float y);
+int tr_dd2_raise_goblins(tr_tick_sim_t *sim, float sx, float sy);
+int tr_dd2_drop_medals(tr_tick_sim_t *sim, int32_t n);
+/* DD2Event.CheckProgress (loot.c). */
+int tr_npc_dd2_check_progress(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232 (ai_style_107.c). */
+int tr_npc_target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face);
+/* Kobold blast dust and gores (ai_style_107.c). NPC.cs 47590-47624. */
+int tr_npc_dd2_kobold_blast_visuals(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
@@ -756,4 +795,12 @@ int tr_npc_style125_supported_type(int32_t type);
 int tr_npc_ai_style_125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPC.SpawnStardustMark_StardustTower / _StardustWorm (critters lane). */
+int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm);
+/* CultistRitual.CheckFloor(Center). CultistRitual.cs 74-100. */
+int tr_npc_cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy, int *ok);
+/* NPC.GetTileCollisionParameters. NPC.cs 75682-75746 (npc_collision.c). */
+void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                  tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight);
+
 #endif

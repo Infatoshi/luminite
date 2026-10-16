@@ -112,12 +112,6 @@ static void get_sandfall_proj_data(int32_t type, int32_t *proj_type,
     }
 }
 
-static int falling_type_supported(int32_t type)
-{
-    return type == TR_TILE_SAND || type == TR_TILE_SILT
-        || type == TR_TILE_SLUSH || type == TR_TILE_PEARLSAND;
-}
-
 /* Tile.ClearTile. Tile.cs:141-147. Does not clear type or frames. */
 static void clear_tile(tr_world_t *w, size_t id)
 {
@@ -159,13 +153,10 @@ int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
         return TR_WG_OK;
     if (!allows_sandfall(w, i, j))
         return TR_WG_OK;
-    if (!falling_type_supported(type)) {
-        tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
-                         "UNIMPLEMENTED WorldGen.cs:64430 "
-                         "SpawnFallingBlockProjectile type=%d at %d,%d",
-                         (int)type, (int)i, (int)j);
-        return TR_WG_ERR_UNIMPLEMENTED;
-    }
+    /* WorldGen.cs 64451-64453: no type gate here — the caller checks
+     * TileID.Sets.Falling[num] (WorldGen.cs 64377-64379) and
+     * GetSandfallProjData (WorldGen.cs 64831-64880) defaults to proj 31,
+     * dmg 10 when FallingBlockProjectile[type] is null. */
     if (tick->world.net_mode != 0) {
         tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
                          "UNIMPLEMENTED WorldGen.cs:64452 "
@@ -215,4 +206,29 @@ __attribute__((weak)) int tr_tick_phase_tile_frame(tr_tick_sim_t *sim,
 
     unpack_xy(slot, &x, &y);
     return tr_tick_tile_frame(sim, x, y);
+}
+
+int tr_worldgen_cracked_brick_projectile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                         int32_t proj_type)
+{
+    /* WorldGen.KillTile cracked bricks WorldGen.cs 46504-46514 (netMode 0):
+     * NewProjectile(i*16+8, j*16+8, 0, 0.41, 736 + style, 20). */
+    tr_tick_sim_t *tick;
+    int32_t slot;
+    tick = tr_tick_wg_current();
+    if (!tick || sim->gen)
+        return TR_WG_OK; /* worldgen: projectiles are not world state */
+    if (tick->world.net_mode == 1)
+        return TR_WG_OK;
+    if (tick->world.net_mode != 0) {
+        tr_tick_sim_fail(tick, TR_TICK_ERR_UNIMPLEMENTED,
+                         "UNIMPLEMENTED cracked brick projectile netMode=%d WorldGen.cs:46510",
+                         (int)tick->world.net_mode);
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (tr_projectile_new(tick, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.41f, proj_type,
+                          20, 0.0f, tick->world.my_player, 0.0f, 0.0f, 0.0f, &slot)
+        != TR_TICK_OK)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_OK;
 }

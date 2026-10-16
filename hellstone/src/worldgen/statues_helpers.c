@@ -1,7 +1,7 @@
 /* Statues pass helpers. Oracle PlaceTile for types 105/349 calls Place2xX
  * (WorldGen.cs:43443-43454, Place2xX 28867-28917). Type 135 calls Place1x1
  * (43502-43511, Place1x1 30672-30710). PlaceStatueTrap is WorldGen.cs:1016-1031
- * plus WorldUtils.WireLine (WorldUtils.cs:70-87) and PlaceWire (41829-41837). */
+ * plus WorldUtils.WireLine (WorldUtils.cs:70-87) and WorldGen.PlaceWire WorldGen.cs 41837-41846. */
 
 #include "terraria/worldgen_statues_helpers.h"
 

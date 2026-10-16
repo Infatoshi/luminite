@@ -5,18 +5,32 @@
 
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
+#include "terraria/world/game_mode.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/collision_tile.h"
 
 #include "terraria/tick_profile.h"
 
 #include <math.h>
 #include <stdio.h>
 
-/* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase. */
-static tr_ck_value_t s_logic_pb_keys[TR_TICK_CS_MAX_PLAYERS];
-static tr_ck_value_t s_logic_pb_vals[TR_TICK_CS_MAX_PLAYERS];
+/* Dict slots for TELogicSensor.playerBox and TETrainingDummy.playerBox,
+ * refilled at every UpdateStart. The checkpoint dicts point into these after
+ * the call, so they are per-sim blocks (tr_tick_sim_pool TR_WPOOL_LOGIC_PB /
+ * TR_WPOOL_TD_PB). */
+typedef struct {
+    tr_ck_value_t keys[TR_TICK_CS_MAX_PLAYERS];
+    tr_ck_value_t vals[TR_TICK_CS_MAX_PLAYERS];
+    int32_t n;
+} pb_pool_t;
+
+static pb_pool_t *pb_pool(tr_tick_sim_t *sim, int id)
+{
+    return (pb_pool_t *)tr_tick_sim_pool(sim, id, sizeof(pb_pool_t));
+}
 
 /* C# Math.Round(double) midpoint ToEven. */
 static uint8_t count_pct(int32_t part, int32_t solid)
@@ -139,7 +153,8 @@ static int count_tiles(tr_tick_sim_t *sim, int32_t x)
 }
 
 /* *hint remembers the last index; it is checked by name before use, so a
- * different checkpoint only costs the full search once. */
+ * different checkpoint only costs the full search once.
+ * The function-local *_hint statics below are these hints. */
 static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name,
                                        int32_t *hint)
 {
@@ -161,9 +176,397 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
     return NULL;
 }
 
+static int32_t s_logic_trip_n;
+/* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. Scratch:
+ * the count is zeroed at UpdateStart and on sim load, and the list is
+ * consumed at UpdateEnd within the same phase. */
+enum { TR_LOGIC_TRIP_CAP = 4096 };
+/* scratch: rewritten each tick before read (count reset at UpdateStart). */
+static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
+static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
+static uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
+/* tick_checkpoint.c supplies the strong body; world-only test links get
+ * this no-op. */
+__attribute__((weak)) void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
+{
+    (void)ck;
+    (void)name;
+}
+
+/* NPC.NewNPC lives in the NPC objects; lane tests that link only the
+ * world objects get this fail-closed stub. */
+int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
+               float ai0, float ai1, float ai2, float ai3, int32_t target,
+               int32_t *out_slot);
+__attribute__((weak)) int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                                     int32_t start, float ai0, float ai1, float ai2, float ai3,
+                                     int32_t target, int32_t *out_slot)
+{
+    (void)x; (void)y; (void)start; (void)ai0; (void)ai1; (void)ai2; (void)ai3; (void)target;
+    if (out_slot)
+        *out_slot = -1;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "NPC.NewNPC type %d not linked",
+                            (int)type);
+}
+
+
+static tr_ck_value_t *te_field(tr_ck_value_t *o, const char *name)
+{
+    int32_t f;
+    if (!o || o->kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    for (f = 0; f < o->n; f++)
+        if (o->u.object.names[f] && strcmp(o->u.object.names[f], name) == 0)
+            return &o->u.object.fields[f];
+    return NULL;
+}
+
+static int te_int(const tr_ck_value_t *v, int32_t *out)
+{
+    if (!v) return 0;
+    switch (v->kind) {
+    case TR_CK_KIND_I32: *out = v->u.i32; return 1;
+    case TR_CK_KIND_U8: *out = v->u8v; return 1;
+    case TR_CK_KIND_I8: *out = v->i8v; return 1;
+    case TR_CK_KIND_BOOL: *out = v->b ? 1 : 0; return 1;
+    case TR_CK_KIND_ENUM: *out = v->u.enumv.raw; return 1;
+    default: return 0;
+    }
+}
+
+static int rect_hit(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
+                    int32_t bx, int32_t by, int32_t bw, int32_t bh)
+{
+    /* Rectangle.Intersects. */
+    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
+}
+
+int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y, int *on)
+{
+    static int32_t hint = -1;
+    tr_ck_value_t *pb = wu_section_field(
+        sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox", &hint);
+    int32_t i;
+    if (!pb || pb->kind != TR_CK_KIND_DICT)
+        return WU_UNIMP(sim, 193, "TELogicSensor.playerBox missing (TELogicSensor.cs:193)");
+    for (i = 0; i < pb->n; i++) {
+        const tr_ck_value_t *r = &pb->u.dict.vals[i];
+        if (r->kind != TR_CK_KIND_RECT)
+            return WU_UNIMP(sim, 197, "TELogicSensor.playerBox value kind");
+        if (rect_hit(r->u.rect.x, r->u.rect.y, r->u.rect.w, r->u.rect.h,
+                     x * 16 - 32 - 1, y * 16 - 160 - 1, 82, 162)) {
+            *on = 1;
+            return TR_TICK_OK;
+        }
+    }
+    *on = 0;
+    return TR_TICK_OK;
+}
+
+/* ByID and ByPosition hold separate copies of each entity in the
+ * checkpoint: mirror a written field onto the ByPosition copy (same ID) and
+ * mark both dictionaries for repack. */
+static void te_sync_field(tr_tick_sim_t *sim, tr_ck_value_t *te, const char *name)
+{
+    static int32_t pos_hint = -1;
+    tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
+    tr_ck_value_t *idv = te_field(te, "ID");
+    tr_ck_value_t *src = te_field(te, name);
+    int32_t k;
+
+    if (bypos && bypos->kind == TR_CK_KIND_DICT && idv && src) {
+        for (k = 0; k < bypos->n; k++) {
+            tr_ck_value_t *o = &bypos->u.dict.vals[k];
+            tr_ck_value_t *oid = te_field(o, "ID");
+            tr_ck_value_t *dst;
+            if (o == te || !oid || oid->kind != idv->kind || oid->u.i32 != idv->u.i32)
+                continue;
+            dst = te_field(o, name);
+            if (dst && dst->kind == src->kind)
+                *dst = *src;
+            break;
+        }
+    }
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+}
+
+void tr_world_reset_process_state(void)
+{
+    s_logic_trip_n = 0;
+    tr_wiring_reset_process_state();
+    tr_worldgen_pass_015_reset_process_state();
+    tr_worldgen_tile_core_reset_process_state();
+}
+
+static void te_dict_remove(tr_ck_value_t *d, int32_t k)
+{
+    int32_t m;
+    for (m = k; m + 1 < d->n; m++) {
+        d->u.dict.keys[m] = d->u.dict.keys[m + 1];
+        d->u.dict.vals[m] = d->u.dict.vals[m + 1];
+    }
+    d->n--;
+}
+
+/* TELogicSensor.Kill (TELogicSensor.cs 323-358): an On PlayerAbove or
+ * liquid sensor hits its switch, then the entity leaves ByPosition and
+ * ByID. */
+int tr_world_logic_sensor_kill(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    static int32_t pos_hint = -1, id_hint = -1;
+    tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
+    tr_ck_value_t *byid = wu_section_field(sim, 3, "TileEntity.ByID", &id_hint);
+    int32_t k, q, t, lc, on, id;
+    tr_ck_value_t *te = NULL;
+    int rc;
+
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_TICK_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        if (key->kind == TR_CK_KIND_POINT16 && key->u.point16.x == x && key->u.point16.y == y) {
+            te = &bypos->u.dict.vals[k];
+            break;
+        }
+    }
+    if (!te || !te_int(te_field(te, "type"), &t)
+        || t != sim->world.tile_entities_te_logic_sensor_my_entity_id)
+        return TR_TICK_OK;
+    if (!te_int(te_field(te, "logicCheck"), &lc) || !te_int(te_field(te, "On"), &on)
+        || !te_int(te_field(te, "ID"), &id))
+        return WU_UNIMP(sim, 326, "TELogicSensor.Kill fields (TELogicSensor.cs:326)");
+    sim->world.wiring_block_player_teleportation_for_one_iteration = (uint8_t)(lc == 3);
+    if (on && lc >= 3 && lc <= 7) {
+        rc = tr_wiring_hit_switch(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    if (sim->world.tile_entities_te_logic_sensor_in_update_loop)
+        return WU_UNIMP(sim, 348, "TELogicSensor.Kill in the update loop (markedIDsForRemoval)");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+    te_dict_remove(bypos, k);
+    if (byid && byid->kind == TR_CK_KIND_DICT) {
+        for (q = 0; q < byid->n; q++) {
+            tr_ck_value_t *key = &byid->u.dict.keys[q];
+            if (key->kind == TR_CK_KIND_I32 && key->u.i32 == id) {
+                te_dict_remove(byid, q);
+                break;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* TETrainingDummy.Update (TETrainingDummy.cs 40-66). The training-dummy
+ * player boxes take active players only.
+ * TETrainingDummy.Activate GameContent/Tile_Entities/TETrainingDummy.cs 147-156
+ * TETrainingDummy.Deactivate GameContent/Tile_Entities/TETrainingDummy.cs 158-166 */
+static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px, int16_t py)
+{
+    tr_ck_value_t *npcv = te_field(te, "npc");
+    int32_t npc_slot, i, slot = -1;
+    int32_t rx, ry, rw, rh;
+    int hit = 0;
+    int rc;
+
+    if (!npcv || npcv->kind != TR_CK_KIND_I32)
+        return WU_UNIMP(sim, 40, "TETrainingDummy.npc missing (TETrainingDummy.cs:40)");
+    npc_slot = npcv->u.i32;
+    if (npc_slot != -1) {
+        tr_tick_npc_t *n;
+        if (npc_slot < 0 || npc_slot >= sim->npc_count || npc_slot >= TR_TICK_SIM_NPC_CAP)
+            return WU_UNIMP(sim, 48, "TETrainingDummy.npc slot %d", (int)npc_slot);
+        n = &sim->npcs[npc_slot];
+        if (!n->active || n->type != 488 || n->ai[0] != (float)px || n->ai[1] != (float)py) {
+            n->active = 0; /* Deactivate */
+            npcv->u.i32 = -1;
+            te_sync_field(sim, te, "npc");
+        }
+        return TR_TICK_OK;
+    }
+    /* new Rectangle(0, 0, 32, 48).Inflate(1600, 1600), then offset. */
+    rx = px * 16 - 1600;
+    ry = py * 16 - 1600;
+    rw = 32 + 3200;
+    rh = 48 + 3200;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        if (!p->active)
+            continue;
+        if (rect_hit((int32_t)p->position.x, (int32_t)p->position.y, p->width, p->height,
+                     rx, ry, rw, rh)) {
+            hit = 1;
+            break;
+        }
+    }
+    /* FillPlayerHitboxes (TETrainingDummy.cs 68-79): active players. */
+    if (!sim->world.tile_entities_te_training_dummy_player_box_filled) {
+        static int32_t td_hint2 = -1;
+        tr_ck_value_t *tdb = wu_section_field(
+            sim, 0, "Terraria.GameContent.Tile_Entities.TETrainingDummy.playerBox", &td_hint2);
+        int32_t n = 0;
+        pb_pool_t *tp = pb_pool(sim, TR_WPOOL_TD_PB);
+        if (!tp)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TETrainingDummy.playerBox pool");
+        if (!tdb || tdb->kind != TR_CK_KIND_DICT)
+            return WU_UNIMP(sim, 68, "TETrainingDummy.playerBox missing");
+        for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP
+                    && n < TR_TICK_CS_MAX_PLAYERS; i++) {
+            const tr_tick_player_t *p = &sim->players[i];
+            if (!p->active)
+                continue;
+            tp->keys[n].kind = TR_CK_KIND_I32;
+            tp->keys[n].u.i32 = i;
+            tp->vals[n].kind = TR_CK_KIND_RECT;
+            tp->vals[n].u.rect.x = (int32_t)p->position.x;
+            tp->vals[n].u.rect.y = (int32_t)p->position.y;
+            tp->vals[n].u.rect.w = p->width;
+            tp->vals[n].u.rect.h = p->height;
+            n++;
+        }
+        tdb->n = n;
+        tp->n = n;
+        tdb->u.dict.keys = tp->keys;
+        tdb->u.dict.vals = tp->vals;
+        sim->world.tile_entities_te_training_dummy_player_box_filled = 1;
+    }
+    if (!hit)
+        return TR_TICK_OK;
+    rc = tr_npc_new(sim, px * 16 + 16, py * 16 + 48, 488, 100, 0.f, 0.f, 0.f, 0.f, 255, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0 && slot < sim->npc_count && slot < TR_TICK_SIM_NPC_CAP) {
+        sim->npcs[slot].ai[0] = (float)px;
+        sim->npcs[slot].ai[1] = (float)py;
+        sim->npcs[slot].net_update = 1;
+    }
+    npcv->u.i32 = slot;
+    te_sync_field(sim, te, "npc");
+    return TR_TICK_OK;
+}
+
+/* TELogicSensor.Update / GetState / ChangeState (TELogicSensor.cs 102-136,
+ * 196-247). logicCheck: 1 Day, 2 Night, 3 PlayerAbove, 4 Water, 5 Lava,
+ * 6 Honey, 7 Liquid (TELogicSensor.LogicCheckType). */
+static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px, int16_t py)
+{
+    tr_world_t *w = wu_w(sim);
+    tr_ck_value_t *lcv = te_field(te, "logicCheck");
+    tr_ck_value_t *onv = te_field(te, "On");
+    tr_ck_value_t *cdv = te_field(te, "CountedData");
+    int32_t lc, on, cd, i;
+    int state = 0;
+    pb_pool_t *lp = pb_pool(sim, TR_WPOOL_LOGIC_PB);
+
+    if (!lp)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TELogicSensor.playerBox pool");
+    if (!te_int(lcv, &lc) || !te_int(onv, &on) || !onv || onv->kind != TR_CK_KIND_BOOL)
+        return WU_UNIMP(sim, 102, "TELogicSensor fields (TELogicSensor.cs:102)");
+    switch (lc) {
+    case 1: state = sim->world.day_time != 0; break;
+    case 2: state = sim->world.day_time == 0; break;
+    case 3:
+        for (i = 0; i < lp->n; i++) {
+            const tr_ck_value_t *r = &lp->vals[i];
+            if (rect_hit(r->u.rect.x, r->u.rect.y, r->u.rect.w, r->u.rect.h,
+                         px * 16 - 32 - 1, py * 16 - 160 - 1, 82, 162)) {
+                state = 1;
+                break;
+            }
+        }
+        break;
+    case 4: case 5: case 6: case 7: {
+        size_t id;
+        int liq, lt;
+        if (!cdv || cdv->kind != TR_CK_KIND_I32)
+            return WU_UNIMP(sim, 223, "TELogicSensor.CountedData (TELogicSensor.cs:223)");
+        if (!wu_in_array(w, px, py))
+            return WU_UNIMP(sim, 210, "TELogicSensor tile out of world");
+        id = tr_tile_id(w, px, py);
+        liq = w->liquid[id].amount;
+        lt = w->liquid[id].flags & TR_LIQUID_TYPE_MASK;
+        state = liq != 0;
+        if (lt != 1 && lc == 5) state = 0;
+        if (lt != 2 && lc == 6) state = 0;
+        if ((lt == 2 || lt == 1) && lc == 4) state = 0;
+        if (!state && on) {
+            cd = cdv->u.i32;
+            if (cd == 0) cd = 15;
+            else if (cd > 0) cd--;
+            if (cdv->u.i32 != cd) {
+                cdv->u.i32 = cd;
+                te_sync_field(sim, te, "CountedData");
+            }
+            state = cd > 0;
+        }
+        break;
+    }
+    default: state = 0; break;
+    }
+    {
+        int change = 0, trip = 0;
+        if (lc == 1 || lc == 2) {
+            if (!on && state) { change = 1; trip = 1; }
+            else if (on && !state) { change = 1; trip = 0; }
+        } else if (lc >= 3 && lc <= 7) {
+            if (on != state) { change = 1; trip = 1; }
+        }
+        if (change) {
+            /* ChangeState: onState == On is false here, so SanityCheck runs. */
+            if (!wu_in_array(w, px, py) || !wu_active(w, px, py) || wu_type(w, px, py) != 423)
+                return WU_UNIMP(sim, 285, "TELogicSensor.SanityCheck Kill (TELogicSensor.cs:285)");
+            w->state[tr_tile_id(w, px, py)].frame_x = (int16_t)(state ? 18 : 0);
+            tr_tick_dirty_xy(px, py);
+            onv->b = (uint8_t)(state ? 1 : 0);
+            te_sync_field(sim, te, "On");
+            if (trip && sim->world.net_mode != 1) {
+                /* TELogicSensor.cs 132-133: tripPoints.Add(Position,
+                 * logicCheck == PlayerAbove). */
+                if (s_logic_trip_n >= TR_LOGIC_TRIP_CAP)
+                    return WU_UNIMP(sim, 133, "TELogicSensor.tripPoints over %d",
+                                    (int)TR_LOGIC_TRIP_CAP);
+                s_logic_trip_x[s_logic_trip_n] = px;
+                s_logic_trip_y[s_logic_trip_n] = py;
+                s_logic_trip_pa[s_logic_trip_n] = (uint8_t)(lc == 3);
+                s_logic_trip_n++;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* TileEntity.Update per entity. Item frames, weapon racks, mannequins, hat
+ * racks, plates and pylons keep the empty base Update (TileEntity.cs 72). */
+static int tile_entity_update(tr_tick_sim_t *sim, tr_ck_value_t *te)
+{
+    tr_ck_value_t *tv = te_field(te, "type");
+    tr_ck_value_t *pv = te_field(te, "Position");
+    int32_t t;
+    const tr_tick_world_t *g = &sim->world;
+
+    if (!te_int(tv, &t) || !pv || pv->kind != TR_CK_KIND_POINT16)
+        return WU_UNIMP(sim, 53001, "TileEntity type/Position");
+    if (t == g->tile_entities_te_training_dummy_my_entity_id)
+        return training_dummy_update(sim, te, pv->u.point16.x, pv->u.point16.y);
+    if (t == g->tile_entities_te_logic_sensor_my_entity_id)
+        return logic_sensor_update(sim, te, pv->u.point16.x, pv->u.point16.y);
+    if (t == g->tile_entities_te_item_frame_my_entity_id
+        || t == g->tile_entities_te_weapons_rack_my_entity_id
+        || t == g->tile_entities_te_display_doll_my_entity_id
+        || t == g->tile_entities_te_hat_rack_my_entity_id
+        || t == g->tile_entities_te_food_platter_my_entity_id
+        || t == g->tile_entities_te_teleportation_pylon_my_entity_id)
+        return TR_TICK_OK;
+    return WU_UNIMP(sim, 53001, "TileEntity.Update type %d (modded)", (int)t);
+}
+
 /* TELogicSensor.UpdateStartInternal WorldGen.cs:52999 / TELogicSensor.cs:55. */
 static int tile_entity_update_start_end(tr_tick_sim_t *sim)
 {
+    pb_pool_t *lpb;
     tr_ck_value_t *pb;
     tr_ck_value_t *byid;
     int32_t i, n = 0;
@@ -183,30 +586,64 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     sim->world.tile_entities_te_training_dummy_player_box_filled = 0;
     cap = sim->player_count;
     if (cap > TR_TICK_CS_MAX_PLAYERS) cap = TR_TICK_CS_MAX_PLAYERS;
-    memset(s_logic_pb_keys, 0, sizeof(s_logic_pb_keys));
-    memset(s_logic_pb_vals, 0, sizeof(s_logic_pb_vals));
+    lpb = pb_pool(sim, TR_WPOOL_LOGIC_PB);
+    if (!lpb)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TELogicSensor.playerBox pool");
+    memset(lpb->keys, 0, sizeof(lpb->keys));
+    memset(lpb->vals, 0, sizeof(lpb->vals));
     for (i = 0; i < cap; i++) {
         const tr_tick_player_t *p = &sim->players[i];
         if (!p->active || p->dead || p->ghost) continue;
-        s_logic_pb_keys[n].kind = TR_CK_KIND_I32;
-        s_logic_pb_keys[n].u.i32 = p->who_am_i;
-        s_logic_pb_vals[n].kind = TR_CK_KIND_RECT;
-        s_logic_pb_vals[n].u.rect.x = (int32_t)p->position.x;
-        s_logic_pb_vals[n].u.rect.y = (int32_t)p->position.y;
-        s_logic_pb_vals[n].u.rect.w = p->width;
-        s_logic_pb_vals[n].u.rect.h = p->height;
+        lpb->keys[n].kind = TR_CK_KIND_I32;
+        lpb->keys[n].u.i32 = p->who_am_i;
+        lpb->vals[n].kind = TR_CK_KIND_RECT;
+        lpb->vals[n].u.rect.x = (int32_t)p->position.x;
+        lpb->vals[n].u.rect.y = (int32_t)p->position.y;
+        lpb->vals[n].u.rect.w = p->width;
+        lpb->vals[n].u.rect.h = p->height;
         n++;
     }
     pb->n = n;
-    pb->u.dict.keys = s_logic_pb_keys;
-    pb->u.dict.vals = s_logic_pb_vals;
+    lpb->n = n;
+    s_logic_trip_n = 0;
+    pb->u.dict.keys = lpb->keys;
+    pb->u.dict.vals = lpb->vals;
     sim->world.tile_entities_te_logic_sensor_player_box_filled = 1;
-    byid = wu_section_field(sim, 3, "Terraria.DataStructures.TileEntity.ByID", &byid_hint);
-    if (byid && byid->kind == TR_CK_KIND_DICT && byid->n != 0)
-        return WU_UNIMP(sim, 53000, "TileEntity.ByID n=%d", byid->n);
+    /* TileEntity.UpdateStart DataStructures/TileEntity.cs 42-46 (the _UpdateStart handlers). */
+    /* TETrainingDummy.ClearBoxes (TETrainingDummy.cs 34-38). */
+    {
+        static int32_t td_hint = -1;
+        tr_ck_value_t *tdb = wu_section_field(
+            sim, 0, "Terraria.GameContent.Tile_Entities.TETrainingDummy.playerBox", &td_hint);
+        if (tdb && tdb->kind == TR_CK_KIND_DICT)
+            tdb->n = 0;
+    }
+    byid = wu_section_field(sim, 3, "TileEntity.ByID", &byid_hint);
     if (byid && byid->kind == TR_CK_KIND_LIST && byid->n != 0)
         return WU_UNIMP(sim, 53000, "TileEntity.ByID list n=%d", byid->n);
+    if (byid && byid->kind == TR_CK_KIND_DICT) {
+        /* foreach (TileEntity value in TileEntity.ByID.Values) value.Update()
+         * WorldGen.cs 53000-53002. */
+        for (i = 0; i < byid->n; i++) {
+            int rc = tile_entity_update(sim, &byid->u.dict.vals[i]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* TileEntity.UpdateEnd DataStructures/TileEntity.cs 48-52 (the _UpdateEnd handlers). */
+    /* TELogicSensor.UpdateEndInternal (TELogicSensor.cs 78-100). */
     sim->world.tile_entities_te_logic_sensor_in_update_loop = 0;
+    /* TELogicSensor.cs 81-89: HitSwitch each trip point with
+     * blockPlayerTeleportationForOneIteration set for PlayerAbove ones. */
+    for (i = 0; i < s_logic_trip_n; i++) {
+        int rc;
+        sim->world.wiring_block_player_teleportation_for_one_iteration = s_logic_trip_pa[i];
+        rc = tr_wiring_hit_switch(sim, s_logic_trip_x[i], s_logic_trip_y[i]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    s_logic_trip_n = 0;
     return TR_TICK_OK;
 }
 
@@ -374,6 +811,36 @@ static int plant_alch(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+/* Player.FindClosest(Position, Width, Height) Player.cs 3342-3363. */
+static int32_t find_closest_player(const tr_tick_sim_t *sim, tr_vec2_t pos,
+                                   int32_t width, int32_t height)
+{
+    int32_t result = 0;
+    int32_t k;
+    float best = -1.0f;
+    float cx = pos.x + (float)(width / 2);
+    float cy = pos.y + (float)(height / 2);
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        if (sim->players[k].active) {
+            result = k;
+            break;
+        }
+    }
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        const tr_tick_player_t *q = &sim->players[k];
+        float d;
+        if (!q->active || q->dead)
+            continue;
+        d = fabsf(q->position.x + (float)(q->width / 2) - cx)
+            + fabsf(q->position.y + (float)(q->height / 2) - cy);
+        if (best == -1.0f || d < best) {
+            best = d;
+            result = k;
+        }
+    }
+    return result;
+}
+
 static int update_world_inner(tr_tick_sim_t *sim)
 {
     int wall_dist = 3;
@@ -421,13 +888,16 @@ static int update_world_inner(tr_tick_sim_t *sim)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount");
     if (skip > 1) {
         tprof_begin(TPROF_LIQUID);
-        rc = tr_liquid_update_liquid(sim);
+        /* Oracle arena.liquid = 0: the call is skipped, skipCount still
+         * resets (sim->arena_liquid_off, tick_tape / tick_env). */
+        rc = sim->arena_liquid_off ? TR_TICK_OK : tr_liquid_update_liquid(sim);
         tprof_end(TPROF_LIQUID);
         if (rc != TR_TICK_OK) return rc;
         if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, 0) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount reset");
     }
 
+    /* WorldGen.GetWorldUpdateRate WorldGen.cs 53138-53145 (inlined above). */
     world_update_rate = get_world_update_rate(sim);
     if (world_update_rate == 0)
         return TR_TICK_OK;
@@ -521,10 +991,52 @@ static int update_world_inner(tr_tick_sim_t *sim)
         int32_t m;
         for (m = 0; m < sim->world.world_event_updates; m++) {
             double n7 = (double)sim->world.max_tiles_x / 4200.0;
-            n7 *= 1.0; /* Star.starfallBoost skipped in schema; default 1. */
+            int32_t num9, num10, num11, slot;
+            float num14, num15, num16;
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+            int solid;
+            n7 *= (double)sim->starfall_boost;
             if (!((double)wu_main(sim, 8000, 53090u) < 10.0 * n7))
                 continue;
-            return WU_UNIMP(sim, 53090, "falling star");
+            /* WorldGen.cs 53093-53122: falling star spawner projectile 720. */
+            num9 = (wu_main(sim, sim->world.max_tiles_x - 50, 53094u) + 100) * 16;
+            num10 = wu_main(sim, (int32_t)((double)sim->world.max_tiles_y * 0.05), 53096u) * 16;
+            pos.x = (float)num9;
+            pos.y = (float)num10;
+            num11 = -1;
+            /* WorldGen.cs 53099-53107: in expert mode one star in 15 aims
+             * at the closest surface player that is not AFK. */
+            if (tr_main_expert_mode(sim) && wu_main(sim, 15, 53100u) == 0) {
+                int32_t num12 = find_closest_player(sim, pos, 1, 1);
+                const tr_tick_player_t *pl = &sim->players[num12];
+                if ((double)pl->position.y < sim->world.world_surface * 16.0
+                    && pl->afk_counter < 3600) {
+                    int32_t num13 = wu_main_range(sim, 1, 640, 53103u);
+                    pos.x = pl->position.x
+                        + (float)wu_main_range(sim, -num13, num13 + 1, 53103u);
+                    num11 = num12;
+                }
+            }
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            solid = tr_collision_solid_collision(&ctx, pos, 16, 16);
+            if (solid < 0)
+                return WU_UNIMP(sim, 53109, "falling star SolidCollision");
+            if (solid)
+                continue;
+            num14 = (float)wu_main_range(sim, -100, 101, 53110u);
+            num15 = (float)(wu_main(sim, 200, 53111u) + 100);
+            num16 = (float)sqrt((double)(num14 * num14 + num15 * num15));
+            num16 = 12.0f / num16;
+            num14 *= num16;
+            num15 *= num16;
+            rc = tr_projectile_new(sim, pos.x, pos.y, num14, num15, 720, 0, 0.0f,
+                                   sim->world.my_player, 0.0f, (float)num11, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -789,6 +1301,24 @@ __attribute__((weak)) int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i,
+                                                    int32_t j, int32_t type,
+                                                    int mute, int forced,
+                                                    int32_t plr, int32_t style,
+                                                    int *placed)
+{
+    (void)i;
+    (void)j;
+    (void)type;
+    (void)mute;
+    (void)forced;
+    (void)plr;
+    (void)style;
+    if (placed)
+        *placed = 0;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i,
                                              int32_t j, int32_t type,
                                              int mute, int forced,
@@ -869,6 +1399,15 @@ __attribute__((weak)) int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim,
                                                            int32_t x, int32_t y)
 {
     (void)tree_tile_type;
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+/* Defined in tick_worldgen.c; weak for test binaries without it. */
+__attribute__((weak)) int tr_tick_tree_grow_fx_check(tr_tick_sim_t *sim, int32_t x,
+                                                     int32_t y)
+{
     (void)x;
     (void)y;
     return tick_wg_unlinked(sim);

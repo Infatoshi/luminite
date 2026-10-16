@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 24551-24738. Census ai_styles.json style=64 Firefly.
  * FindFrame: NPC.cs 55228-55252 (types 355, 358, 654, 677). */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -283,8 +284,12 @@ static int type_677_bounds_and_flee(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             float nx;
             float ny;
             float num1023 = 2.0f;
-            zero_x /= num1020;
-            zero_y /= num1020;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            {
+                float inv_div = 1.0f / num1020;
+                zero_x *= inv_div;
+                zero_y *= inv_div;
+            }
             zero_x *= num1023;
             zero_y *= num1023;
             npc->velocity.x += zero_x;
@@ -304,8 +309,23 @@ static int type_677_bounds_and_flee(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
 static int glow_timer(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* NPC.cs 24666-24687. Lighting.AddLight is presentation; skipped. */
+    /* NPC.cs 24666-24687. */
     if (npc->local_ai[2] > 0.0f) {
+        if (npc->local_ai[2] > 3.0f) {
+            /* NPC.cs 24667-24676. */
+            int32_t i3 = (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16;
+            int32_t j3 = (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16;
+            float s = npc->scale;
+            int lrc;
+            if (npc->type == 358)
+                lrc = tr_light_add(sim, i3, j3, 0.10124999f * s, 0.21374999f * s, 0.225f * s);
+            else if (npc->type == 654)
+                lrc = tr_light_add(sim, i3, j3, 0.225f * s, 0.105000004f * s, 0.060000002f * s);
+            else
+                lrc = tr_light_add(sim, i3, j3, 0.109500006f * s, 0.15f * s, 0.0615f * s);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         npc->local_ai[2] -= 1.0f;
         return TR_TICK_OK;
     }
@@ -478,7 +498,7 @@ int tr_npc_ai_style_064(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return rc;
 
     if (npc->collide_x) {
-        num1008 = (!(npc->velocity.x < 0.0f)) ? (0.0f - fabsf(num1008)) : fabsf(num1008);
+        num1008 = (!(npc->velocity.x < 0.0f)) ? tr_zero_minus_abs_f(num1008) : fabsf(num1008);
         npc->velocity.x *= -0.2f;
     }
 
@@ -505,10 +525,12 @@ int tr_npc_find_frame_style64(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style64_supported_type(type)) {

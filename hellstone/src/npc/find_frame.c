@@ -7,8 +7,32 @@
 #include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
+#include "terraria/tables/texture_sizes.h"
 
 #include <math.h>
+
+int tr_npc_frame_height(tr_tick_sim_t *sim, int32_t type, int32_t *num)
+{
+    int32_t w;
+    int32_t h;
+    int32_t count;
+
+    /* NPC.FindFrame NPC.cs 50539-50544: TextureAssets.Npc[type].Height() /
+     * Main.npcFrameCount[type] on a client, 1 under dedServ. */
+    *num = 1;
+    if (sim->world.ded_serv)
+        return TR_TICK_OK;
+    if (type < 0 || type >= 688 || !tr_npc_texture_size(type, &w, &h))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame no NPC texture type %d NPC.cs 50540",
+                                (int)type);
+    count = sim->world.npc_frame_count[type];
+    if (count <= 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "npcFrameCount[%d] = %d NPC.cs 50543", (int)type, (int)count);
+    *num = h / count;
+    return TR_TICK_OK;
+}
 
 int tr_npc_find_frame_owned(int32_t type)
 {
@@ -197,10 +221,12 @@ int tr_npc_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     rc = vanilla_find_frame(sim, npc, num);
     npc->position.x -= npc->net_offset.x;

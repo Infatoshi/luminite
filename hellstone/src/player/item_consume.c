@@ -7,16 +7,21 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/fishing.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/tick_worldgen.h"
 #include "world_update_priv.h"
+
+#include "terraria/world/dust_update.h"
 
 #include <math.h>
 #include <string.h>
@@ -50,52 +55,34 @@ static int32_t total_use_time(const tr_tick_item_t *it)
     return t;
 }
 
-static int drink_particle_count(int32_t type)
-{
-    /* ItemID.Sets.DrinkParticleColors ItemID.cs 843. Length-3 vanilla drinks. */
-    switch (type) {
-    case 28:
-    case 110:
-    case 290:
-    case 1354:
-    case 1990:
-        return 3;
-    default:
-        return 0;
-    }
-}
+#include "drink_colors.inc"
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+static const tr_drink_colors_t *drink_entry(int32_t type)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
+    size_t i;
+    for (i = 0; i < sizeof(k_drink_colors) / sizeof(k_drink_colors[0]); i++)
+        if (k_drink_colors[i].type == type)
+            return &k_drink_colors[i];
     return NULL;
 }
 
-static int dust_set_pos_vel_fade(tr_ck_value_t *slot, float px, float py,
+static int drink_particle_count(int32_t type)
+{
+    /* ItemID.Sets.DrinkParticleColors[type].Length (ItemID.cs). */
+    const tr_drink_colors_t *e = drink_entry(type);
+    return e ? e->n : 0;
+}
+
+static int dust_set_pos_vel_fade(tr_tick_dust_t *slot, float px, float py,
                                  float vx, float vy)
 {
-    tr_ck_value_t *p;
-    tr_ck_value_t *v;
-    tr_ck_value_t *f;
-
-    p = ck_obj_field(slot, "position");
-    v = ck_obj_field(slot, "velocity");
-    f = ck_obj_field(slot, "fadeIn");
-    if (!p || p->kind != TR_CK_KIND_VEC2 || !v || v->kind != TR_CK_KIND_VEC2)
+    if (!slot)
         return -1;
-    p->u.vec2.x = px;
-    p->u.vec2.y = py;
-    v->u.vec2.x = vx;
-    v->u.vec2.y = vy;
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 0.0f;
+    slot->position_x = px;
+    slot->position_y = py;
+    slot->velocity_x = vx;
+    slot->velocity_y = vy;
+    slot->fade_in = 0.0f;
     return 0;
 }
 
@@ -249,7 +236,7 @@ static void limit_point(const tr_tick_player_t *p, float *px, float *py)
     *py = cy + dy * num3;
 }
 
-static int solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     uint16_t t;
@@ -366,9 +353,9 @@ static void find_sentry_resting_spot(tr_tick_sim_t *sim, const tr_tick_player_t 
         break;
     }
     max_y = sim->world.max_tiles_y - 10;
-    while (i < max_y && !solid_tile2(sim, num, i)
-           && !solid_tile2(sim, num - 1, i)
-           && !solid_tile2(sim, num + 1, i))
+    while (i < max_y && !tr_player_solid_tile2(sim, num, i)
+           && !tr_player_solid_tile2(sim, num - 1, i)
+           && !tr_player_solid_tile2(sim, num + 1, i))
         i++;
     i++;
     i--;
@@ -472,157 +459,39 @@ static void vec_rotated_by(float *x, float *y, float radians)
     float nx;
     float ny;
 
-    c = cosf(radians);
-    s = sinf(radians);
+    c = (float)cos((double)radians); /* Utils.RotatedBy: double Math.Cos */
+    s = (float)sin((double)radians);
     nx = *x * c - *y * s;
     ny = *x * s + *y * c;
     *x = nx;
     *y = ny;
 }
 
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+/* Typed Main.dust: NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
+    return tr_npc_dust_obj(sim, index);
 }
 
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+static int dust_is_active(const tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int ck_set_rect(tr_ck_value_t *obj, const char *name, int32_t x, int32_t y,
-                       int32_t w, int32_t h)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_RECT)
-        return -1;
-    f->u.rect.x = x;
-    f->u.rect.y = y;
-    f->u.rect.w = w;
-    f->u.rect.h = h;
-    return 0;
-}
-
-static int ck_set_color(tr_ck_value_t *obj, const char *name, uint8_t r, uint8_t g,
-                        uint8_t b, uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
-static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || !arr->u.seq.items)
-        return NULL;
-    if (index < 0 || index >= arr->n)
-        return NULL;
-    if (arr->u.seq.items[index].kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    return &arr->u.seq.items[index];
-}
-
-static int dust_is_active(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
+    return obj && obj->active;
 }
 
 static int drink_color(int32_t type, int32_t idx, uint8_t *r, uint8_t *g,
                        uint8_t *b)
 {
-    /* ItemID.Sets.DrinkParticleColors ItemID.cs 843. */
-    static const uint8_t k28[3][3] = {
-        {164, 16, 47}, {246, 34, 79}, {255, 95, 129}
-    };
-    static const uint8_t k110[3][3] = {
-        {16, 45, 152}, {11, 61, 245}, {93, 127, 255}
-    };
-    static const uint8_t k290[3][3] = {
-        {83, 137, 13}, {100, 164, 16}, {134, 230, 10}
-    };
-    static const uint8_t k1354[3][3] = {
-        {235, 36, 1}, {255, 127, 39}, {255, 203, 83}
-    };
-    static const uint8_t k1990[3][3] = {
-        {254, 254, 254}, {214, 232, 240}, {234, 242, 246}
-    };
-    const uint8_t (*row)[3];
-
-    if (idx < 0 || idx > 2)
+    /* ItemID.Sets.DrinkParticleColors[type][idx]. */
+    const tr_drink_colors_t *e = drink_entry(type);
+    if (!e || idx < 0 || idx >= e->n)
         return -1;
-    if (type == 28)
-        row = k28;
-    else if (type == 110)
-        row = k110;
-    else if (type == 290)
-        row = k290;
-    else if (type == 1354)
-        row = k1354;
-    else if (type == 1990)
-        row = k1990;
-    else
-        return -1;
-    *r = row[idx][0];
-    *g = row[idx][1];
-    *b = row[idx][2];
+    *r = e->rgb[idx][0];
+    *g = e->rgb[idx][1];
+    *b = e->rgb[idx][2];
     return 0;
 }
 
-static int dust_fill_new(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+static int dust_fill_new(tr_tick_sim_t *sim, tr_tick_dust_t *dust, int32_t index,
                          float pos_x, float pos_y, int32_t width, int32_t height,
                          int32_t type, float speed_x, float speed_y,
                          int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
@@ -642,21 +511,25 @@ static int dust_fill_new(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
         num2 = 5;
     if (num3 < 5)
         num3 = 5;
-    ck_set_f32(dust, "fadeIn", 0.0f);
-    ck_set_bool(dust, "active", 1);
-    ck_set_i32(dust, "type", type);
-    ck_set_bool(dust, "noGravity", 0);
-    ck_set_color(dust, "color", cr, cg, cb, ca);
-    ck_set_i32(dust, "alpha", alpha);
+    dust->fade_in = 0.0f;
+    dust->active = 1;
+    dust->type = type;
+    dust->no_gravity = 0;
+    dust->color_r = cr;
+    dust->color_g = cg;
+    dust->color_b = cb;
+    dust->color_a = ca;
+    dust->alpha = alpha;
     fx = tr_rng_next_max(&sim->main_rand, num2 - 4, 161u);
     fy = tr_rng_next_max(&sim->main_rand, num3 - 4, 161u);
-    ck_set_vec2(dust, "position", pos_x + (float)fx + 4.0f,
-                pos_y + (float)fy + 4.0f);
+    dust->position_x = pos_x + (float)fx + 4.0f;
+    dust->position_y = pos_y + (float)fy + 4.0f;
     vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.1f
         + speed_x;
     vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.1f
         + speed_y;
-    ck_set_vec2(dust, "velocity", vx, vy);
+    dust->velocity_x = vx;
+    dust->velocity_y = vy;
     fy = 10 * tr_rng_next_max(&sim->main_rand, 3, 161u);
     fx = 10 * type;
     num4 = type;
@@ -665,16 +538,19 @@ static int dust_fill_new(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
         fx -= 1000;
         fy += 30;
     }
-    ck_set_rect(dust, "frame", fx, fy, 8, 8);
-    ck_set_bool(dust, "noLightEmittence", 0);
-    ck_set_f32(dust, "rotation", 0.0f);
+    dust->frame_x = fx;
+    dust->frame_y = fy;
+    dust->frame_w = 8;
+    dust->frame_h = 8;
+    dust->no_light_emittence = 0;
+    dust->rotation = 0.0f;
     sc = 1.0f
         + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.01f;
     sc *= scale;
-    ck_set_f32(dust, "scale", sc);
-    ck_set_bool(dust, "noLight", 0);
-    ck_set_bool(dust, "firstFrame", 1);
-    ck_set_i32(dust, "dustIndex", index);
+    dust->scale = sc;
+    dust->no_light = 0;
+    dust->first_frame = 1;
+    dust->dust_index = index;
     return TR_TICK_OK;
 }
 
@@ -685,7 +561,7 @@ static int dust_new_drink(tr_tick_sim_t *sim, float pos_x, float pos_y,
 {
     int32_t i;
     int32_t maxd;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     int rc;
 
     /* Dust.NewDust Dust.cs 144-195 then NewDustPerfect 99-105. */
@@ -769,12 +645,6 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     float dy;
 
     /* Player.MouthPosition Player.cs 2884. */
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouthPosition sleeping Player.cs:2944");
-    if (p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MouthPosition sitting Player.cs:2959");
     if (p->mount.active && !tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED MouthPosition mount type %d Player.cs:2886",
@@ -797,6 +667,8 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     cy = p->position.y + 21.0f + hitbox;
     /* RotatedRelativePoint addGfxOffY false. Player.cs 2941. */
     num = p->full_rotation;
+    if (p->sleeping.is_sleeping)
+        num = 0.0f;
     vx = p->position.x + (float)(p->width / 2);
     vy = p->position.y + (float)p->height + p->gfx_off_y;
     num2 = tr_mount_player_offset(p) / 2 + 4;
@@ -815,10 +687,82 @@ static int mouth_position(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     vec_rotated_by(&dx, &dy, num);
     cx = vx + dx + v2x;
     cy = vy + dy + v2y;
+    if (p->sleeping.is_sleeping) {
+        /* GetSleepingOffsetInfo PlayerSleepingHelper.cs 27-33. */
+        cx += p->sleeping.visual_offset_of_bed_base.x * (float)p->direction;
+        cy += p->sleeping.visual_offset_of_bed_base.y * p->grav_dir
+            + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+    }
+    if (p->sitting.is_sitting) {
+        /* GetSittingOffsetInfo PlayerSittingHelper.cs 16-28. */
+        float seat = -4.0f + (float)(int32_t)p->sitting.offset_for_seat.y;
+        cx += (float)(p->sitting.sitting_index * p->direction * 8)
+            + p->sitting.offset_for_seat.x * (float)p->direction;
+        cy += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+            + p->sitting.offset_for_seat.y * p->grav_dir + seat;
+    }
     vec_rotated_by(&spin_x, &spin_y, p->full_rotation);
     *mx = cx + spin_x;
     *my = cy + spin_y;
     return TR_TICK_OK;
+}
+
+int tr_npc_any_danger(const tr_tick_sim_t *sim, int ignore_pillars)
+{
+    /* NPC.AnyDanger(quickBossNPCCheck: false) NPC.cs. */
+    int32_t i;
+
+    if (!ignore_pillars && sim->world.npc_moon_lord_countdown > 0)
+        return 1;
+    if (sim->world.invasion_type > 0)
+        return 1;
+    if (sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
+        return 1;
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+
+        if (!n->active || (!n->boss && !tr_npc_sets_danger_that_prevents_other_dangers(n->type)))
+            continue;
+        if (ignore_pillars
+            && (n->type == 422 || n->type == 493 || n->type == 507 || n->type == 517))
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+int tr_npc_anyone_near_cultists(const tr_tick_sim_t *sim)
+{
+    /* NPC.AnyoneNearCultists NPC.cs: Utils.CenteredRectangle(cultist
+     * Center, 2500x1500) against a 2500x1500 box on each active player. */
+    int32_t i;
+    int32_t num = -1;
+    int32_t rx, ry;
+    const tr_tick_npc_t *c;
+
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == 437) {
+            num = i;
+            break;
+        }
+    }
+    if (num < 0)
+        return 0;
+    c = &sim->npcs[num];
+    rx = (int32_t)(c->position.x + (float)(c->width / 2) - 1250.0f);
+    ry = (int32_t)(c->position.y + (float)(c->height / 2) - 750.0f);
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        int32_t px, py;
+
+        if (!pl->active)
+            continue;
+        px = (int32_t)(pl->position.x + (float)(pl->width / 2)) - 1250;
+        py = (int32_t)(pl->position.y + (float)(pl->height / 2)) - 750;
+        if (rx < px + 2500 && px < rx + 2500 && ry < py + 1500 && py < ry + 1500)
+            return 1;
+    }
+    return 0;
 }
 
 int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1025,13 +969,11 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         flag = 0;
     if (it->type == 4271 && (sim->world.day_time || sim->world.blood_moon))
         flag = 0;
-    if (it->type == 3601) {
-        if (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode)
-            flag = 0;
-        else
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CheckCanUse Celestial Sigil AnyDanger Player.cs:42849");
-    }
+    /* Player.cs 42849. */
+    if (it->type == 3601
+        && (!sim->world.npc_downed_golem_boss || !sim->world.hard_mode
+            || tr_npc_any_danger(sim, 0) || tr_npc_anyone_near_cultists(sim)))
+        flag = 0;
     if (!tr_npc_summon_item_check(sim, it->type))
         flag = 0;
     if (shoot == 17 && flag && p->who_am_i == sim->world.my_player
@@ -1060,10 +1002,20 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (tr_item_sets_has_aprojectile_that_has_ausability_check(it->type))
         flag = check_usability_of_projectiles(sim, p, flag);
     if (shoot == 17 && flag && p->who_am_i == sim->world.my_player) {
-        if (dirt_rod_target(sim, num2, num3))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CheckCanUse dirt rod KillTile Player.cs:42872");
-        flag = 0;
+        /* Player.cs 42870-42884 (npc-combat lane): KillTile(noItem: true);
+         * the rod only fires when the tile is gone. */
+        if (dirt_rod_target(sim, num2, num3)) {
+            const tr_world_t *w;
+
+            rc = tr_tick_kill_tile_noitem(sim, num2, num3);
+            if (rc != TR_TICK_OK)
+                return rc;
+            w = wu_wc(sim);
+            if (wu_in_array(w, num2, num3) && wu_active(w, num2, num3))
+                flag = 0;
+        } else {
+            flag = 0;
+        }
     }
     rc = tr_player_item_has_ammo(sim, p, it, flag, &ammo_ok);
     if (rc != TR_TICK_OK)
@@ -1102,10 +1054,27 @@ int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * Additive/Multiplicative/Base/Flat are 0, so ApplyTo is 0 and the
      * delay is not applied. Player.cs 42599 / StatModifier.cs 121. */
     actual = (int32_t)(((float)base_delay + 0.0f) * 0.0f * 0.0f + 0.0f);
+    if (sim->player_update_full) {
+        /* Full Player.Update sets PotionDelayModifier = StatModifier.Default
+         * each tick (Player.cs:21271), times 0.75 with pStone. */
+        float pm = sim->potion_delay_mult[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        if (pm == 0.0f)
+            pm = 1.0f; /* restored: StatModifier.Default */
+        actual = (int32_t)(((float)base_delay + 0.0f) * 1.0f * pm + 0.0f);
+    }
     if (actual <= 0)
         return TR_TICK_OK;
     p->potion_delay = actual;
-    return tr_player_item_add_buff(sim, p, TR_BUFF_POTION_SICKNESS, p->potion_delay);
+    {
+        int rc = tr_player_item_add_buff(sim, p, TR_BUFF_POTION_SICKNESS, p->potion_delay);
+
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Player.cs 42607-42608. */
+    if (it->type == TR_ITEM_MUSHROOM)
+        return tr_player_try_to_reset_hunger(sim, p);
+    return TR_TICK_OK;
 }
 
 static int combat_text_heal(tr_tick_sim_t *sim, const tr_tick_player_t *p)
@@ -1120,7 +1089,7 @@ static int combat_text_heal(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs 42. netMode 0 so the slot writes
      * run; combatText is schema-skipped (presentation). The two Next
      * draws still happen. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;
@@ -1237,7 +1206,7 @@ int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player
     uint8_t cb;
     uint8_t ca;
     float scale;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     int rc;
 
     /* ItemCheck_EmitDrinkParticles Player.cs 36413. NextVector2Square /
@@ -1262,8 +1231,8 @@ int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player
         * ((float)d2 * 2.0f - 1.0f);
     sx = (float)p->direction * 0.1f;
     sy = (0.0f - p->grav_dir) * 0.1f;
-    c = cosf(ang);
-    s = sinf(ang);
+    c = (float)cos((double)ang); /* RotatedBy: double Math.Cos */
+    s = (float)sin((double)ang);
     vx = 1.3f * (sx * c - sy * s);
     vy = 1.3f * (sx * s + sy * c);
     scale = 0.8f + 0.2f * (float)nscale;
@@ -1303,7 +1272,7 @@ int tr_player_item_apply_pet_buffs(tr_tick_sim_t *sim, const tr_tick_player_t *p
     int32_t num;
     int32_t i;
 
-    /* ItemCheck_ApplyPetBuffs Player.cs 43450. */
+    /* ItemCheck_ApplyPetBuffs Player.cs 43454-43655. */
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
     mut = (tr_tick_player_t *)p;

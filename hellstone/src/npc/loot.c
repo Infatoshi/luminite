@@ -8,9 +8,15 @@
 
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tile_query.h"
 
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/world/coin_revenge.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
@@ -151,20 +157,14 @@ static int excluded_from_death_tally(const tr_tick_npc_t *npc)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
-    if (sim->world.get_good_world)
-        return 1;
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int master_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.masterMode. Classic fixtures: false. */
-    if (sim->world.override_for_master_mode)
-        return 1;
-    return 0;
+    /* Main.masterMode. Main.cs 2644-2656. */
+    return tr_npc_master_mode(sim);
 }
 
 static float f32_from_u32(uint32_t bits)
@@ -331,6 +331,25 @@ static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             sim->items[slot].color = npc->color;
         }
     }
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        tr_tick_item_t *it = &sim->items[slot];
+
+        if (type == 23 && sim->world.remix_world && npc->type == 59) {
+            it->color.r = 255; it->color.g = 127; it->color.b = 0; it->color.a = 255;
+        }
+        if (type == 319) {
+            /* Sand Shark fins. CommonCode.cs 126-143. */
+            static const uint8_t k_fin[4][3] = {
+                { 189, 148, 96 }, { 112, 85, 89 }, { 145, 27, 40 }, { 158, 113, 164 }
+            };
+            int32_t f = npc->net_id - 542;
+
+            if (f >= 0 && f < 4) {
+                it->color.r = k_fin[f][0]; it->color.g = k_fin[f][1];
+                it->color.b = k_fin[f][2]; it->color.a = 255;
+            }
+        }
+    }
     if (out_slot)
         *out_slot = slot;
     return TR_TICK_OK;
@@ -344,8 +363,11 @@ static int drop_item_from_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t x;
     int32_t y;
 
-    x = tr_f32_to_i32(npc->position.x + (float)npc->width / 2.0f);
-    y = tr_f32_to_i32(npc->position.y + (float)npc->height / 2.0f);
+    /* npc.Hitbox is the int rectangle, so the center is (int)X + w / 2f. */
+    x = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.x)
+                      + (float)npc->width / 2.0f);
+    y = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.y)
+                      + (float)npc->height / 2.0f);
     return drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1, NULL);
 }
 
@@ -782,25 +804,16 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                         const tr_tick_player_t *pl, int32_t rule, int *state);
 
-static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                           const tr_tick_player_t *pl, int32_t rule,
-                           int scale_luck, int *state)
+static int common_drop_params(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                              const tr_tick_player_t *pl, int32_t item,
+                              int32_t num, int32_t den, int32_t amin,
+                              int32_t amax, int scale_luck, int *state)
 {
-    int32_t den;
-    int32_t num;
-    int32_t amin;
-    int32_t amax;
-    int32_t item;
     int32_t roll = 0;
     int32_t stack;
     int rc;
 
     /* CommonDrop.TryDroppingItem CommonDrop.cs 32 / NotScaling 15. */
-    den = tr_npc_drops_rule_chance_denominator(rule);
-    num = tr_npc_drops_rule_chance_numerator(rule);
-    amin = tr_npc_drops_rule_amount_dropped_minimum(rule);
-    amax = tr_npc_drops_rule_amount_dropped_maximum(rule);
-    item = tr_npc_drops_rule_item_id(rule);
     if (den <= 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented CommonDrop denominator CommonDrop.cs 35");
@@ -821,6 +834,18 @@ static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     *state = DROP_FAILED_ROLL;
     return TR_TICK_OK;
+}
+
+static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                           const tr_tick_player_t *pl, int32_t rule,
+                           int scale_luck, int *state)
+{
+    return common_drop_params(sim, npc, pl, tr_npc_drops_rule_item_id(rule),
+                              tr_npc_drops_rule_chance_numerator(rule),
+                              tr_npc_drops_rule_chance_denominator(rule),
+                              tr_npc_drops_rule_amount_dropped_minimum(rule),
+                              tr_npc_drops_rule_amount_dropped_maximum(rule),
+                              scale_luck, state);
 }
 
 static int try_one_from_options(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -1362,6 +1387,46 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             cls);
 }
 
+static int drop_items_slime_net_id(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                   const tr_tick_player_t *pl)
+{
+    /* The drop dump has rows 0..687 only. Net ids get their type's rules
+     * (RegisterToNPC propagates, ItemDropDatabase.cs 57-64) except the
+     * slime variants: ItemDropDatabase.cs 1172-1215 removes Gel 1-2 and
+     * Slime Staff 1/10000 from -4 and -6..-9, gives -6..-9 Gel 2-5 and a new
+     * Slime Staff 1/10000 (expert 1/7000), and gives Pinky (-4) Pink Gel
+     * 25-50 then Slime Staff 1/100 (expert 1/70). Row 1 is the globals
+     * followed by Gel 1-2 and the staff. */
+    int n;
+    int i;
+    int rc;
+    int state = DROP_DOESNT_FILL;
+    int expert = expert_mode(sim);
+
+    n = tr_npc_drops_rules_count(1);
+    if (n < 2 || tr_npc_drops_id(1) != 1
+        || tr_npc_drops_rule_item_id(tr_npc_drops_rules_at(1, n - 2)) != 23)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented slime net-id drops ItemDropDatabase.cs 1172");
+    for (i = 0; i < n - 2; i++) {
+        rc = resolve_rule(sim, npc, pl, tr_npc_drops_rules_at(1, i), &state);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->net_id == -4) {
+        rc = common_drop_params(sim, npc, pl, 3111, 1, 1, 25, 50, 1, &state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return common_drop_params(sim, npc, pl, 1309, 1, expert ? 70 : 100,
+                                  1, 1, 1, &state);
+    }
+    rc = common_drop_params(sim, npc, pl, 23, 1, 1, 2, 5, 1, &state);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return common_drop_params(sim, npc, pl, 1309, 1, expert ? 7000 : 10000,
+                              1, 1, 1, &state);
+}
+
 static int drop_items(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       const tr_tick_player_t *pl)
 {
@@ -1372,6 +1437,8 @@ static int drop_items(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int state = DROP_DOESNT_FILL;
 
     /* NPCLoot_DropItems NPC.cs 60177. GetRulesForNPCID(netID, includeGlobalDrops). */
+    if (npc->net_id == -4 || (npc->net_id >= -9 && npc->net_id <= -6))
+        return drop_items_slime_net_id(sim, npc, pl);
     row = npc->net_id;
     if (row < 0 || row >= TR_NPC_DROPS_COUNT)
         row = npc->type;
@@ -1403,7 +1470,7 @@ static int drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* NPCLoot_DropMoney NPC.cs 60712-60814. */
     luck = pl->luck;
-    if ((float)tr_rng_next_double(&sim->main_rand, 60716u) < fabsf(luck))
+    if ((float)tr_rng_next_double(&sim->main_rand, 60717u) < fabsf(luck))
         num2 = 2;
     for (i = 0; i < num2; i++) {
         float num3 = npc->value;
@@ -1536,6 +1603,7 @@ static int drop_heals(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
     }
+    /* NPCLoot_DropHeals NPC.cs 60334-60412. */
     switch (npc->type) {
     case 305: case 306: case 307: case 308: case 309:
     case 310: case 311: case 312: case 313: case 314:
@@ -1671,6 +1739,14 @@ int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             tally = &sim->npcs[npc->real_life];
         }
         interacted = any_interactions(tally, sim->world.my_player);
+        if (interacted && (npc->type < 13 || npc->type > 15 || npc->boss)) {
+            /* IsNPCValidForBestiaryKillCredit NPC.cs 60159 (Eater of
+             * Worlds segments only as the boss), then
+             * BestiaryTracker.Kills.RegisterKill(this) NPC.cs 60129. */
+            rc = tr_bestiary_register_kill(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (interacted) {
         int32_t banner_id;
         int32_t banner_npc_id;
@@ -1890,6 +1966,13 @@ static int check_progress_moon(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int32_t npc_invasion_group(int32_t type);
+
+int32_t tr_npc_invasion_group(int32_t type)
+{
+    return npc_invasion_group(type);
+}
+
 static int32_t npc_invasion_group(int32_t type)
 {
     /* NPC.GetNPCInvasionGroup NPC.cs 59625. */
@@ -2029,12 +2112,24 @@ static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
     int32_t wave = sim->world.npc_wave_number;
     float kills = sim->world.npc_wave_kills;
 
-    if (diff == 2 || diff == 3) {
-        /* Difficulty 2/3 tables stay fail-closed at the caller if a
-         * fixture would read them with a scoring type. Type 1 scores 0. */
-        if (!((type >= 551 && type <= 565) || (type >= 568 && type <= 578)))
-            return 0;
-        return -1;
+    if (diff == 2) {
+        /* Difficulty_2_GetMonsterPointsWorth DD2Event.cs 1052-1074. */
+        if (wave == 7 && kills >= 219.0f)
+            return (type == 576 || type == 577) ? 1 : 0;
+        if ((type >= 551 && type <= 565) || (type >= 568 && type <= 578)) {
+            if (wave == 7 && kills == 218.0f)
+                return 1;
+            return expert_mode(sim) ? 2 : 1;
+        }
+        return 0;
+    }
+    if (diff == 3) {
+        /* Difficulty_3_GetMonsterPointsWorth DD2Event.cs 1351-1368. */
+        if (wave == 7)
+            return type == 551 ? 1 : 0;
+        if ((type >= 551 && type <= 565) || (type >= 568 && type <= 578))
+            return expert_mode(sim) ? 2 : 1;
+        return 0;
     }
     if (wave == 5 && kills >= 139.0f) {
         if (type == 564 || type == 565)
@@ -2051,78 +2146,183 @@ static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
     return 0;
 }
 
-static int32_t dd2_required_kills(int32_t wave)
+static int dd2_drop_medals(tr_tick_sim_t *sim, int32_t n)
 {
-    /* DD2Event.Difficulty_1_GetRequiredWaveKills DD2Event.cs 824. */
-    switch (wave) {
-    case -1:
-        return 0;
-    case 1:
-        return 60;
-    case 2:
-        return 80;
-    case 3:
-        return 100;
-    case 4:
-        return 120;
-    case 5:
-        return 140;
-    case 6:
-        return 1;
-    default:
-        return 10;
+    /* DD2Event.DropMedals DD2Event.cs 647-653: Defender Medals (3817) from
+     * every crystal via NPC.DropItemInstanced (NPC.cs 61007-61027; netMode
+     * 0 is a plain Item.NewItem, then value = 0). */
+    int32_t i, cnt = sim->npc_count;
+    int rc;
+
+    if (sim->world.net_mode != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DropItemInstanced netMode NPC.cs 61012");
+    if (cnt > 200)
+        cnt = 200;
+    for (i = 0; i < cnt; i++) {
+        tr_tick_npc_t *c = &sim->npcs[i];
+        int32_t slot = -1;
+
+        if (!c->active || c->type != 548)
+            continue;
+        rc = tr_item_new_item(sim, tr_f32_to_i32(c->position.x), tr_f32_to_i32(c->position.y),
+                              c->width, c->height, 3817, n, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c->value = 0.0f;
     }
+    return TR_TICK_OK;
+}
+
+int tr_dd2_drop_medals(tr_tick_sim_t *sim, int32_t n)
+{
+    return dd2_drop_medals(sim, n);
+}
+
+static void dd2_start_victory_scene(tr_tick_sim_t *sim)
+{
+    /* DD2Event.StartVictoryScene DD2Event.cs 370-387. */
+    int32_t i, n = sim->npc_count, first = -1;
+
+    sim->world.dd2_event_won_this_run = 1;
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == 548) {
+            first = i;
+            break;
+        }
+    if (first == -1)
+        return;
+    sim->npcs[first].ai[1] = 2.0f;
+    sim->npcs[first].ai[0] = 2.0f;
+    sim->npcs[first].net_update = 1;
+    for (i = 0; i < n; i++) {
+        tr_tick_npc_t *o = &sim->npcs[i];
+
+        if (o->active && o->type == 549) {
+            o->ai[0] = 0.0f;
+            o->ai[1] = 1.0f;
+            o->net_update = 1;
+        }
+    }
+}
+
+static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_dd2_check_progress(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    return check_progress_dd2(sim, npc);
 }
 
 static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* DD2Event.CheckProgress DD2Event.cs 278-367. */
-    int32_t pts;
-    int32_t required;
-    int32_t current;
-    int32_t wave;
+    int32_t wave = 0, required = 0, current = 0, num2, pts;
     float before;
+    int flag = 0, victory = 0, rc;
 
     if (sim->world.net_mode == 1 || !sim->world.dd2_event_ongoing
         || sim->world.dd2_event_lost_this_run
         || sim->world.dd2_event_won_this_run
         || sim->world.dd2_event_time_left_until_spawning_begins != 0)
         return TR_TICK_OK;
-    if (sim->world.dd2_event_ongoing_difficulty == 2
-        || sim->world.dd2_event_ongoing_difficulty == 3) {
-        pts = dd2_monster_points(sim, npc->type);
-        if (pts < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
-    }
-    wave = sim->world.npc_wave_number;
-    required = dd2_required_kills(wave);
-    current = (int32_t)sim->world.npc_wave_kills;
+    rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 0, NULL);
+    if (rc != TR_TICK_OK)
+        return rc;
     pts = dd2_monster_points(sim, npc->type);
     if (pts < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+    /* Difficulty_1_GetMonsterPointsWorth DD2Event.cs 923-926. */
+    if (sim->world.npc_wave_number == 5 && sim->world.npc_wave_kills >= 139.0f
+        && (npc->type == 564 || npc->type == 565)
+        && sim->world.dd2_event_ongoing_difficulty != 2
+        && sim->world.dd2_event_ongoing_difficulty != 3)
+        sim->world.dd2_event_downed_dark_mage_t1 = 1;
+    /* Difficulty_2_GetMonsterPointsWorth DD2Event.cs 1055-1057. */
+    if (sim->world.dd2_event_ongoing_difficulty == 2 && sim->world.npc_wave_number == 7
+        && sim->world.npc_wave_kills >= 219.0f && (npc->type == 576 || npc->type == 577))
+        sim->world.dd2_event_downed_ogre_t2 = 1;
     before = sim->world.npc_wave_kills;
     sim->world.npc_wave_kills += (float)pts;
     sim->world.npc_total_invasion_points += (float)pts;
     current += pts;
+    num2 = wave;
     if (sim->world.npc_wave_kills >= (float)required && required != 0) {
-        if (wave == 5 || wave == 6)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+        int32_t num3;
+
         sim->world.npc_wave_kills = 0.0f;
         sim->world.npc_wave_number++;
-        /* BroadcastText is presentation. SetEnemySpawningOnHold. */
+        flag = 1;
+        rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 1, &victory);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (victory)
+            dd2_start_victory_scene(sim);
+        if (sim->world.dd2_event_won_this_run) {
+            if ((float)current != before && pts != 0 && sim->world.net_mode != 1)
+                report_invasion_progress(sim, current, required, 3, wave);
+            return TR_TICK_OK;
+        }
+        num3 = wave;
+        /* BroadcastText is presentation. SetEnemySpawningOnHold(1800). */
         sim->world.dd2_event_time_left_until_spawning_begins = 1800;
-        if (sim->world.net_mode != 1)
-            report_invasion_progress(sim, 1, 1, 3, wave);
-        return TR_TICK_OK;
+        if (sim->world.dd2_event_ongoing_difficulty == 1 && (num3 == 5 || num3 == 4)) {
+            rc = dd2_drop_medals(sim, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.dd2_event_ongoing_difficulty == 2 && num3 >= 5 && num3 <= 7) {
+            rc = dd2_drop_medals(sim, num3 == 7 ? 6 : num3 == 6 ? 3 : 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.dd2_event_ongoing_difficulty == 3 && num3 >= 4 && num3 <= 7) {
+            rc = dd2_drop_medals(sim, num3 == 7 ? 25 : num3 == 6 ? 11 : num3 == 5 ? 3 : 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if ((float)current == before)
         return TR_TICK_OK;
-    if (sim->world.net_mode != 1)
-        report_invasion_progress(sim, current, required, 3, wave);
+    if (sim->world.net_mode != 1) {
+        if (flag)
+            report_invasion_progress(sim, 1, 1, 3, num2);
+        else
+            report_invasion_progress(sim, current, required, 3, wave);
+    }
     return TR_TICK_OK;
+}
+
+static float loot_next_float(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Utils.NextFloat. Utils.cs 754. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static int loot_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && w->tile_type && w->state && x >= 0 && y >= 0
+        && x < w->width && y < w->height;
+}
+
+static int loot_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile. WorldGen.cs 51917-51933. OOB is false. */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!loot_tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if (!(b & TR_STATE_ACTIVE) || t >= 699 || !sim->world.tile_solid[t]
+        || sim->world.tile_solid_top[t])
+        return 0;
+    if ((b & TR_STATE_HALF_BLOCK) || (b & TR_STATE_SLOPE_MASK) || (b & TR_STATE_ACTUATED))
+        return 0;
+    return 1;
 }
 
 int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -2138,27 +2338,205 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     if (npc->life > 0)
         return TR_TICK_OK;
-    if (npc->type == 604 || npc->type == 605
-        || npc->type == 397 || npc->type == 396 || npc->type == 398
-        || npc->type == 517 || npc->type == 422 || npc->type == 507
-        || npc->type == 493 || npc->type == 548)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented checkDead special type NPC.cs 59367");
+    if ((npc->type == 517 || npc->type == 422 || npc->type == 507 || npc->type == 493)
+        && npc->ai[2] != 1.0f) {
+        /* Pillar collapse starts. NPC.cs 59394-59401 (critters lane). */
+        npc->ai[2] = 1.0f;
+        npc->ai[1] = 0.0f;
+        npc->life = npc->life_max;
+        npc->dont_take_damage = 1;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->type == 397 || npc->type == 396) {
+        /* Moon Lord hand or head: the eye pops out. NPC.cs 59370-59383
+         * (critters lane). */
+        if (npc->ai[0] != -2.0f) {
+            npc->ai[0] = -2.0f;
+            npc->life = npc->life_max;
+            npc->net_update = 1;
+            npc->dont_take_damage = 1;
+            if (sim->world.net_mode != 1) {
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)), 400,
+                                0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].ai[3] = npc->ai[3];
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 398 && npc->ai[0] != 2.0f) {
+        /* Moon Lord core: the death drama starts. NPC.cs 59385-59391. */
+        npc->ai[0] = 2.0f;
+        npc->life = npc->life_max;
+        npc->net_update = 1;
+        npc->dont_take_damage = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->type == 604 || npc->type == 605) {
+        /* NPC.cs 59367-59368: LadyBugKilled(Center, gold), then the
+         * normal death. */
+        int lrc = tr_npc_lady_bug_killed(sim, npc->position.x + (float)(npc->width / 2),
+                                         npc->position.y + (float)(npc->height / 2),
+                                         npc->type == 605);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
+    if (npc->type == 548 && npc->ai[1] != 1.0f) {
+        /* Eternia Crystal breaks: the loss scene. NPC.cs 59402-59409. */
+        npc->ai[1] = 1.0f;
+        npc->ai[0] = 0.0f;
+        npc->life = npc->life_max;
+        npc->dont_take_damage_from_hostiles = 1;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
     if (sim->world.net_mode != 1 && sim->world.get_good_world
         && (npc->type == 42 || npc->type == 176
-            || (npc->type >= 231 && npc->type <= 235)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld checkDead NPC.cs 59412");
-    if (sim->world.net_mode != 1 && sim->world.get_good_world
-        && (npc->type == 13 || npc->type == 36))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld checkDead NPC.cs 59412");
+            || (npc->type >= 231 && npc->type <= 235))) {
+        /* StingerExplosion NPC.cs 39760-39775. */
+        int num = tr_rng_next_range(&sim->main_rand, 4, 9, 59412u);
+        int si;
+
+        for (si = 0; si < num; si++) {
+            /* Vector2(Main.rand.NextFloat() - 0.5f, ...) then Normalize
+             * and * 8f. */
+            float vx = loot_next_float(sim, 39762u) - 0.5f;
+            float vy = loot_next_float(sim, 39762u) - 0.5f;
+            float len = sqrtf(vx * vx + vy * vy);
+            int32_t dmg = (int32_t)(10.0f * npc->scale);
+            int32_t pslot;
+
+            if (npc->type == 176)
+                dmg = (int32_t)(30.0f * npc->scale);
+            vx = vx / len * 8.0f;
+            vy = vy / len * 8.0f;
+            rc = tr_projectile_new(sim,
+                                   npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2),
+                                   vx, vy, 55, dmg, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                   &pslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (pslot < 0 || pslot >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "StingerExplosion slot %d NPC.cs 39770",
+                                        (int)pslot);
+            sim->projectiles[pslot].time_left = 300;
+        }
+    }
+    if (sim->world.net_mode != 1 && sim->world.get_good_world) {
+        if (npc->type == 13) {
+            /* NPC.NewNPC(GetSpawnSourceForNaturalSpawn(), Center.X,
+             * position.Y + height, -12). NPC.cs 59417-59420. SendData is
+             * presentation. */
+            int32_t nslot;
+
+            rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x
+                                               + (float)(npc->width / 2)),
+                            tr_f32_to_i32(npc->position.y
+                                          + (float)npc->height),
+                            -12, 0, 0.0f, 0.0f, 0.0f, 0.0f,
+                            sim->world.my_player, &nslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->type == 36) {
+            /* 3 probes, each up to 1000 tile samples; spawn NPC 32 just
+             * above the first solid tile found. NPC.cs 59423-59441. */
+            int32_t i;
+            int32_t j;
+
+            for (i = 0; i < 3; i++) {
+                int32_t num4 = 1000;
+
+                for (j = 0; j < num4; j++) {
+                    int32_t num5 = tr_f32_to_i32(
+                        (npc->position.x + (float)(npc->width / 2)) / 16.0f)
+                        + tr_rng_next_range(&sim->main_rand, -50, 51,
+                                            59427u);
+                    int32_t k;
+                    int32_t nslot;
+
+                    for (k = tr_f32_to_i32(
+                             (npc->position.y + (float)(npc->height / 2))
+                             / 16.0f)
+                             + tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 59428u);
+                         k < sim->world.max_tiles_y - 200
+                             && !loot_solid_tile(sim, num5, k); k++) {
+                    }
+                    k--;
+                    if (!loot_solid_tile(sim, num5, k)) {
+                        rc = tr_npc_new(sim, num5 * 16 + 8, k * 16, 32, 0,
+                                        0.0f, 0.0f, 0.0f, 0.0f,
+                                        sim->world.my_player, &nslot);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     if (npc->town_npc && npc->type != 37 && npc->type != 453) {
-        /* NPC.cs 59449. Death text is presentation. Tombstone only if every
-         * player is hardcore (difficulty 2); copper loadout is 0. */
+        /* NPC.cs 59449-59482. Death text is presentation. The tombstone
+         * (DropTombstoneTownNPC NPC.cs 59591-59615) drops only when every
+         * active player is hardcore (difficulty 2) and the NPC is not a town
+         * child or pet; its miscText is the localized death line, so that
+         * arm fails closed. */
+        int all_hardcore = !tr_npc_sets_is_town_child(npc->type)
+            && !tr_npc_sets_is_town_pet(npc->type);
+        int32_t q;
         rc = town_npc_luck(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
+        for (q = 0; all_hardcore && q < sim->player_count && q < TR_TICK_SIM_PLAYER_CAP; q++)
+            if (sim->players[q].active && sim->players[q].difficulty != 2)
+                all_hardcore = 0;
+        if (all_hardcore) {
+            /* DropTombstoneTownNPC NPC.cs 59591-59615. The miscText death
+             * line is presentation. */
+            float num = 0.1f;
+            float num2;
+            int32_t num3;
+            int32_t pslot;
+
+            if (tr_rng_next_range(&sim->main_rand, 0, 2, 59594u) == 0)
+                num = -0.1f;
+            for (num2 = (float)tr_rng_next_range(&sim->main_rand, -35, 36,
+                                                 59596u)
+                     * 0.1f;
+                 num2 < 2.0f && num2 > -2.0f;
+                 num2 += (float)tr_rng_next_range(&sim->main_rand, -30, 31,
+                                                  59596u) * 0.1f) {
+            }
+            num3 = tr_rng_next_max(&sim->main_rand, 6, 59599u);
+            if (npc->type != 17 && npc->type != 441)
+                num3 = (num3 != 0) ? (num3 + 200) : 43;
+            else
+                num3 = tr_rng_next_max(&sim->main_rand, 5, 59603u) + 527;
+            rc = tr_projectile_new(sim,
+                                   npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2),
+                                   (float)tr_rng_next_range(&sim->main_rand,
+                                                            10, 30, 59609u)
+                                       * num + num2,
+                                   (float)tr_rng_next_range(&sim->main_rand,
+                                                            -40, -20, 59609u)
+                                       * 0.1f,
+                                   num3, 0, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &pslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (sim->world.net_mode != 1 && !sim->world.day_time && npc->type == 54
         && !any_npcs_type(sim, 35)) {
@@ -2242,9 +2620,20 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     npc->active = 0;
     if (sim->world.get_good_world && sim->world.net_mode != 1
-        && npc->type == 631)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type 631 death proj NPC.cs 59545");
+        && npc->type == 631) {
+        /* Projectile.NewProjectile(GetSpawnSource_ForProjectile(), Center,
+         * Vector2.Zero, 99, 70, 10f, Main.myPlayer). NPC.cs 59545. */
+        int32_t pslot;
+
+        rc = tr_projectile_new(sim,
+                               npc->position.x + (float)(npc->width / 2),
+                               npc->position.y + (float)(npc->height / 2),
+                               0.0f, 0.0f, 99, 70, 10.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &pslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     rc = check_progress_dd2(sim, npc);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2271,6 +2660,21 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                      group + 3, 0);
     }
     return TR_TICK_OK;
+}
+
+int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* StrikeNPCNoInteraction(9999, 0f, 0) (NPC.cs 65569): damage 9999
+     * becomes an InstantKill HitInfo (CalculateStrikeFromLegacyValues
+     * NPC.cs 65586-65593), with no player interaction (critters lane). */
+    tr_npc_hit_info_t hit;
+    int32_t dealt = 0;
+
+    if (!sim || !npc)
+        return TR_TICK_ERR_ARG;
+    memset(&hit, 0, sizeof(hit));
+    hit.instant_kill = 1;
+    return tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
 }
 
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,

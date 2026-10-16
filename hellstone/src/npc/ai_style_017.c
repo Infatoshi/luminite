@@ -167,9 +167,16 @@ int tr_npc_ai_style_017(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->wet) {
-        /* NPC.cs 16393-16401. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_017 wet NPC.cs 16393");
+        /* NPC.cs 16393-16401 (critters lane). */
+        int trc;
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+        trc = tr_npc_target_closest(sim, npc, 1);
+        if (trc != TR_TICK_OK)
+            return trc;
     }
     return TR_TICK_OK;
 }
@@ -184,10 +191,12 @@ int tr_npc_find_frame_style17(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 61) {

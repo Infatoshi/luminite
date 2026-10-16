@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 
+/* Process-wide by design: fuzz driver state (one sim per fuzz process). */
 static tr_cq_entity_t g_players[TR_CQ_MAX_PLAYERS];
 static tr_cq_entity_t g_npcs[TR_CQ_MAX_NPCS];
 static int32_t g_player_n;
@@ -225,7 +226,7 @@ void tr_fuzz_collision_query_eval(const tr_fuzz_ctx_t *ctx, const uint8_t *in,
 		ldy *= factor;
 	}
 	if (tr_collision_laser_scan(&cq, ax, ay, ldx, ldy, laser_width,
-				    laser_max, samples)
+				    laser_max, samples, 3)
 	    != TR_CQ_OK) {
 		out[7] = 1;
 		return;

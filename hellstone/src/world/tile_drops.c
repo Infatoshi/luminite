@@ -3,10 +3,13 @@
  * includeLargeObjectDrops is false on WorldGen.KillTile_DropItems.
  */
 
+#include "terraria/world/pressure_plate.h"
 #include "terraria/world/tile_drops.h"
 
 #include "world_update_priv.h"
 
+#include "terraria/item/item.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -111,7 +114,8 @@ static int tree_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
                       int32_t frame_x, int32_t frame_y, int32_t *drop_item,
                       int32_t *drop_stack, int32_t *secondary_item)
 {
-    /* KillTile_GetTreeDrops WorldGen.cs 48710. */
+    /* KillTile_GetTreeDrops WorldGen.cs 48718-48795 (48710 is the
+     * signature). */
     int32_t bx = x;
     int32_t by = y;
     int32_t fx = frame_x / 22;
@@ -214,6 +218,27 @@ static int tree_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (bonus)
         (*drop_stack)++;
     return TR_TICK_OK;
+}
+
+/* WorldGen.dropXmasTree WorldGen.cs 28590-28665. */
+static int drop_xmas_tree(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t obj)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num = x, num2 = y, fy, v[4], base[4] = { 1874, 1878, 1884, 1895 };
+    int32_t slot = -1;
+
+    if (wu_frame_x(w, x, y) < 10) {
+        num -= wu_frame_x(w, x, y);
+        num2 -= wu_frame_y(w, x, y);
+    }
+    fy = (uint16_t)wu_frame_y(w, num, num2);
+    v[0] = fy & 7;
+    v[1] = (fy >> 3) & 7;
+    v[2] = (fy >> 6) & 15;
+    v[3] = (fy >> 10) & 15;
+    if (v[obj] <= 0)
+        return TR_TICK_OK;
+    return tr_item_new_item(sim, x * 16, y * 16, 16, 16, base[obj] + v[obj] - 1, 1, 0, &slot);
 }
 
 int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
@@ -1338,8 +1363,17 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         return TR_TICK_OK;
     }
     case 171:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops dropXmasTree WorldGen.cs:47707");
+        /* dropXmasTree x4, WorldGen.cs 47706-47712 / 28590-28665: only
+         * the origin cell (frameX >= 10) carries the decoration bits. */
+        if (frame_x >= 10) {
+            int32_t obj;
+            for (obj = 0; obj < 4; obj++) {
+                int rc = drop_xmas_tree(sim, x, y, obj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
     case 324:
         switch (frame_y / 22) {
         case 0:
@@ -1376,9 +1410,14 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
             break;
         }
         return TR_TICK_OK;
-    case 428:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops PressurePlateHelper.DestroyPlate WorldGen.cs:47761");
+    case 428: {
+        /* Weighted pressure plates, WorldGen.cs 47746-47769, with
+         * PressurePlateHelper.DestroyPlate (PressurePlateHelper.cs 82-88). */
+        static const int32_t k_plate[4] = { 3630, 3632, 3631, 3626 };
+        if (frame_y / 18 >= 0 && frame_y / 18 < 4)
+            *drop_item = k_plate[frame_y / 18];
+        return tr_world_pplate_destroy(sim, x, y);
+    }
     case 420:
         switch (frame_y / 18) {
         case 0:
@@ -1432,12 +1471,50 @@ int tr_world_kill_tile_get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         else if (num < 77)
             *drop_item = 169;
         return TR_TICK_OK;
-    case 423:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops TELogicSensor.Kill WorldGen.cs:47821");
-    case 225:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_GetItemDrops hive honey/NPC WorldGen.cs:47850");
+    case 423: {
+        /* WorldGen.cs 47821-47845: TELogicSensor.Kill, then the item by
+         * sensor kind. */
+        static const int32_t k_sensor[7] = { 3613, 3614, 3615, 3726, 3727, 3728, 3729 };
+        int rc = tr_world_logic_sensor_kill(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (frame_y / 18 >= 0 && frame_y / 18 < 7)
+            *drop_item = k_sensor[frame_y / 18];
+        return TR_TICK_OK;
+    }
+    case 225: {
+        /* Hive, WorldGen.cs 47850-47868: a third of breaks leave honey;
+         * otherwise item 1124 and, half the time, one or two bees. */
+        tr_world_t *w = wu_w(sim);
+        if (tr_rng_next_max(&sim->main_rand, 3, 47851u) == 0) {
+            wu_set_liq_type(w, x, y, 2);
+            wu_set_liq(w, x, y, 255);
+            return TR_TICK_OK;
+        }
+        *drop_item = 1124;
+        if (sim->world.net_mode != 1 && tr_rng_next_max(&sim->main_rand, 2, 47857u) == 0) {
+            int32_t num3 = 1, i;
+            if (tr_rng_next_max(&sim->main_rand, 3, 47859u) == 0)
+                num3 = 2;
+            for (i = 0; i < num3; i++) {
+                int32_t btype = tr_rng_next_range(&sim->main_rand, 210, 212, 47861u);
+                int32_t slot = -1;
+                int rc = tr_npc_new(sim, x * 16 + 8, y * 16 + 15, btype, 1, 0.0f, 0.0f,
+                                    0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    tr_tick_npc_t *n = &sim->npcs[slot];
+                    n->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47863u)
+                        * 0.002f;
+                    n->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -200, 201, 47864u)
+                        * 0.002f;
+                    n->net_update = 1;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
     case 178:
         switch (frame_x / 18) {
         case 0:

@@ -9,6 +9,8 @@
 
 enum { TR_TICK_LAYOUT_HASH = 256 };
 
+/* Process-wide by design: a build-once index of the generated layout
+ * tables (static data). */
 static int g_layout_hash_ready;
 static int16_t g_layout_hash[TR_TICK_LAYOUT_HASH];
 static int16_t g_layout_next[TR_TICK_OBJECT_LAYOUT_COUNT];

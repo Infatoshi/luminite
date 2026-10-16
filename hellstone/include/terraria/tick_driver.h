@@ -51,12 +51,24 @@ typedef struct {
     uint8_t use;
     uint8_t interact;
     uint8_t grapple;
+    /* Strip 0081 quick keys (LuminiteTickTape.cs ActionLine). */
+    uint8_t quickheal;
+    uint8_t quickmana;
+    uint8_t quickbuff;
+    uint8_t throw_key;
+    uint8_t mount;
+    /* Strip 0097: the smart-select key (Player.controlTorch). */
+    uint8_t torch;
     uint8_t mouse_left;
     uint8_t mouse_right;
     int32_t mouse_x;
     int32_t mouse_y;
     int32_t selected_item;
     uint8_t hotbar[10];
+    /* Oracle 0093: mouse fields "npcN" aim at Main.npc[N].Center each tick;
+     * N + 1 here, 0 for a fixed mouse. tick_tape resolves it before
+     * tr_tick_apply_action. */
+    int32_t aim_npc1;
 } tr_tick_action_t;
 
 void tr_tick_action_idle(tr_tick_action_t *a);

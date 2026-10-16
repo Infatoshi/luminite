@@ -5,9 +5,11 @@
  * Skeleton raise, heal, and other unreached branches stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -183,6 +185,19 @@ static void get_target_center(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc
 
     *out_x = 0.0f;
     *out_y = 0.0f;
+    if (npc->target >= 300 && npc->target < 500) {
+        /* NPC target (the Eternia Crystal). UsesNewTargetting holds for
+         * 564/565. NPC.cs 988-989. */
+        int32_t ti = npc->target - 300;
+        const tr_tick_npc_t *o;
+
+        if (ti >= sim->npc_count || ti >= TR_TICK_SIM_NPC_CAP || !sim->npcs[ti].active)
+            return;
+        o = &sim->npcs[ti];
+        *out_x = o->position.x + (float)o->width / 2.0f;
+        *out_y = o->position.y + (float)o->height / 2.0f;
+        return;
+    }
     if (npc->target >= 300)
         return;
     if (!has_valid_player_target(sim, npc))
@@ -210,138 +225,7 @@ static int can_hit_line_centers(tr_tick_sim_t *sim, float ax, float ay,
     return tr_collision_can_hit_line(&cq, ax, ay, 0, 0, bx, by, 0, 0);
 }
 
-static int should_face_player(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
-                              int32_t player_index, float tank_dist)
-{
-    const tr_tick_player_t *pl;
-    float num;
 
-    /* NPC.ShouldFaceTarget Player case. NPC.cs 58894-58911. */
-    if (player_index < 0 || player_index >= TR_TICK_SIM_PLAYER_CAP)
-        return 0;
-    pl = &sim->players[player_index];
-    if (pl->dead)
-        return 0;
-    if (npc->type >= 0 && npc->type < 688 && pl->npc_type_no_aggro[npc->type]
-        && npc->direction != 0)
-        return 0;
-    num = (float)(pl->width + pl->height + npc->width + npc->height) / 4.0f
-        + 800.0f;
-    if (pl->item_animation == 0 && pl->aggro < 0 && tank_dist > num) {
-        if (npc->old_target >= 0)
-            return npc->old_target >= 255;
-        return 1;
-    }
-    return 1;
-}
-
-static int target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    /* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-233.
-     * SearchForTarget All, OnlyPlayersInCertainDistance 200, OnlyCrystal. */
-    int32_t i;
-    int32_t n;
-    int32_t nearest_npc = -1;
-    int32_t nearest_tank = -1;
-    float nearest_npc_d2 = 3.402823466e+38f;
-    float nearest_tank_adj = 3.402823466e+38f;
-    float nearest_tank_dist = 3.402823466e+38f;
-    float cx;
-    float cy;
-    int32_t pc;
-
-    cx = npc_center_x(npc);
-    cy = npc_center_y(npc);
-
-    n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP)
-        n = TR_TICK_SIM_NPC_CAP;
-    if (n > 200)
-        n = 200;
-    for (i = 0; i < n; i++) {
-        const tr_tick_npc_t *other = &sim->npcs[i];
-        float dx;
-        float dy;
-        float d2;
-
-        if (!other->active || i == npc->who_am_i)
-            continue;
-        /* SearchFilters.OnlyCrystal. NPCUtils.cs 14-19. */
-        if (other->type != 548)
-            continue;
-        if (other->dont_take_damage_from_hostiles)
-            continue;
-        dx = cx - npc_center_x(other);
-        dy = cy - npc_center_y(other);
-        d2 = dx * dx + dy * dy;
-        if (d2 < nearest_npc_d2) {
-            nearest_npc = i;
-            nearest_npc_d2 = d2;
-        }
-    }
-
-    pc = sim->player_count;
-    if (pc > TR_TICK_SIM_PLAYER_CAP)
-        pc = TR_TICK_SIM_PLAYER_CAP;
-    if (pc > 255)
-        pc = 255;
-    for (i = 0; i < pc; i++) {
-        const tr_tick_player_t *pl = &sim->players[i];
-        float px;
-        float py;
-        float dist;
-        float adj;
-        int no_aggro;
-
-        if (!pl->active || pl->dead || pl->ghost)
-            continue;
-        px = player_center_x(pl);
-        py = player_center_y(pl);
-        dist = vec2_dist(px, py, cx, cy);
-        /* OnlyPlayersInCertainDistance(searcher.Center, 200). NPCUtils.cs 22. */
-        if (dist > 200.0f)
-            continue;
-        adj = dist - (float)pl->aggro;
-        no_aggro = (npc->type >= 0 && npc->type < 688
-                    && pl->npc_type_no_aggro[npc->type]) ? 1 : 0;
-        if (no_aggro && npc->direction == 0)
-            adj += 1000.0f;
-        if (adj < nearest_tank_adj) {
-            nearest_tank = i;
-            nearest_tank_adj = adj;
-            nearest_tank_dist = dist;
-        }
-        if (pl->tank_pet >= 0 && !no_aggro)
-            return fail_line(sim, 49891);
-    }
-
-    if (nearest_npc < 0 && nearest_tank < 0)
-        return TR_TICK_OK;
-    if (nearest_npc >= 0 && nearest_tank >= 0) {
-        float npc_d = (float)sqrt((double)nearest_npc_d2);
-        if (npc_d < nearest_tank_adj)
-            return fail_line(sim, 49891);
-    }
-    if (nearest_npc >= 0 && nearest_tank < 0)
-        return fail_line(sim, 49891);
-
-    /* Player target. NPCUtils.cs 228-231 / FaceTarget NPC.cs 58918-58921. */
-    npc->target = nearest_tank;
-    {
-        const tr_tick_player_t *pl = &sim->players[nearest_tank];
-        npc->target_rect.x = tr_f32_to_i32(pl->position.x);
-        npc->target_rect.y = tr_f32_to_i32(pl->position.y);
-        npc->target_rect.w = pl->width;
-        npc->target_rect.h = pl->height;
-    }
-    if (should_face_player(sim, npc, nearest_tank, nearest_tank_dist)) {
-        int32_t rcx = npc->target_rect.x + npc->target_rect.w / 2;
-        int32_t rcy = npc->target_rect.y + npc->target_rect.h / 2;
-        npc->direction = (!((float)rcx < npc_center_x(npc))) ? 1 : -1;
-        npc->direction_y = (!((float)rcy < npc_center_y(npc))) ? 1 : -1;
-    }
-    return TR_TICK_OK;
-}
 
 static int fire_dark_bolt(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           float tx, float ty)
@@ -392,8 +276,27 @@ static int spawn_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num15
     if (npc->type == 576 || npc->type == 577)
         max_value = 1;
     for (j = 0; j < num15; j++) {
-        if (tr_rng_next_max(&sim->main_rand, max_value, 49942u) == 0)
-            return fail_line(sim, 49943);
+        if (tr_rng_next_max(&sim->main_rand, max_value, 49942u) == 0) {
+            /* NPC.cs 49943-49947: NewDustDirect on the returned slot. */
+            float num16 = (float)sqrt((double)((float)npc->width * (float)npc->width
+                                               + (float)npc->height * (float)npc->height))
+                / 2.0f / 20.0f;
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 27, npc->velocity.x * 1.0f, 0.0f, 100, 0, 0,
+                                     0, 0, 1.0f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.55f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f * num16, 0.1f * num16);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x, npc->velocity.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -436,8 +339,6 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 (int)npc->type);
 
     /* GetTargetData. NPC.cs 49821 / 983-991. */
-    if (npc->target >= 300)
-        return fail_line(sim, 49821);
     get_target_center(sim, npc, &target_x, &target_y);
 
     /* NPC.cs 49822-49951. */
@@ -455,8 +356,17 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num8 = 0.5f;
     num9 = 0.1f;
     npc->local_ai[2] = 0.0f;
-    /* DelegateMethods.v3_1 and PlotTileLine CastLightOpen are lighting.
-     * Lighting is presentation and not in the tick sim. NPC.cs 49836-49837. */
+    /* NPC.cs 49836-49837. */
+    {
+        /* DelegateMethods.v3_1 = (0.3, 0.05, 0.45) * 1.5;
+         * Utils.PlotTileLine(Top, Bottom, width, CastLightOpen). */
+        float tcx = npc->position.x + (float)(npc->width / 2);
+        int crc = tr_cast_light_line(sim, tcx, npc->position.y, tcx,
+                                     npc->position.y + (float)npc->height, (float)npc->width,
+                                     0.3f * 1.5f, 0.05f * 1.5f, 0.45f * 1.5f, 1);
+        if (crc != TR_TICK_OK)
+            return crc;
+    }
 
     if (npc->ai[0] < 0.0f) {
         npc->ai[0] += 1.0f;
@@ -470,8 +380,20 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num12 = 0.9f;
         npc->ai[0] -= 1.0f;
         /* PlayTrackedSound is presentation. NPC.cs 49846-49847 / 49861. */
-        if (npc->ai[1] == 2.0f && npc->ai[0] == 64.0f && sim->world.net_mode != 1)
-            return fail_line(sim, 49850);
+        if (npc->ai[1] == 2.0f && npc->ai[0] == 64.0f && sim->world.net_mode != 1) {
+            /* NPC.cs 49849-49852. */
+            int32_t ps = 1000;
+
+            rc = tr_projectile_new(sim, npc_center_x(npc) + (float)(npc->direction * 24),
+                                   npc_center_y(npc) + -40.0f, 0.0f, 0.0f, 673, 0, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, ps);
+            if (rc == TR_TICK_OK)
+                rc = tr_dd2_raise_goblins(sim, npc_center_x(npc), npc_center_y(npc));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (npc->ai[1] == 0.0f && npc->ai[0] == 32.0f) {
             rc = fire_dark_bolt(sim, npc, target_x, target_y);
             if (rc != TR_TICK_OK)
@@ -479,8 +401,44 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         if (npc->ai[1] == 1.0f && sim->world.net_mode != 1
             && (npc->ai[0] == 40.0f || npc->ai[0] == 48.0f
-                || npc->ai[0] == 56.0f))
-            return fail_line(sim, 49864);
+                || npc->ai[0] == 56.0f)) {
+            /* NPC.cs 49864-49865: WorldUtils.Find(Center + (dir*240, 0)
+             * tile, Searches.Down(50) + Conditions.IsSolid), then the heal
+             * mark 674 at the found tile's top middle. */
+            const tr_world_t *w = &sim->ck->world;
+            int32_t ox = tr_f32_to_i32(npc_center_x(npc) + (float)(npc->direction * 240)) >> 4;
+            int32_t oyt = tr_f32_to_i32(npc_center_y(npc)) >> 4;
+            int32_t k2;
+
+            for (k2 = 0; k2 < 50 && oyt + k2 < sim->world.max_tiles_y; k2++) {
+                int32_t ty = oyt + k2;
+                int sol;
+
+                /* IsSolid: InWorld(x, y, 10), active(), Main.tileSolid. */
+                if (ox < 10 || ox >= sim->world.max_tiles_x - 10 || ty < 10
+                    || ty >= sim->world.max_tiles_y - 10)
+                    continue;
+                if (!tile_in(w, ox, ty) || (w->state[tid(w, ox, ty)].bits & TR_STATE_ACTIVE) == 0)
+                    continue;
+                sol = main_tile_solid(sim, (int32_t)tile_type_at(w, ox, ty));
+                if (sol < 0)
+                    return fail_line(sim, 49864);
+                if (!sol)
+                    continue;
+                {
+                    int32_t ps = 1000;
+
+                    rc = tr_projectile_new(sim, (float)(ox * 16) + 8.0f, (float)(ty * 16), 0.0f,
+                                           0.0f, 674, 0, 0.0f, sim->world.my_player, 0.0f,
+                                           0.0f, 0.0f, &ps);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_projectile_from_npc(sim, npc, ps);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                break;
+            }
+        }
         if (npc->ai[0] <= 0.0f) {
             float num13 = npc->ai[1];
             npc->ai[1] += 1.0f;
@@ -529,11 +487,9 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (!flag8)
             npc->ai[1] = 2.0f;
         if (npc->ai[1] == 2.0f) {
-            /* DD2Event.CanRaiseGoblinsHere. DD2Event.cs 564-575.
-             * Count is bound; elements stay in the checkpoint tree. */
-            if (sim->world.dd2_event_dead_goblin_spots != 0)
-                return fail_line(sim, 49897);
-            npc->ai[1] = 0.0f;
+            /* DD2Event.CanRaiseGoblinsHere. DD2Event.cs 564-575. */
+            if (!tr_dd2_can_raise_goblins_here(sim, npc_center_x(npc), npc_center_y(npc)))
+                npc->ai[1] = 0.0f;
         }
         flag9 = 1;
         if (npc->ai[1] == 0.0f) {
@@ -614,7 +570,7 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->local_ai[2] = 0.0f;
             }
             if (flag7) {
-                rc = target_closest_old_ones(sim, npc);
+                rc = tr_npc_target_closest_old_ones(sim, npc, 1);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -755,12 +711,8 @@ int tr_npc_find_frame_style109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * VanillaFindFrame types 564/565. NPC.cs 51606-51968. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
-    if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
-    }
+    /* Full mode loads the texture; the 564/565 case sets frame.Y as a
+     * row index and never reads the frame height (NPC.cs 51606-51968). */
     if (!tr_npc_style109_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
@@ -784,16 +736,29 @@ int tr_npc_find_frame_style109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     npc->frame_counter = 0.0;
             }
         }
-    } else if (npc->ai[0] > 0.0f && npc->ai[1] == 1.0f) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame DarkMage heal NPC.cs 51705");
-    } else if (npc->ai[0] > 0.0f && npc->ai[1] == 2.0f) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame DarkMage raise NPC.cs 51811");
+    } else if (npc->ai[0] > 0.0f && (npc->ai[1] == 1.0f || npc->ai[1] == 2.0f)) {
+        /* Heal (NPC.cs 51705-51809) and raise (51811-51958): eight ticks
+         * per step, the last step loops and resets the counter. */
+        static const int32_t k_heal[16] = { 14, 15, 16, 17, 18, 19, 20, 18,
+                                            19, 20, 21, 22, 23, 24, 25, 14 };
+        static const int32_t k_raise[23] = { 27, 28, 29, 26, 27, 28, 29, 26, 27, 28, 29,
+                                             30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 26 };
+        int heal = npc->ai[1] == 1.0f;
+        const int32_t *seq = heal ? k_heal : k_raise;
+        int32_t n = heal ? 16 : 23, lo = heal ? 13 : 26, hi = heal ? 25 : 40, i;
+
+        npc->sprite_direction = npc->direction;
+        if (y < lo || y > hi)
+            npc->frame_counter = 0.0;
+        y = lo;
+        npc->frame_counter += 1.0;
+        for (i = 1; i <= n; i++) {
+            if (npc->frame_counter >= (double)(8 * i)) {
+                y = seq[i - 1];
+                if (i == n)
+                    npc->frame_counter = 0.0;
+            }
+        }
     } else {
         npc->frame_counter = npc->frame_counter
             + (double)(vec2_len(npc->velocity.x, npc->velocity.y) * 0.1f)

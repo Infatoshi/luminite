@@ -105,6 +105,13 @@ int tr_projectile_ai_style_012(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Spiky Ball (24) and Glowstick (50).
  */
 int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Boulder of Earth 261 Kill dust. Projectile.cs 53982-53999. */
+int tr_projectile_ai_style_014_kill_261(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Projectile.CreateGroundExplosion. Projectile.cs 37705-37759 (ai_style_147.c). */
+int tr_projectile_create_ground_explosion(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                          float max_spread, int32_t fluff, int32_t dist_fluff,
+                                          int32_t layer_start, int32_t layer_end,
+                                          int32_t layer_jump);
 int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
@@ -133,6 +140,9 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+int tr_projectile_ai_style_008_on_tile_collide_502(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj,
+                                                   tr_tick_vec2_t last);
 int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
@@ -148,6 +158,10 @@ int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_009_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+/* ParticleOrchestrator.Spawn_RainbowRodHit RNG plus its 12 dust 267. */
+int tr_projectile_rainbow_rod_hit(tr_tick_sim_t *sim, float px, float py, float mx, float my);
+/* ParticleOrchestrator.Spawn_StardustPunch (623 hit, Projectile.cs 11604-11609). */
+int tr_projectile_stardust_punch(tr_tick_sim_t *sim, float px, float py, float mx, float my);
 int tr_projectile_ai_style_009_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
@@ -334,6 +348,14 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_033_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
+/* Main.instance.SpelunkerProjectileHelper.OnPreUpdateAllProjectiles
+ * (SpelunkerProjectileHelper.cs 15-22), from Main.PreUpdateAllProjectiles
+ * (Main.cs 15068) before the projectile loop. */
+int tr_projectile_spelunker_helper_pre_update(tr_tick_sim_t *sim);
+/* AddSpotToCheck (SpelunkerProjectileHelper.cs 24-53), also from
+ * Player.cs 41388 while a Spelunker Glowstick (3002) is held. */
+int tr_projectile_spelunker_helper_add_spot(tr_tick_sim_t *sim, float center_x,
+                                            float center_y);
 
 /*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
@@ -365,6 +387,60 @@ int tr_projectile_ai_style_035_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_036(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 39 (chained chomper). Projectile.cs 20503-20706.
+ * This lane names Piranha Gun (190).
+ */
+int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* VanillaAI aiStyle 123 (Lunar Portal 641, Rainbow Crystal 643 sentries).
+ * Projectile.cs 27207-27382; Kill 51788-51803. */
+int tr_projectile_ai_style_140(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Portal Gun (portal.c): 602 aiStyle 114, 601 TryPlacingPortal and Kill. */
+int tr_projectile_ai_style_114(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_try_placing_portal(tr_tick_sim_t *sim, tr_tick_projectile_t *bolt, float vx,
+                                     float vy);
+int tr_projectile_kill_601(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* PortalHelper.TryGoingThroughPortals for an NPC. PortalHelper.cs 84-158. */
+int tr_projectile_portal_try_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* Player.TryPortalJumping. Player.cs 47255-47259. */
+int tr_projectile_portal_try_player(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Projectile.CreateImpactExplosion (Projectile.cs 49994-50031) over the
+ * tile rectangle [sx..ex] x [sy..ey]; ai_style_015.c. */
+int tr_projectile_impact_explosion(tr_tick_sim_t *sim, int32_t mult, float ox, float oy,
+                                   int32_t sx, int32_t sy, int32_t ex, int32_t ey, int32_t range,
+                                   int *caused);
+/* AI_141 Sleepy Octopod ground explosion 698. Projectile.cs 49977-49991. */
+int tr_projectile_style141_supported_type(int32_t type);
+int tr_projectile_ai_style_141(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_142 (699) and AI_143 (700); SummonMonkGhast from the 699 hit. */
+int tr_projectile_ai_style_142(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_summon_monk_ghast(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* AI_075 held-projectile helpers shared with AI_140. */
+int tr_projectile_held_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl, tr_tick_vec2_t *out);
+float tr_projectile_wrap_angle(float angle);
+tr_tick_vec2_t tr_projectile_mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *pl);
+int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* VanillaAI aiStyle 126 (geyser jet 654). Projectile.cs 28053-28219. */
+int tr_projectile_ai_style_126(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Rainbow Crystal blast 644 Kill: explosion dust and Damage. Projectile.cs 51864. */
+int tr_projectile_ai_style_112_kill644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* Main.hslToRgb(hue, 1f, 0.5f) RGB. Main.cs 41242-41267. */
+void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint8_t *b);
+void tr_projectile_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
+                              uint8_t *b);
+
+/* ParticleOrchestrator Spawn_PrincessWeapon (RNG + dust). For callers
+ * outside AI_186, e.g. Player.ItemCheck_ApplyUseStyle_Inner Player.cs 42231. */
+int tr_projectile_spawn_princess_weapon(tr_tick_sim_t *sim, float x, float y, float mx,
+                                        float my);
+
+/* Projectile.FindTargetWithLineOfSight(800f). Projectile.cs 32574-32594. */
+int tr_projectile_find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                  int32_t *out);
 
 /*
  * VanillaAI dispatch for aiStyle 40 (Leaf).
@@ -599,6 +675,13 @@ int tr_projectile_style65_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 89 (Moon Lord's Eye). Census:
+ * out/cs/tick/census-v1/ai_styles.json projectile style=89 method=inline.
+ * Projectile.cs 24749-24848. This lane names Moon Lord's Eye 490.
+ */
+int tr_projectile_ai_style_089(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 68 (ProjAIStyleID.MolotovCocktail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=68
  * method=inline. Projectile.cs 22938-23004, OnTileCollide 15110-15115,
@@ -670,6 +753,22 @@ int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Kill 53106-53125. This lane names Xenopopper (444).
  */
 int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 69 Flairon 404. Projectile.cs 23005-23056. */
+int tr_projectile_style69_supported_type(int32_t type);
+/* aiStyle 115 Terrarian beam 604. Projectile.cs 26724-26741. */
+int tr_projectile_style115_supported_type(int32_t type);
+int tr_projectile_ai_style_115(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 60 Water Gun 358 / Slime Gun 406. Projectile.cs 22093-22227. */
+int tr_projectile_style60_supported_type(int32_t type);
+int tr_projectile_ai_style_060(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style60_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_069(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 129 Spirit Flame 659. Projectile.cs 28381-28467. */
+int tr_projectile_style129_supported_type(int32_t type);
+int tr_projectile_ai_style_129(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 79 Martian Saucer deathray 447. Projectile.cs 23517-23590. */
+int tr_projectile_style79_supported_type(int32_t type);
+int tr_projectile_ai_style_079(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_078_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
@@ -769,6 +868,7 @@ int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
  * method=inline. Projectile.cs 25224-25255 and Kill 52967-52978.
  * This lane names Toxic Bubble (523).
  */
+int tr_projectile_ai_style_094(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_095(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_095_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
@@ -823,6 +923,17 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
  * This lane names DryadsWardCircle (586).
  */
 int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 109: Mechanic wrench 582 (critters lane). */
+int tr_projectile_style109_supported_type(int32_t type);
+int tr_projectile_ai_style_109(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 110: Nurse heal bolt 584 (critters lane). */
+int tr_projectile_style110_supported_type(int32_t type);
+int tr_projectile_ai_style_110(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 127 sandnado 657 and 128 Sand Elemental marker 658 (critters lane). */
+int tr_projectile_style127_supported_type(int32_t type);
+int tr_projectile_style128_supported_type(int32_t type);
+int tr_projectile_ai_style_127(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_128(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 120 (ProjAIStyleID.StardustGuardian).
@@ -848,6 +959,19 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names types 650, 882, 888, 895, 896, 898, 957.
  */
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Grand Design wire kite (651). Projectile.cs 27938-28050. */
+/* AI_150 golf club helper (722). Projectile.cs 36790. */
+/* AI_019_Spears_GetExtensionHitbox. Projectile.cs 33013. 1 with the box, else 0. */
+int tr_projectile_spear_extension_hitbox(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                         int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh);
+int tr_projectile_ai_style_101(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_047(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_150(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Magic Lantern 492. Projectile.cs 24849-24940. */
+int tr_projectile_ai_style_090(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* Boss summon portal 490. Projectile.cs 24749-24857. */
+int tr_projectile_ai_style_089(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_125(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).
@@ -876,7 +1000,74 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Ballista Rod (677), Ballista Cane (678), and Ballista
  * Staff (679). The bolt is type 680.
  */
+/* new Projectile() field initializers (ignoreErrors catch). projectile_update.c. */
+void tr_projectile_construct_new(tr_tick_projectile_t *p);
+/* aiStyle 132 Old One's Army defeat scene (672). ai_style_132.c. */
+int tr_projectile_style132_supported_type(int32_t type);
+int tr_projectile_ai_style_132(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 133 Dark Mage spell marks (673, 674). ai_style_133.c. */
+int tr_projectile_style133_supported_type(int32_t type);
+int tr_projectile_ai_style_133(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_146(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 135 (AI_135_OgreStomp). Projectile.cs 28638-28640
+ * and body 49428-49526. Critters lane: type 922 (Queen Slime
+ * stomp) only.
+ */
+int tr_projectile_style135_supported_type(int32_t type);
+/* aiStyle 98, tablet spark 526. Projectile.cs 25360-25378 (critters lane). */
+int tr_projectile_style098_supported_type(int32_t type);
+int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 82 Phantasmal Eye 452 (critters lane). */
+int tr_projectile_style082_supported_type(int32_t type);
+/* The 619/620 / 521/522 shard dust burst (Projectile.cs 52112-52153), shared
+ * by the 618 Kill (ai_style_029.c). */
+int tr_projectile_style29_shard_burst(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t dtype,
+                                      int big);
+/* aiStyle 118 / 119, Nebula Arcanum 617 and its bolt 618 (ai_style_118.c). */
+int tr_projectile_style118_supported_type(int32_t type);
+int tr_projectile_ai_style_118(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_118_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 97, Money Trough 525 (ai_style_097.c). */
+int tr_projectile_style097_supported_type(int32_t type);
+int tr_projectile_ai_style_097(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 81, Influx Waver blade 451 (ai_style_081.c). */
+int tr_projectile_style081_supported_type(int32_t type);
+int tr_projectile_ai_style_081(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_082(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 83 Phantasmal Sphere 454 (critters lane). */
+int tr_projectile_style083_supported_type(int32_t type);
+int tr_projectile_ai_style_083(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 85 Moon Leech tongue 456 (critters lane). */
+int tr_projectile_style085_supported_type(int32_t type);
+int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 122: lunar shield drain 629 (critters lane), Phantasm arrow 631. */
+int tr_projectile_style122_supported_type(int32_t type);
+int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 103 stardust marks (critters lane). */
+int tr_projectile_style103_supported_type(int32_t type);
+int tr_projectile_ai_style_103(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 107 homing spheres (critters lane). */
+int tr_projectile_style107_supported_type(int32_t type);
+int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 194 Headless Horseman's pumpkin (1001). ai_style_194.c. */
+int tr_projectile_style194_supported_type(int32_t type);
+int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 56 Pumpking's flaming scythe (329). ai_style_056.c. */
+int tr_projectile_style56_supported_type(int32_t type);
+int tr_projectile_ai_style_056(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 136 Betsy's flame breath (687). ai_style_136.c. */
+int tr_projectile_style136_supported_type(int32_t type);
+int tr_projectile_ai_style_136(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 139 (ProjAIStyleID.DD2ExplosiveTrapExplosion).
@@ -1011,6 +1202,16 @@ int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * 29145-29181. This lane names Horseman's Blade pumpkin (1001).
  */
 int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 151 (ProjAIStyleID.SuperStar).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=151
+ * method=AI_151_SuperStar. Projectile.cs 28687-28689 and body 16433-16466.
+ * Kill 54442-54462. This lane names Empress star (728). Only 728.
+ */
+int tr_projectile_ai_style_151(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_151_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 152 (ProjAIStyleID.SuperStarBeam).
@@ -1332,9 +1533,9 @@ int tr_projectile_ai_style_088(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
-int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
-                                              tr_tick_projectile_t *proj,
-                                              int32_t slot);
+/* TrailingMode 1 shift dust for 466 and 580 (Projectile.cs 13385-13401). */
+int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 102 (stardust jellyfish / nebula).
@@ -1342,6 +1543,13 @@ int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
  * Oracle: Projectile.cs 25436-25640.
  */
 int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 105 (spore minion).
+ * Census: SporeTrap 567, SporeTrap2 568 (Player.SporeSac). Shared arm.
+ * Oracle: Projectile.cs 25690-25808.
+ */
+int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 106 (spore gas).
@@ -1364,4 +1572,50 @@ int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_112(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/* Utils.PlotTileLine (Utils.cs 1334-1347) with a TileActionAttempt: the
+ * callback returns 1 to continue, 0 to stop, <0 on error. projectile_update.c. */
+typedef int (*tr_tile_plot_fn)(tr_tick_sim_t *sim, void *ctx, int32_t x, int32_t y);
+int tr_plot_tile_line(tr_tick_sim_t *sim, double sx, double sy, double ex, double ey,
+                      double width, tr_tile_plot_fn fn, void *ctx);
+/* PlotTileLine(start, end, width, DelegateMethods.CastLight (open 0) or
+ * CastLightOpen (open 1)) with v3_1 = (r, g, b). */
+int tr_cast_light_line(tr_tick_sim_t *sim, float sx, float sy, float ex, float ey, float width,
+                       float r, float g, float b, int open);
+/* CastLightOpen lines Center..Center + v * vel_mul (width w_line) and
+ * Left..Right (width w_lr) for an entity at (px, py) of size w x h. */
+int tr_cast_light_entity(tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h, float vx,
+                         float vy, float vel_mul, float w_line, float w_lr, float r, float g,
+                         float b);
+/* DelegateMethods.CastLight[Open](x, y) called directly. */
+int tr_cast_light_point(tr_tick_sim_t *sim, int32_t x, int32_t y, float r, float g, float b,
+                        int open);
+
+/* Light Disc NPC-hit bounce dust (Projectile.cs 10815-10816, 15147-15157).
+ * projectile_update.c. */
+int tr_projectile_light_disc_bounce_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* VanillaAI dispatch for aiStyle 37 (trap blade 186). Projectile.cs
+ * 20468-20493. Unknown types fail closed. */
+int tr_projectile_ai_style_037(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style37_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 38 (flame trap 187, spits 188 every 6
+ * ticks). Projectile.cs 20494-20505. Unknown types fail closed. */
+int tr_projectile_ai_style_038(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style38_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 74 (Magical Harp 434).
+ * Projectile.cs 23357-23366. Unknown types fail closed. */
+int tr_projectile_ai_style_074(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style74_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 104 (Ancient Doom 565).
+ * Projectile.cs 25663-25694. Unknown types fail closed. */
+int tr_projectile_ai_style_104(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style104_supported_type(int32_t type);
+
+/* VanillaAI dispatch for aiStyle 116 (Solar Eruption pillar 607).
+ * Projectile.cs 26742-26766. Unknown types fail closed. */
+int tr_projectile_ai_style_116(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style116_supported_type(int32_t type);
 #endif

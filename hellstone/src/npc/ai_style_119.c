@@ -73,12 +73,12 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
     return npc->type;
 }
 
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner. Item.cs 1897 / 2603-2604. Type 628 -> 274. */
-    if (id == 628)
-        return 274;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int player_downwind(const tr_tick_npc_t *npc, const tr_tick_player_t *pl,
@@ -368,10 +368,12 @@ int tr_npc_find_frame_style119(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 628) {
         npc->position.x -= npc->net_offset.x;

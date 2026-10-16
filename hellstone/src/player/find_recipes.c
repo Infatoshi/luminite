@@ -5,7 +5,8 @@
  *
  * Collects inventory, the void bag (useVoidBag && chest != -5), and the open
  * chest / bank (chest > -1, -2 piggy, -3 safe, -4 forge, -5 void vault).
- * Guide recipes, delayed FindRecipes, and modded crafting materials stay
+ * CollectGuideRecipes runs when the guide hover item is non-air (port-only
+ * probe.guide reach). Delayed FindRecipes and modded crafting materials stay
  * fail-closed.
  */
 
@@ -124,6 +125,60 @@ static int group_contains(int32_t group_id, int32_t type)
     return 0;
 }
 
+static int in_id_set(int32_t type, const int32_t *set, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (set[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+/* CollectGuideRecipes ingredient test Recipe.cs:629. IsTheSameAs is type
+ * equality for vanilla items (netID == type, Item.cs:50699). useWood
+ * (Recipe.cs:333), useSand (381), useIronBar (367), useFragment (392), and
+ * usePressurePlate (403) each reduce to any<Group> with both ids in the
+ * group's id set (the k_grp_* tables list the C# switch cases).
+ * AcceptedByItemGroups (Recipe.cs:115) needs one accepted group containing
+ * both ids. */
+static int guide_recipe_match(int32_t gtype, int row, int32_t req_type)
+{
+    int i;
+    int n;
+    if (gtype == req_type)
+        return 1;
+    if (tr_recipes_any_wood(row)
+        && in_id_set(gtype, k_grp_wood, (int)(sizeof(k_grp_wood) / sizeof(k_grp_wood[0])))
+        && in_id_set(req_type, k_grp_wood, (int)(sizeof(k_grp_wood) / sizeof(k_grp_wood[0]))))
+        return 1;
+    if (tr_recipes_any_sand(row)
+        && in_id_set(gtype, k_grp_sand, (int)(sizeof(k_grp_sand) / sizeof(k_grp_sand[0])))
+        && in_id_set(req_type, k_grp_sand, (int)(sizeof(k_grp_sand) / sizeof(k_grp_sand[0]))))
+        return 1;
+    if (tr_recipes_any_iron_bar(row)
+        && in_id_set(gtype, k_grp_iron, (int)(sizeof(k_grp_iron) / sizeof(k_grp_iron[0])))
+        && in_id_set(req_type, k_grp_iron, (int)(sizeof(k_grp_iron) / sizeof(k_grp_iron[0]))))
+        return 1;
+    if (tr_recipes_any_fragment(row)
+        && in_id_set(gtype, k_grp_frag, (int)(sizeof(k_grp_frag) / sizeof(k_grp_frag[0])))
+        && in_id_set(req_type, k_grp_frag, (int)(sizeof(k_grp_frag) / sizeof(k_grp_frag[0]))))
+        return 1;
+    if (tr_recipes_any_pressure_plate(row)
+        && in_id_set(gtype, k_grp_plate, (int)(sizeof(k_grp_plate) / sizeof(k_grp_plate[0])))
+        && in_id_set(req_type, k_grp_plate, (int)(sizeof(k_grp_plate) / sizeof(k_grp_plate[0]))))
+        return 1;
+    n = tr_recipes_accepted_groups_count(row);
+    for (i = 0; i < n; i++) {
+        int32_t g = tr_recipes_accepted_groups_at(row, i);
+        if (g < 0)
+            break;
+        if (group_contains(g, gtype) && group_contains(g, req_type))
+            return 1;
+    }
+    return 0;
+}
+
 static int owned_add(tr_find_owned_t *owned, int *n, int32_t net_id, int32_t stack)
 {
     int i;
@@ -197,14 +252,7 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *unwrap_obj(tr_ck_value_t *v)
@@ -234,30 +282,28 @@ static int ck_i32(const tr_ck_value_t *v, int32_t *out)
     return 0;
 }
 
-static int guide_item_is_air(tr_tick_sim_t *sim)
+/* Main.guideItem.type, 0 when air (Recipe.FindRecipes Recipe.cs:455 only
+ * reads the type; the Name != "" clause is vacuous for a SetDefaults'd
+ * vanilla item). probe.guide overrides for port-only reach. */
+static int32_t guide_item_type(tr_tick_sim_t *sim)
 {
     tr_ck_value_t *v;
     tr_ck_value_t *t;
     int32_t type;
-    int32_t stack;
+    if (sim->guide_item_override > 0)
+        return sim->guide_item_override;
     if (!sim->ck)
-        return 1;
+        return 0;
     v = ck_named(&sim->ck->bin_section[0], "Main.guideItem");
     if (!v || v->kind == TR_CK_KIND_NULL)
-        return 1;
+        return 0;
     v = unwrap_obj(v);
     if (!v)
-        return 1;
-    t = ck_obj_field(v, "type");
-    if (t && ck_i32(t, &type) == 0 && type != 0)
         return 0;
-    t = ck_obj_field(v, "stack");
-    if (t && ck_i32(t, &stack) == 0 && stack <= 0)
-        return 1;
     t = ck_obj_field(v, "type");
     if (t && ck_i32(t, &type) == 0)
-        return type == 0;
-    return 1;
+        return type;
+    return 0;
 }
 
 static int collect_typed(tr_find_owned_t *owned, int *nowned,
@@ -319,19 +365,19 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int rc;
     if (!sim->ck || !sim->ck->players.objects)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems player.%s missing Recipe.cs:559",
+                                "Recipe.CollectItems player.%s missing Recipe.cs:559",
                                 field);
     if (p->who_am_i < 0 || p->who_am_i >= sim->ck->players.count)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "UNIMPLEMENTED Recipe.CollectItems player slot Recipe.cs:559");
+                                "Recipe.CollectItems player slot Recipe.cs:559");
     pl = unwrap_obj(&sim->ck->players.objects[p->who_am_i]);
     if (!pl)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems player object Recipe.cs:559");
+                                "Recipe.CollectItems player object Recipe.cs:559");
     chest = unwrap_obj(ck_obj_field(pl, field));
     if (!chest)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems player.%s Recipe.cs:559",
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems player.%s missing object Recipe.cs:559",
                                 field);
     items = ck_obj_field(chest, "item");
     rc = collect_ck_items(owned, nowned, items, TR_FIND_CHEST);
@@ -341,8 +387,8 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 field);
     }
     if (rc == -2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems %s layout Recipe.cs:559",
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Recipe.CollectItems %s item layout Recipe.cs:559",
                                 field);
     }
     return TR_TICK_OK;
@@ -351,39 +397,32 @@ static int collect_player_chest(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int collect_world_chest(tr_tick_sim_t *sim, int32_t index,
                                tr_find_owned_t *owned, int *nowned)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *items;
-    int rc;
+    const tr_tick_chest_t *c;
+    int32_t j;
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Recipe.CollectItems Main.chest Recipe.cs:562");
-    arr = ck_named(&sim->ck->bin_section[3], "Main.chest");
-    if (!arr)
+                                "Recipe.CollectItems Main.chest without a checkpoint Recipe.cs:562");
+    /* Recipe.cs:562: Main.chest[index].item, read through the typed copy
+     * (chest lane). tr_tick_sim_chest_load validated the tree array and
+     * fails closed on a malformed one; an index outside it is the C#
+     * IndexOutOfRange, a null slot the C# NullReference. */
+    if (index < 0 || index >= sim->chest.n)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "missing Main.chest collections Recipe.cs:562");
-    if (arr->kind == TR_CK_KIND_NULL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems null Main.chest Recipe.cs:562");
-    if (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
+                                "Recipe.CollectItems chest index (C# IndexOutOfRange) Recipe.cs:562");
+    c = tr_tick_sim_chest_at(sim, index);
+    if (!c)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.chest is not an array Recipe.cs:562");
-    if (index < 0 || index >= arr->n)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest index Recipe.cs:562");
-    obj = unwrap_obj(&arr->u.seq.items[index]);
-    if (!obj)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems empty chest Recipe.cs:562");
-    items = ck_obj_field(obj, "item");
-    rc = collect_ck_items(owned, nowned, items, TR_FIND_CHEST);
-    if (rc == -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest overflow Recipe.cs:562");
-    }
-    if (rc == -2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectItems chest layout Recipe.cs:562");
+                                "Recipe.CollectItems null chest (C# NullReference) Recipe.cs:562");
+    if (!c->has_items)
+        return TR_TICK_OK;
+    for (j = 0; j < TR_FIND_CHEST && j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+        const tr_tick_chest_item_t *it = &c->item[j];
+
+        if (!it->present || it->stack <= 0)
+            continue;
+        if (owned_add(owned, nowned, it->net_id, it->stack) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Recipe.CollectItems chest overflow Recipe.cs:562");
     }
     return TR_TICK_OK;
 }
@@ -423,11 +462,37 @@ static int env_ok(tr_tick_sim_t *sim, tr_tick_player_t *p, int row)
     return 1;
 }
 
+/* Recipe.TryRefocusingRecipe Recipe.cs:655 and VisuallyRepositionRecipes
+ * Recipe.cs:647, shared by the guide and the collected-materials branch. */
+static int refocus_recipes(tr_tick_sim_t *sim, int32_t old_recipe, float focus_y)
+{
+    int32_t i;
+    /* Recipe.TryRefocusingRecipe Recipe.cs:655. */
+    for (i = 0; i < sim->world.num_available_recipes; i++) {
+        if (old_recipe == sim->world.available_recipe[i]) {
+            sim->world.focus_recipe = i;
+            break;
+        }
+    }
+    if (sim->world.focus_recipe >= sim->world.num_available_recipes)
+        sim->world.focus_recipe = sim->world.num_available_recipes - 1;
+    if (sim->world.focus_recipe < 0)
+        sim->world.focus_recipe = 0;
+    /* Recipe.VisuallyRepositionRecipes Recipe.cs:647. */
+    {
+        float num = sim->world.available_recipe_y[sim->world.focus_recipe] - focus_y;
+        for (i = 0; i < TR_FIND_MAX_RECIPES; i++)
+            sim->world.available_recipe_y[i] -= num;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     tr_find_owned_t owned[TR_FIND_OWNED];
     int nowned = 0;
     int32_t old_recipe;
+    int32_t gtype;
     float focus_y;
     int32_t i;
     int32_t j;
@@ -438,11 +503,6 @@ int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_ERR_ARG;
 
     /* Recipe.FindRecipes Recipe.cs:443 canDelayCheck false. */
-    if (!guide_item_is_air(sim)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectGuideRecipes Recipe.cs:613");
-    }
-
     old_recipe = 0;
     focus_y = 0.0f;
     if (sim->world.focus_recipe >= 0 && sim->world.focus_recipe < TR_FIND_MAX_RECIPES) {
@@ -454,6 +514,32 @@ int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p)
     for (i = 0; i < TR_FIND_MAX_RECIPES; i++)
         sim->world.available_recipe[i] = 0;
     sim->world.num_available_recipes = 0;
+
+    gtype = guide_item_type(sim);
+    if (gtype != 0) {
+        /* Recipe.CollectGuideRecipes Recipe.cs:610-643. */
+        for (i = 0; i < TR_RECIPES_COUNT; i++) {
+            if (tr_recipes_create_item_type(i) == 0)
+                break;
+            if (tr_recipes_disabled(i))
+                continue;
+            for (j = 0; j < tr_recipes_required_item_count(i); j++) {
+                int32_t req_type = tr_recipes_required_item_type(i, j);
+                if (req_type == 0)
+                    break;
+                if (!guide_recipe_match(gtype, i, req_type))
+                    continue;
+                if (sim->world.num_available_recipes >= TR_FIND_MAX_RECIPES) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED Recipe.AddToAvailableRecipes overflow Recipe.cs:482");
+                }
+                sim->world.available_recipe[sim->world.num_available_recipes] = i;
+                sim->world.num_available_recipes++;
+                break;
+            }
+        }
+        return refocus_recipes(sim, old_recipe, focus_y);
+    }
 
     /* Recipe.CollectItemsToCraftWithFrom Recipe.cs:552. */
     if (collect_typed(owned, &nowned, p->inventory, TR_FIND_INV) != 0) {
@@ -558,24 +644,7 @@ int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p)
         sim->world.num_available_recipes++;
     }
 
-    /* Recipe.TryRefocusingRecipe Recipe.cs:655. */
-    for (i = 0; i < sim->world.num_available_recipes; i++) {
-        if (old_recipe == sim->world.available_recipe[i]) {
-            sim->world.focus_recipe = i;
-            break;
-        }
-    }
-    if (sim->world.focus_recipe >= sim->world.num_available_recipes)
-        sim->world.focus_recipe = sim->world.num_available_recipes - 1;
-    if (sim->world.focus_recipe < 0)
-        sim->world.focus_recipe = 0;
-    /* Recipe.VisuallyRepositionRecipes Recipe.cs:647. */
-    {
-        float num = sim->world.available_recipe_y[sim->world.focus_recipe] - focus_y;
-        for (i = 0; i < TR_FIND_MAX_RECIPES; i++)
-            sim->world.available_recipe_y[i] -= num;
-    }
-    return TR_TICK_OK;
+    return refocus_recipes(sim, old_recipe, focus_y);
 }
 
 int tr_tick_player_find_recipes(tr_tick_sim_t *sim, int32_t slot)

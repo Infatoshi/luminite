@@ -13,10 +13,11 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/phase_weather.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
+	src/tick/client_frame.c src/tick/client_frame_world.c src/tick/light.c src/tick/waterfall.c src/tick/client_skies.c src/rng/fast_random.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
 	src/item/item_liquids.c \
-	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
+	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c src/world/game_mode.c \
 	src/world/hardmode_spread.c \
 	src/world/hardmode_start.c \
 	src/world/tile_frame.c \
@@ -24,6 +25,9 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/orb_smash.c \
 	src/world/meteor.c \
 	src/world/time_events.c \
+	src/tick/dust_update.c \
+	src/tick/ambient_wind.c \
+	src/tick/tick_tile_dust.c \
 	src/world/boss_night_spawn.c \
 	src/world/invasion_start.c \
 	src/world/wiring.c \
@@ -32,7 +36,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/door.c \
 	src/world/housing.c \
 	src/world/tile_drops.c \
-	src/world/pylon_system.c
+	src/world/pylon_system.c \
+	src/world/coin_revenge.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -40,7 +45,7 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
 	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c \
 	src/worldgen/worldgen_convert.c
-NPC_TICK_SRCS := src/npc/npc_update.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/bestiary.c src/npc/find_frame.c src/npc/find_frame_styles.c src/npc/buffs.c src/npc/npc_shell.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_004.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/town_attack.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
@@ -113,13 +118,14 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/npc_slots.c src/npc/spawn_npc.c \
 	src/npc/npc_spawn_tables.c \
-	src/npc/combat.c src/npc/loot.c \
+	src/npc/combat.c src/npc/hit_effect_more.c src/npc/loot.c \
 	src/npc/spawn_boss.c \
 	src/npc/moon_lord_countdown.c \
 	src/npc/death_events.c \
 	src/npc/despawn.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/projectile_switch_tiles.c src/projectile/ai_style_000.c \
 	src/projectile/ai_style_010.c \
+	src/projectile/ai_style_109.c src/projectile/ai_style_110.c src/projectile/ai_style_127.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
 	src/projectile/ai_style_005.c src/projectile/ai_style_006.c \
@@ -145,6 +151,15 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_034.c \
 	src/projectile/ai_style_035.c \
 	src/projectile/ai_style_036.c \
+	src/projectile/ai_style_037.c \
+	src/projectile/ai_style_038.c \
+	src/projectile/ai_style_039.c \
+	src/projectile/ai_style_140.c \
+	src/projectile/ai_style_142.c \
+	src/projectile/portal.c \
+	src/projectile/draw_writes.c \
+	src/projectile/ai_style_123.c \
+	src/projectile/ai_style_126.c \
 	src/projectile/ai_style_040.c \
 	src/projectile/ai_style_041.c \
 	src/projectile/ai_style_042.c \
@@ -159,10 +174,13 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_052.c \
 	src/projectile/ai_style_053.c \
 	src/projectile/ai_style_054.c \
-	src/projectile/ai_style_055.c \
+	src/projectile/ai_style_055.c src/projectile/ai_style_056.c src/projectile/ai_style_194.c \
 	src/projectile/ai_style_057.c \
 	src/projectile/ai_style_058.c \
 	src/projectile/ai_style_059.c \
+	src/projectile/ai_style_060.c \
+	src/projectile/ai_style_115.c \
+	src/projectile/ai_style_116.c \
 	src/projectile/ai_style_061.c \
 	src/projectile/ai_style_062.c \
 	src/projectile/ai_style_063.c \
@@ -170,21 +188,25 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_065.c \
 	src/projectile/ai_style_067.c \
 	src/projectile/ai_style_068.c \
+	src/projectile/ai_style_069.c \
 	src/projectile/ai_style_070.c \
 	src/projectile/ai_style_071.c \
 	src/projectile/ai_style_072.c \
 	src/projectile/ai_style_073.c \
+	src/projectile/ai_style_074.c \
 	src/projectile/ai_style_075.c \
 	src/projectile/ai_style_076.c \
 	src/projectile/ai_style_077.c \
 	src/projectile/ai_style_078.c \
+	src/projectile/ai_style_079.c \
 	src/projectile/ai_style_080.c \
 	src/projectile/ai_style_084.c \
 	src/projectile/ai_style_086.c \
 	src/projectile/ai_style_087.c \
+	src/projectile/ai_style_089.c \
 	src/projectile/ai_style_091.c \
 	src/projectile/ai_style_092.c \
-	src/projectile/ai_style_093.c src/projectile/ai_style_095.c \
+	src/projectile/ai_style_093.c src/projectile/ai_style_094.c src/projectile/ai_style_095.c \
 	src/projectile/ai_style_096.c \
 	src/projectile/ai_style_099.c \
 	src/projectile/ai_style_100.c \
@@ -194,8 +216,15 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_120.c \
 	src/projectile/ai_style_121.c \
 	src/projectile/ai_style_124.c \
+	src/projectile/ai_style_125.c \
+	src/projectile/ai_style_150.c \
+	src/projectile/ai_style_090.c \
+	src/projectile/ai_style_089.c \
+	src/projectile/ai_style_101.c \
+	src/projectile/ai_style_047.c \
+	src/projectile/ai_style_129.c \
 	src/projectile/ai_style_130.c \
-	src/projectile/ai_style_131.c src/projectile/ai_style_134.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
+	src/projectile/ai_style_131.c src/projectile/ai_style_132.c src/projectile/ai_style_133.c src/projectile/ai_style_134.c src/projectile/ai_style_135.c src/projectile/ai_style_136.c src/projectile/ai_style_137.c src/projectile/ai_style_139.c \
 	src/projectile/ai_style_156.c \
 	src/projectile/ai_style_158.c \
 	src/projectile/ai_style_159.c \
@@ -223,6 +252,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_190.c \
 	src/projectile/ai_style_191.c \
 	src/projectile/ai_style_194.c \
+	src/projectile/ai_style_151.c \
 	src/projectile/ai_style_152.c \
 	src/projectile/ai_style_154.c \
 	src/projectile/ai_style_167.c \
@@ -247,18 +277,20 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_195.c \
 	src/projectile/ai_style_170.c \
 	src/projectile/ai_style_066.c \
-	src/projectile/ai_style_088.c \
+	src/projectile/ai_style_088.c src/projectile/ai_style_098.c src/projectile/ai_style_107.c src/projectile/ai_style_103.c src/projectile/ai_style_122.c src/projectile/ai_style_082.c src/projectile/ai_style_081.c src/projectile/ai_style_097.c src/projectile/ai_style_118.c \
 	src/projectile/ai_style_102.c \
+	src/projectile/ai_style_104.c \
+	src/projectile/ai_style_105.c \
 	src/projectile/ai_style_106.c \
 	src/projectile/ai_style_108.c \
 	src/projectile/ai_style_112.c \
 	src/projectile/projectile_new.c src/projectile/projectile_shell.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision.c \
 	src/worldgen/tile_query.c \
-	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
+	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/texture_sizes.c src/tables/tile_object_data.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
-TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
+TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c src/tables/gore_sizes.c \
 	src/tables/npc_defaults.c src/tables/projectile_defaults.c src/tables/npc_drops.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world
@@ -286,7 +318,14 @@ TICK_DRIVER_SAN_STAMP := $(OUT)/obj-tick-asan/.driver
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(PROJ_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT) \
 	src/tables/proj_sets.c $(TICK_TILE_CORE_SRCS)
+# 252 lane rules list $(NPC_TICK_SRCS) as prerequisites next to
+# $(TICK_DRIVER_STAMP), which already follows every one of those objects.
+# The source prerequisite relinked ~130 npc tests on any edit or touch of an
+# npc .c, even one that compiles to the same bytes. TICK_DRIVER_LINK holds
+# the list from here on; the name is empty for the lane .mk files below.
+NPC_TICK_SRCS :=
 -include tick/player-movement.mk
+-include tick/player-update-full.mk
 -include tick/player.mk
 -include tick/player-buffs.mk
 -include tick/player-update-immunity.mk
@@ -705,13 +744,36 @@ $(TICK_DRIVER_SAN_OBJ_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(SAN_CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
 
+# The stamp holds a hash of the objects and is rewritten only when it
+# changes: a touched source or header that compiles to the same bytes (a
+# ccache hit, a comment edit, a sync that resets mtimes) leaves the ~310
+# tick test binaries alone instead of relinking every one.
 $(TICK_DRIVER_STAMP): $(TICK_DRIVER_OBJS)
 	@mkdir -p $(dir $@)
-	@touch $@
+	@sum=$$(cat $(TICK_DRIVER_OBJS) | md5sum); \
+		test -r $@ && test "$$(cat $@)" = "$$sum" || printf '%s\n' "$$sum" > $@
 
 $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 	@mkdir -p $(dir $@)
 	@touch $@
+
+# Town NPC name lists (NPC.getNewNPCName) from tModLoader's en-US Town.json,
+# generated into $(OUT)/gen at build time so the game text stays out of git.
+# The build fails closed when the file is missing (docs/BOOTSTRAP.md
+# regenerates the tML tree). Hosts without the tML tree (Anvil) pass a copy
+# kept outside git: make TOWN_NAMES_JSON=/path/to/Town.json.
+TOWN_NAMES_JSON ?= /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
+TOWN_NAMES_INC := $(OUT)/gen/town_npc_names.inc
+
+$(TOWN_NAMES_INC): tools/gen_town_npc_names.sh
+	@test -r $(TOWN_NAMES_JSON) || { echo "missing $(TOWN_NAMES_JSON): the town NPC name table needs tModLoader's en-US Town.json (TOWN_NAMES_JSON=...)" >&2; exit 1; }
+	@mkdir -p $(dir $@)
+	sh tools/gen_town_npc_names.sh $(TOWN_NAMES_JSON) > $@.tmp
+	@mv $@.tmp $@
+
+$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: $(TOWN_NAMES_INC)
+# TICK_INC, not CFLAGS: run-sweep passes CFLAGS on the command line.
+$(TICK_DRIVER_OBJ_DIR)/src/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
 
 -include $(TICK_DRIVER_OBJS:.o=.d) $(TICK_DRIVER_SAN_OBJS:.o=.d)
 
@@ -816,11 +878,18 @@ $(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_SAN_STAMP) \
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
-$(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_STAMP) \
-		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+# tick_tape.c compiles to its own object (ccache, -MMD), so an edit to one
+# port source relinks tick_tape without recompiling this 3,400-line file
+# (about 1 s of every lane.sh check rebuild).
+TICK_TAPE_OBJ := $(TICK_DRIVER_OBJ_DIR)/tests/tick_tape.o
+$(TICK_TAPE_OBJ): tests/tick_tape.c $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+-include $(TICK_TAPE_OBJ:.o=.d)
+
+$(TICK_TAPE): $(TICK_TAPE_OBJ) $(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_OBJS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ $(TICK_TAPE_OBJ) $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 # Batched RL environment over the tick (stardust/train drives it).
 TICK_ENV := $(OUT)/tick_env
@@ -837,9 +906,9 @@ TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
 
 $(TICK_TAPE_PROFILE): tests/tick_tape.c src/tick/tick_profile.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC) $(TOWN_NAMES_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -DTICK_PROFILE $(TICK_INC) -o $@ tests/tick_tape.c \
+	$(CC) $(CFLAGS) -DTICK_PROFILE $(TICK_INC) -I$(OUT)/gen -o $@ tests/tick_tape.c \
 		src/tick/tick_profile.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_TAPE_GPROF): tests/tick_tape.c $(TICK_DRIVER_LINK) \
@@ -861,7 +930,16 @@ $(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_SAN_STAMP) \
 
 test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST) $(TICK_TAPE)
 
-all: tick-schema-check tick-sim-inc-check
+# all runs the two tick schema checks only when an input changed (the
+# generators, the schema dir, the packed sections, the committed .inc
+# files). `make tick-schema-check tick-sim-inc-check` still forces them.
+TICK_CHECK_STAMP := $(OUT)/stamps/tick-schema-checks.ok
+$(TICK_CHECK_STAMP): $(TICK_GEN) $(TICK_SIM_GEN) $(wildcard $(dir $(TICK_SCHEMA_JSON))*) \
+		$(wildcard $(TICK_PACKED)/*) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@$(MAKE) --no-print-directory tick-schema-check tick-sim-inc-check
+	@mkdir -p $(@D) && touch $@
+
+all: $(TICK_CHECK_STAMP)
 
 tick-rewrite-check: tick-schema-check tick-sim-inc-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
 		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN) $(TICK_SIM_TEST_ASAN)

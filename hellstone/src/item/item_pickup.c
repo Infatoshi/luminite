@@ -226,7 +226,7 @@ static int combat_text_new(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs 42-68. netMode 2 returns 100 with
      * no draws. The dedicated-server identity is netMode 0, so the two
      * Next draws still run. combatText is schema-skipped presentation. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;
@@ -404,10 +404,6 @@ static int fill_empty(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
     /* Player.cs 32689 */
     if (p->inventory[i].type != 0)
         return TR_TICK_OK;
-    if (new_item->type == 5095) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented LucyAxeMessage Player.cs:32709");
-    }
     ret->shimmered = 0;
     p->inventory[i] = *ret;
     rc = do_coins(sim, p, i);
@@ -415,6 +411,13 @@ static int fill_empty(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
         return rc;
     if (plr == sim->world.my_player) {
         rc = recipe_find(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* Player.cs 32709: AchievementsHelper.NotifyItemPickup has no tick
+     * state; LucyAxeMessage.Create(PickedUp, Top, (0, -7)). */
+    if (plr == sim->world.my_player && new_item->type == 5095) {
+        rc = tr_player_lucy_create(sim, p);
         if (rc != TR_TICK_OK)
             return rc;
     }

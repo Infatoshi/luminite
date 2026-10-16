@@ -6,13 +6,15 @@
  * 556-561 take AI_099_1 and fail closed. Type 603's companion spawn and
  * types with extra NewProjectile stay fail closed. Dust.NewDust is
  * presentation; Main.rand draws that sit before it still run. SoundEngine
- * is skipped under Main.dedServ. inverseMeleeSpeed is 1 after step restore
- * ResetDamageClassData (LuminiteTickStep.cs 104-116).
+ * is skipped under Main.dedServ.
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/proj_sets.h"
@@ -24,7 +26,9 @@ static const int32_t k_style99_types[] = {
     534,
     541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555,
     562, 563, 564,
-    603, 999
+    603, 999,
+    /* Counterweights (AI_099_1). */
+    556, 557, 558, 559, 560, 561
 };
 
 int tr_projectile_style99_supported_type(int32_t type)
@@ -91,13 +95,6 @@ static float proj_center_y(const tr_tick_projectile_t *proj)
     return proj->position.y + (float)(proj->height / 2);
 }
 
-static float inverse_melee_speed(void)
-{
-    /* Player.inverseMeleeSpeed => 1 / GetTotalAttackSpeed(Melee).
-     * Step restore calls ResetDamageClassData, so melee attackSpeed is 1.
-     * Player.cs 1658, Player.TML.cs 334-345, LuminiteTickStep.cs 104-116. */
-    return 1.0f;
-}
 
 static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *pl, int32_t dir)
 {
@@ -135,15 +132,270 @@ int tr_projectile_ai_style_099_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last)
 {
     /* Projectile.cs 14428-14451. Regular yoyos no-op; counterweights bounce. */
-    (void)last;
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 99 collide has no sim");
     if (proj->type >= 556 && proj->type <= 561) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented OnTileCollide counterweight type=%d Projectile.cs 14429",
-                                (int)proj->type);
+        /* Counterweight bounce. Projectile.cs 14429-14450. */
+        const tr_tick_player_t *pl;
+        int flag10 = 0;
+
+        if (proj->owner < 0 || proj->owner >= sim->player_count)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "counterweight owner Projectile.cs 14441");
+        pl = &sim->players[proj->owner];
+        if (proj->velocity.x != last.x) {
+            flag10 = 1;
+            proj->velocity.x = last.x * -1.0f;
+        }
+        if (proj->velocity.y != last.y) {
+            flag10 = 1;
+            proj->velocity.y = last.y * -1.0f;
+        }
+        if (flag10) {
+            float vx = player_center_x(pl) - proj_center_x(proj);
+            float vy = player_center_y(pl) - proj_center_y(proj);
+            float sp;
+
+            vec_normalize(&vx, &vy);
+            sp = vec_len(proj->velocity.x, proj->velocity.y);
+            vx *= sp;
+            vy *= sp;
+            vx *= 0.25f;
+            vy *= 0.25f;
+            proj->velocity.x *= 0.75f;
+            proj->velocity.y *= 0.75f;
+            proj->velocity.x += vx;
+            proj->velocity.y += vy;
+            if (vec_len(proj->velocity.x, proj->velocity.y) > 6.0f) {
+                proj->velocity.x *= 0.5f;
+                proj->velocity.y *= 0.5f;
+            }
+        }
     }
     return TR_TICK_OK;
+}
+
+static int ai_099_1(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Counterweights. Projectile.AI_099_1, Projectile.cs 48512-48747. flag is
+     * the constant true, so the held-item block at 48545 never runs. */
+    tr_tick_player_t *pl;
+    float num = 250.0f, num2 = 0.1f, num3 = 15.0f, num4 = 12.0f;
+    int32_t i;
+    int rc;
+
+    if (proj->owner < 0 || proj->owner >= sim->player_count)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "AI_099_1 owner=%d Projectile.cs 48523",
+                                (int)proj->owner);
+    pl = &sim->players[proj->owner];
+    proj->time_left = 6;
+    num *= 0.5f;
+    num3 *= 0.8f;
+    num4 *= 1.5f;
+    if (proj->owner == sim->world.my_player) {
+        int flag2 = 0;
+
+        for (i = 0; i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *o = &sim->projectiles[i];
+
+            if (o->active && o->owner == proj->owner && o->ai_style == 99
+                && (o->type < 556 || o->type > 561))
+                flag2 = 1;
+        }
+        if (!flag2) {
+            proj->ai[0] = -1.0f;
+            proj->net_update = 1;
+        }
+    }
+    if (pl->yoyo_string)
+        num += num * 0.25f + 10.0f;
+    proj->rotation += 0.5f;
+    if (pl->dead)
+        return tr_projectile_kill(sim, proj);
+
+    if (proj->ai[0] == 0.0f || proj->ai[0] == 1.0f) {
+        int flag3 = 0;
+        float vx, vy, len;
+
+        if (proj->ai[0] == 1.0f)
+            num *= 0.75f;
+        num4 *= 0.5f;
+        vx = player_center_x(pl) - proj_center_x(proj);
+        vy = player_center_y(pl) - proj_center_y(proj);
+        if ((double)vec_len(vx, vy) > (double)num * 0.9)
+            flag3 = 1;
+        len = vec_len(vx, vy);
+        if (len > num) {
+            /* Projectile.cs 48567-48621. */
+            float num5 = vec_len(vx, vy) - num, num6, v2x = vy, v2y = vx, sp;
+            float c3x, c3y, c4x, c4y;
+
+            vec_normalize(&vx, &vy);
+            vx *= num;
+            vy *= num;
+            proj->position.x = player_center_x(pl) - vx;
+            proj->position.y = player_center_y(pl) - vy;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            num6 = vec_len(proj->velocity.x, proj->velocity.y);
+            vec_normalize(&proj->velocity.x, &proj->velocity.y);
+            if (num5 > num6 - 1.0f)
+                num5 = num6 - 1.0f;
+            proj->velocity.x *= num6 - num5;
+            proj->velocity.y *= num6 - num5;
+            c3x = proj_center_x(proj);
+            c3y = proj_center_y(proj);
+            c4x = player_center_x(pl);
+            c4y = player_center_y(pl);
+            if (c3y < c4y)
+                v2y = fabsf(v2y);
+            else if (c3y > c4y)
+                v2y = tr_zero_minus_abs_f(v2y);
+            if (c3x < c4x)
+                v2x = fabsf(v2x);
+            else if (c3x > c4x)
+                v2x = tr_zero_minus_abs_f(v2x);
+            vec_normalize(&v2x, &v2y);
+            sp = vec_len(proj->velocity.x, proj->velocity.y);
+            v2x *= sp;
+            v2y *= sp;
+            if (fabsf(proj->velocity.x) > fabsf(proj->velocity.y)) {
+                float v5x = proj->velocity.x, v5y = proj->velocity.y + v2y, l5;
+
+                vec_normalize(&v5x, &v5y);
+                l5 = vec_len(proj->velocity.x, proj->velocity.y);
+                v5x *= l5;
+                v5y *= l5;
+                if ((double)fabsf(v2x) < 0.1 || (double)fabsf(v2y) < 0.1) {
+                    proj->velocity.x = v5x;
+                    proj->velocity.y = v5y;
+                } else {
+                    proj->velocity.x = (v5x + proj->velocity.x * 2.0f) * (1.0f / 3.0f);
+                    proj->velocity.y = (v5y + proj->velocity.y * 2.0f) * (1.0f / 3.0f);
+                }
+            } else {
+                float v6x = proj->velocity.x + v2x, v6y = proj->velocity.y, l6;
+
+                vec_normalize(&v6x, &v6y);
+                l6 = vec_len(proj->velocity.x, proj->velocity.y);
+                v6x *= l6;
+                v6y *= l6;
+                if ((double)fabsf(v2x) < 0.2 || (double)fabsf(v2y) < 0.2) {
+                    proj->velocity.x = v6x;
+                    proj->velocity.y = v6y;
+                } else {
+                    proj->velocity.x = (v6x + proj->velocity.x * 2.0f) * (1.0f / 3.0f);
+                    proj->velocity.y = (v6y + proj->velocity.y * 2.0f) * (1.0f / 3.0f);
+                }
+            }
+        }
+        if (sim->world.my_player == proj->owner) {
+            /* Projectile.cs 48624-48650. */
+            if (pl->channel) {
+                float m7x = (float)(sim->world.mouse_x - sim->world.last_mouse_x);
+                float m7y = (float)(sim->world.mouse_y - sim->world.last_mouse_y);
+
+                if (proj->velocity.x != 0.0f || proj->velocity.y != 0.0f) {
+                    float pcx = player_center_x(pl), pcy = player_center_y(pl);
+                    float ccx = proj_center_x(proj), ccy = proj_center_y(proj);
+
+                    m7x *= -1.0f;
+                    m7y *= -1.0f;
+                    if (flag3) {
+                        if (ccx < pcx && m7x < 0.0f)
+                            m7x = 0.0f;
+                        if (ccx > pcx && m7x > 0.0f)
+                            m7x = 0.0f;
+                        if (ccy < pcy && m7y < 0.0f)
+                            m7y = 0.0f;
+                        if (ccy > pcy && m7y > 0.0f)
+                            m7y = 0.0f;
+                    }
+                    proj->velocity.x += m7x * num2;
+                    proj->velocity.y += m7y * num2;
+                    proj->net_update = 1;
+                }
+            } else {
+                proj->ai[0] = -1.0f;
+                proj->net_update = 1;
+            }
+        }
+        {
+            /* Projectile.cs 48652-48709: flag is true, so the counterweight homes. */
+            float num7 = 800.0f, v8x = 0.0f, v8y = 0.0f;
+            int flag4 = 0;
+            int32_t j;
+            tr_collision_query_t cq;
+
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (j = 0; j < 200 && j < sim->npc_count; j++) {
+                const tr_tick_npc_t *n = &sim->npcs[j];
+                float num8, num9, num10;
+
+                if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                      && !n->friendly && !n->immortal))
+                    continue;
+                num8 = n->position.x + (float)(n->width / 2);
+                num9 = n->position.y + (float)(n->height / 2);
+                num10 = fabsf(proj->position.x + (float)(proj->width / 2) - num8)
+                    + fabsf(proj->position.y + (float)(proj->height / 2) - num9);
+                if (num10 < num7
+                    && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                            proj->height, n->position.x, n->position.y, n->width,
+                                            n->height)
+                    && (double)vec_len(num8 - player_center_x(pl), num9 - player_center_y(pl))
+                        < (double)num * 0.9) {
+                    num7 = num10;
+                    v8x = num8;
+                    v8y = num9;
+                    flag4 = 1;
+                }
+            }
+            if (flag4) {
+                v8x -= proj_center_x(proj);
+                v8y -= proj_center_y(proj);
+                vec_normalize(&v8x, &v8y);
+                v8x *= 6.0f;
+                v8y *= 6.0f;
+                proj->velocity.x = (proj->velocity.x * 7.0f + v8x) * (1.0f / 8.0f);
+                proj->velocity.y = (proj->velocity.y * 7.0f + v8y) * (1.0f / 8.0f);
+            }
+        }
+        if (vec_len(proj->velocity.x, proj->velocity.y) > num3) {
+            vec_normalize(&proj->velocity.x, &proj->velocity.y);
+            proj->velocity.x *= num3;
+            proj->velocity.y *= num3;
+        }
+        if (vec_len(proj->velocity.x, proj->velocity.y) < num4) {
+            vec_normalize(&proj->velocity.x, &proj->velocity.y);
+            proj->velocity.x *= num4;
+            proj->velocity.y *= num4;
+        }
+        return TR_TICK_OK;
+    }
+    {
+        /* Projectile.cs 48720-48746: reel back to the owner. */
+        float vx = player_center_x(pl) - proj_center_x(proj);
+        float vy = player_center_y(pl) - proj_center_y(proj);
+        float num11 = vec_len(vx, vy);
+        float num12 = num3 * 1.5f, num13 = 12.0f;
+
+        proj->tile_collide = 0;
+        if (num11 < 40.0f || vec_has_nans(vx, vy) || num11 > 2000.0f)
+            return tr_projectile_kill(sim, proj);
+        vec_normalize(&vx, &vy);
+        vx *= num12;
+        vy *= num12;
+        proj->velocity.x = (proj->velocity.x * (num13 - 1.0f) + vx) * (1.0f / num13);
+        proj->velocity.y = (proj->velocity.y * (num13 - 1.0f) + vy) * (1.0f / num13);
+        rc = TR_TICK_OK;
+    }
+    return rc;
 }
 
 int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -168,11 +420,8 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 99 has no sim");
 
     /* Projectile.cs 25380-25384. Counterweights use AI_099_1. */
-    if (proj->type >= 556 && proj->type <= 561) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_099_1 type=%d Projectile.cs 25381",
-                                (int)proj->type);
-    }
+    if (proj->type >= 556 && proj->type <= 561)
+        return ai_099_1(sim, proj);
     if (!tr_projectile_style99_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented aiStyle 99 type=%d Projectile.cs 25383",
@@ -204,7 +453,7 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                                           48760u)
                 * 0.1f;
         num = proj->local_ai[0] / 60.0f;
-        inv = inverse_melee_speed();
+        inv = tr_player_inverse_melee_speed(sim, pl); /* Player.cs 1658 */
         num /= (1.0f + inv) / 2.0f;
         num2 = f32_from_bits(tr_proj_sets_yoyos_life_time_multiplier_bits(proj->type));
         if (num2 != -1.0f && num > num2)
@@ -213,8 +462,77 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 48773-48806. Terrarian (603) companion projectile. */
     if (proj->type == 603 && proj->owner == sim->world.my_player) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_099_2 type=603 NewProjectile Projectile.cs 48773");
+        proj->local_ai[1] += 1.0f;
+        if (proj->local_ai[1] >= 6.0f) {
+            float n3 = 400.0f, vx = proj->velocity.x, vy = proj->velocity.y;
+            float v2x = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 48778u);
+            float v2y = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 48778u);
+            float iv = 1.0f / (float)sqrt((double)(v2x * v2x + v2y * v2y)), m;
+            float pcx = proj->position.x + (float)(proj->width / 2);
+            float pcy = proj->position.y + (float)(proj->height / 2);
+            int32_t j, ps = -1, pk = (int32_t)(proj - sim->projectiles);
+            tr_collision_query_t cq;
+            int rc3;
+
+            v2x *= iv;
+            v2y *= iv;
+            m = (float)tr_rng_next_range(&sim->main_rand, 10, 41, 48780u) * 0.1f;
+            v2x *= m;
+            v2y *= m;
+            if (tr_rng_next_max(&sim->main_rand, 3, 48781u) == 0) {
+                v2x *= 2.0f;
+                v2y *= 2.0f;
+            }
+            vx *= 0.25f;
+            vy *= 0.25f;
+            vx += v2x;
+            vy += v2y;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            for (j = 0; j < 200 && j < sim->npc_count; j++) {
+                const tr_tick_npc_t *n = &sim->npcs[j];
+                float num4, num5, num6;
+
+                if (!(n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+                      && !n->friendly && !n->immortal))
+                    continue;
+                num4 = n->position.x + (float)(n->width / 2);
+                num5 = n->position.y + (float)(n->height / 2);
+                num6 = fabsf(proj->position.x + (float)(proj->width / 2) - num4)
+                    + fabsf(proj->position.y + (float)(proj->height / 2) - num5);
+                if (num6 < n3
+                    && tr_collision_can_hit(&cq, proj->position.x, proj->position.y, proj->width,
+                                            proj->height, n->position.x, n->position.y,
+                                            n->width, n->height)) {
+                    float i2;
+
+                    n3 = num6;
+                    vx = num4 - pcx;
+                    vy = num5 - pcy;
+                    i2 = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                    vx = vx * i2 * 8.0f;
+                    vy = vy * i2 * 8.0f;
+                }
+            }
+            vx *= 0.8f;
+            vy *= 0.8f;
+            rc3 = tr_projectile_new(sim, pcx - vx, pcy - vy, vx, vy, 604, proj->damage,
+                                    proj->knock_back, proj->owner, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc3 != TR_TICK_OK)
+                return rc3;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
+            proj->local_ai[1] = 0.0f;
+        }
     }
 
     /* Projectile.cs 48808-48810. */
@@ -264,11 +582,20 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     num10 = f32_from_bits(tr_proj_sets_yoyos_maximum_range_bits(proj->type));
     num8 = f32_from_bits(tr_proj_sets_yoyos_top_speed_bits(proj->type));
 
-    /* Projectile.cs 48840-48850. Next sits before NewDust. */
-    if (proj->type == 545) {
-        (void)tr_rng_next_max(&sim->main_rand, 6, 48841u);
-    } else if (proj->type == 553) {
-        (void)tr_rng_next_max(&sim->main_rand, 2, 48846u);
+    /* Projectile.cs 48840-48850: Cascade 545 / Amarok 553 fire dust (real
+     * Dust.NewDust; it culls off screen). */
+    if ((proj->type == 545 && tr_rng_next_max(&sim->main_rand, 6, 48841u) == 0)
+        || (proj->type == 553 && tr_rng_next_max(&sim->main_rand, 2, 48846u) == 0)) {
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (drc == TR_TICK_OK && proj->type == 553)
+            drc = tr_npc_dust_set_f32(sim, ds, "scale", 1.6f);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
 
     /* Projectile.cs 48852-48853. */
@@ -276,7 +603,7 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num10 = num10 * 1.25f + 30.0f;
 
     /* Projectile.cs 48859-48870. */
-    inv = inverse_melee_speed();
+    inv = tr_player_inverse_melee_speed(sim, pl); /* Player.cs 1658 */
     scale = (1.0f + inv * 3.0f) / 4.0f;
     num10 /= scale;
     num8 /= scale;

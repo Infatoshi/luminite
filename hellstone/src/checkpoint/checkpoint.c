@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "terraria/checkpoint.h"
 
 #include <errno.h>
@@ -283,6 +284,7 @@ int tr_ck_arena_init(tr_ck_arena_t *arena, void *memory, size_t bytes)
     arena->base = (uint8_t *)memory;
     arena->cap = bytes;
     arena->used = 0;
+    arena->high = 0;
     return TR_CK_OK;
 }
 
@@ -341,6 +343,8 @@ static void *arena_alloc(ck_ctx *ctx, size_t n, size_t align)
         return NULL;
     }
     ctx->arena->used = used + n;
+    if (ctx->arena->used > ctx->arena->high)
+        ctx->arena->high = ctx->arena->used;
     return ctx->arena->base + used;
 }
 
@@ -365,6 +369,60 @@ static char *arena_str(ck_ctx *ctx, const uint8_t *p, int32_t n)
     return s;
 }
 
+/* A packed reference copy (scripts/ref-pack.sh) keeps each section as
+ * PATH.zst; the plain file wins when both exist. Decompressed through the
+ * zstd CLI, as the state log writer already pipes through it. */
+static int read_file_zst(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
+{
+    char zpath[4096], cmd[4200];
+    FILE *p;
+    size_t cap = 1u << 20, n = 0, got;
+    uint8_t *tmp, *buf;
+    if (snprintf(zpath, sizeof(zpath), "%s.zst", path) >= (int)sizeof(zpath))
+        return fail(ctx, TR_CK_ERR_IO, "path too long %s", path);
+    p = fopen(zpath, "rb");
+    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
+    fclose(p);
+    if (strchr(zpath, '\'') != NULL)
+        return fail(ctx, TR_CK_ERR_IO, "quote in path %s", zpath);
+    snprintf(cmd, sizeof(cmd), "zstd -dcq --long=31 '%s'", zpath);
+    p = popen(cmd, "r");
+    if (!p) return fail(ctx, TR_CK_ERR_IO, "cannot run zstd for %s", zpath);
+    tmp = (uint8_t *)malloc(cap);
+    if (!tmp) {
+        pclose(p);
+        return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+    }
+    while ((got = fread(tmp + n, 1, cap - n, p)) > 0) {
+        n += got;
+        if (n == cap) {
+            uint8_t *g = (uint8_t *)realloc(tmp, cap * 2u);
+            if (!g) {
+                free(tmp);
+                pclose(p);
+                return fail(ctx, TR_CK_ERR_IO, "out of memory reading %s", zpath);
+            }
+            tmp = g;
+            cap *= 2u;
+        }
+    }
+    if (pclose(p) != 0) {
+        free(tmp);
+        return fail(ctx, TR_CK_ERR_IO, "zstd failed on %s", zpath);
+    }
+    buf = (uint8_t *)arena_alloc(ctx, n + 1u, 1);
+    if (!buf) {
+        free(tmp);
+        return ctx->err_code;
+    }
+    memcpy(buf, tmp, n);
+    free(tmp);
+    buf[n] = 0;
+    *out = buf;
+    *len = n;
+    return TR_CK_OK;
+}
+
 static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t *len)
 {
     FILE *f;
@@ -372,7 +430,7 @@ static int read_file(ck_ctx *ctx, const char *path, const uint8_t **out, size_t 
     size_t n;
     uint8_t *buf;
     f = fopen(path, "rb");
-    if (!f) return fail(ctx, TR_CK_ERR_IO, "cannot open %s", path);
+    if (!f) return read_file_zst(ctx, path, out, len);
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         return fail(ctx, TR_CK_ERR_IO, "seek failed %s", path);
@@ -2111,4 +2169,83 @@ int tr_ck_nested_layouts_ready(void)
 const char *tr_ck_nested_layout_blocker(void)
 {
     return tr_ck_nested_layouts_ready() ? NULL : "format-2 concrete object layouts are unavailable";
+}
+
+/* tr_ck_obj_field_fast: (type_name, name) -> first-match index and the
+ * interned name pointer there. A hit needs the same type pointer, the index in
+ * range and the very same name pointer at that index: loader objects of one
+ * wire type carry the layout's interned names in layout order, so the first
+ * match is the same index in all of them. Anything else (objects built with
+ * other strings, a cache collision) takes the scan. */
+#ifndef TR_CK_FIELD_CACHE
+#define TR_CK_FIELD_CACHE 4096 /* power of two; the GPU build keeps a smaller one per world */
+#endif
+enum { CK_FIELD_CACHE = TR_CK_FIELD_CACHE };
+typedef struct {
+    const char *type;
+    const char *name;
+    const char *interned;
+    int32_t idx;
+} ck_field_slot_t;
+/* Process-wide by design: a name-lookup cache checked by name before use. */
+static _Thread_local ck_field_slot_t g_ck_field_cache[CK_FIELD_CACHE];
+
+tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    uintptr_t h;
+    ck_field_slot_t *slot;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    h = ((uintptr_t)obj->u.object.type_name >> 3) * 0x9E3779B1u ^ ((uintptr_t)name >> 2) * 0x85EBCA77u;
+    slot = &g_ck_field_cache[(h ^ (h >> 15)) & (CK_FIELD_CACHE - 1)];
+    if (slot->type == obj->u.object.type_name && slot->name == name && slot->type
+        && slot->idx < obj->n && obj->u.object.names[slot->idx] == slot->interned)
+        return &obj->u.object.fields[slot->idx];
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0) {
+            slot->type = obj->u.object.type_name;
+            slot->name = name;
+            slot->interned = obj->u.object.names[i];
+            slot->idx = i;
+            return &obj->u.object.fields[i];
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    const tr_ck_section_t *sec;
+    const char *name;
+    const char *stored;
+    int32_t idx;
+} ck_sec_slot_t;
+/* Process-wide by design: a section-name lookup cache checked by name. */
+static _Thread_local ck_sec_slot_t g_ck_sec_cache[256];
+
+tr_ck_field_t *tr_ck_section_field_fast(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    uintptr_t h;
+    ck_sec_slot_t *slot;
+    if (!sec || !name)
+        return NULL;
+    h = ((uintptr_t)sec >> 4) * 0x9E3779B1u ^ ((uintptr_t)name >> 2) * 0x85EBCA77u;
+    slot = &g_ck_sec_cache[(h ^ (h >> 13)) & 255u];
+    /* A hit also needs no earlier field with that name; the stored pointer at
+     * the first-match index is the arena copy, so a reload or reorder of the
+     * section misses and rescans. */
+    if (slot->sec == sec && slot->name == name && slot->idx < sec->field_count
+        && sec->fields[slot->idx].name == slot->stored && slot->stored)
+        return &sec->fields[slot->idx];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0) {
+            slot->sec = sec;
+            slot->name = name;
+            slot->stored = sec->fields[i].name;
+            slot->idx = i;
+            return &sec->fields[i];
+        }
+    }
+    return NULL;
 }

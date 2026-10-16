@@ -9,6 +9,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -100,13 +101,24 @@ int tr_npc_ai_style_035(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented AI_035 parent slot NPC.cs 19944");
 
     /* NPC.cs 19944-19951. Parent-dead HitEffect stays fail-closed. */
-    if (!parent->active || parent->ai_style != 32)
-        return fail_line(sim, 19947);
+    if (!parent->active || parent->ai_style != 32) {
+        /* NPC.cs 19944-19951 (critters lane). netMode != 2: dies, and the
+         * update carries on with the arm inactive. */
+        npc->ai[2] += 10.0f;
+        npc->life = -1;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+    }
 
     if (npc->ai[2] == 0.0f) {
         /* NPC.cs 19954-19955. Head despawn phase. */
-        if (parent->ai[1] == 3.0f)
-            return fail_line(sim, 19955);
+        if (parent->ai[1] == 3.0f) {
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+        }
 
         if (parent->ai[1] != 0.0f) {
             /* NPC.cs 19957-19992. Tighter hover while the head is not idle. */
@@ -211,8 +223,77 @@ int tr_npc_ai_style_035(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->ai[2] != 1.0f)
         return TR_TICK_OK;
 
-    /* NPC.cs 20066-20132. ai[2]==1 chase and rapid fire stay fail-closed. */
-    return fail_line(sim, 20066);
+    {
+        /* Chase and rapid bombs. NPC.cs 20066-20132 (critters lane). */
+        const tr_tick_player_t *pl;
+        float vx, vy, dx, dy, len;
+        int32_t ti;
+        npc->ai[3] += 1.0f;
+        if (npc->ai[3] >= 300.0f) {
+            npc->local_ai[0] = 0.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        }
+        ti = npc->target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            return fail_line(sim, 20077);
+        pl = &sim->players[ti];
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        dx = parent->position.x + (float)(parent->width / 2) - vx;
+        dy = pl->position.y + (float)(pl->height / 2) - 80.0f - vy;
+        len = (float)sqrt((double)(dx * dx + dy * dy));
+        len = 6.0f / len;
+        dx *= len;
+        dy *= len;
+        if (npc->velocity.x > dx) {
+            if (npc->velocity.x > 0.0f)
+                npc->velocity.x *= 0.9f;
+            npc->velocity.x -= 0.04f;
+        }
+        if (npc->velocity.x < dx) {
+            if (npc->velocity.x < 0.0f)
+                npc->velocity.x *= 0.9f;
+            npc->velocity.x += 0.04f;
+        }
+        if (npc->velocity.y > dy) {
+            if (npc->velocity.y > 0.0f)
+                npc->velocity.y *= 0.9f;
+            npc->velocity.y -= 0.08f;
+        }
+        if (npc->velocity.y < dy) {
+            if (npc->velocity.y < 0.0f)
+                npc->velocity.y *= 0.9f;
+            npc->velocity.y += 0.08f;
+        }
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ti = npc->target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            return fail_line(sim, 20112);
+        pl = &sim->players[ti];
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        dx = pl->position.x + (float)(pl->width / 2) - vx;
+        dy = pl->position.y + (float)(pl->height / 2) - vy;
+        len = (float)sqrt((double)(dx * dx + dy * dy));
+        npc->rotation = (float)atan2((double)dy, (double)dx) - 1.57f;
+        if (sim->world.net_mode != 1) {
+            npc->local_ai[0] += 1.0f;
+            if (npc->local_ai[0] > 40.0f) {
+                npc->local_ai[0] = 0.0f;
+                len = 10.0f / len;
+                dx *= len;
+                dy *= len;
+                rc = fire_bomb(sim, &vx, &vy, &dx, &dy, 20125u, 20126u, 20130);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style35(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -222,10 +303,13 @@ int tr_npc_find_frame_style35(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style35_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

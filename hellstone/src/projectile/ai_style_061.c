@@ -12,9 +12,11 @@
  * RollItemDrop / CatchFish) stay fail-closed with a cite.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -396,12 +398,48 @@ static int reduce_remaining_chums(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
     return TR_TICK_OK;
 }
 
-static int do_a_splash(tr_tick_sim_t *sim)
+static int32_t dust_water(const tr_tick_sim_t *sim)
 {
-    /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120.
-     * Dust.NewDust at netMode 0 screen-culls before RNG; PlaySound is
-     * skipped under Main.dedServ. */
-    (void)sim;
+    /* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
+static int do_a_splash(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120
+     * (real dust, critters lane). PlaySound is presentation. */
+    int i;
+    for (i = 0; i < 100; i++) {
+        int32_t ds = 6000;
+        float vx = 0.0f, vy = 0.0f;
+        int rc = tr_npc_dust_new(sim, proj->position.x - 6.0f, proj->position.y - 10.0f,
+                                 proj->width + 12, 24, dust_water(sim), 0.0f, 0.0f, 0, 0, 0, 0,
+                                 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.5f, vy - 4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -471,7 +509,7 @@ int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->ai[1] > 0.0f && proj->local_ai[1] != 0.0f) {
         proj->local_ai[1] = 0.0f;
         if (!proj->lava_wet && !proj->honey_wet) {
-            rc = do_a_splash(sim);
+            rc = do_a_splash(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -482,7 +520,7 @@ int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] += 1.0f;
             /* SoundEngine.PlaySound skipped under Main.dedServ. Projectile.cs 37942. */
             if (!proj->lava_wet && !proj->honey_wet) {
-                rc = do_a_splash(sim);
+                rc = do_a_splash(sim, proj);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

@@ -33,6 +33,7 @@ void tr_item_construct_new(tr_tick_item_t *it);
 
 /* Item.SetDefaults from the generated table. Item.cs 48324. */
 int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id);
+int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id);
 
 /* Item.NewItem for coin types 71-74. DropMoney (NPC.cs 60760) splits
  * platinum stacks above 999 before calling NewItem; NewItem itself
@@ -41,6 +42,15 @@ int tr_item_new_coin(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t *out_slot);
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type);
+
+/* A consumeAmmoOn{First,Last}ShotOnly item type was SetDefaults'd this run. */
+int tr_item_ammo_prop_fresh(int32_t type);
+void tr_item_ammo_prop_fresh_reset(void);
+
+/* Item.netDefaults Item.cs 1686-1839 on a new Item(): netIDs -1..-48 are
+ * the legacy ore tools and phaseblades (SetDefaults 3480-3521, 3764-3769),
+ * a lower one leaves the new Item(), others are SetDefaults(type). */
+int tr_item_net_defaults(tr_tick_item_t *it, int32_t type);
 
 /* Item.Prefix Item.cs 1013. 0 is a no-op. -1 rolls with Next(4)/Next(3). */
 int tr_item_prefix(tr_tick_sim_t *sim, tr_tick_item_t *it, int32_t prefix_we_want);
@@ -54,6 +64,16 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot);
 
+/* Item.NewItem(source, ..., itemToClone) Item.TML.cs:234 / Item.cs 50513:
+ * the clone overload never touches cachedItemSpawnsByType and keeps the
+ * clone's own prefix (SetDefaults and Prefix are skipped). */
+int tr_item_new_item_clone(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           int32_t width, int32_t height,
+                           const tr_tick_item_t *clone, int32_t *out_slot);
+
+/* Item.ShimmerEffect Item.cs 49263-49284: twenty shimmer dusts. */
+int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy);
+
 /* Item.TryCombiningIntoNearbyItems Item.cs 49524. */
 int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t slot);
 
@@ -66,8 +86,5 @@ int tr_item_liquids_clip(tr_tick_sim_t *sim, tr_tick_item_t *it,
 
 /* Item.CheckLavaDeath Item.cs 49552-49614. */
 int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t slot);
-
-/* Item.Shimmering Item.cs 48972. Fail-closed until a fixture reaches it. */
-int tr_item_shimmering(tr_tick_sim_t *sim, int32_t slot);
 
 #endif

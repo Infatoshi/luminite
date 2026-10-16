@@ -177,6 +177,8 @@ int tr_npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type,
 int tr_npc_del_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t buff_index);
 
 int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.SpawnFaelings NPC.cs 64885 (Player.TrySpawningFaelings). */
+int tr_npc_spawn_faelings(tr_tick_sim_t *sim, int32_t plr);
 
 int tr_npc_style0_supported_type(int32_t type);
 
@@ -422,11 +424,24 @@ int tr_npc_style125_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
+/* NPC.oldPos[j] including the unbound tail; -1 past oldPos.Length. */
+int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, float *y);
 int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
                float ai0, float ai1, float ai2, float ai3, int32_t target,
                int32_t *out_slot);
 
 /* NPC.CanReleaseNPCs. NPC.cs 61111. 1 if a release is allowed. */
+/* Main.GameModeInfo.EnemyDamageMultiplier. GameModeData.cs 9-48. */
+float tr_npc_enemy_damage_multiplier(const tr_tick_sim_t *sim);
+float tr_npc_town_damage_multiplier(const tr_tick_sim_t *sim);
+/* Main.GameModeInfo.KnockbackToEnemiesMultiplier. GameModeData.cs 11-45. */
+float tr_npc_knockback_to_enemies_multiplier(const tr_tick_sim_t *sim);
+/* Main.expertMode. Main.cs 2661-2673. */
+int tr_npc_expert_mode(const tr_tick_sim_t *sim);
+/* Main.masterMode (Main.cs 2644-2656): override, getGoodWorld in an expert
+ * game mode, then game mode 2. */
+int tr_npc_master_mode(const tr_tick_sim_t *sim);
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
 
 int32_t tr_npc_get_available_slot(tr_tick_sim_t *sim, int32_t type, int32_t start_index);
@@ -442,9 +457,20 @@ int tr_npc_spawn_boss(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y,
                       int32_t type, int32_t target);
 
 int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
+/* Zero Main.npc[slot].oldPos / oldRot in the checkpoint collections. */
+void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.SetDefaults trail resize to TrailCacheLength (NPC.cs 2702-2709). */
+int tr_npc_trail_resize_ck(tr_tick_sim_t *sim, int32_t slot, int32_t want);
+/* NPC.AI_AttemptToFindTeleportSpot (NPC.cs 12340-12400), fluff 1. */
+int tr_npc_attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 int32_t target_tile_x, int32_t target_tile_y,
+                                 int32_t range, int32_t telefrag,
+                                 float *out_x, float *out_y, int *found);
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
 
+/* FindFrame frame height (NPC.cs 50539); 1 under dedServ. find_frame.c. */
+int tr_npc_frame_height(tr_tick_sim_t *sim, int32_t type, int32_t *num);
 int tr_npc_find_frame_owned(int32_t type);
 
 int tr_npc_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
@@ -467,8 +493,15 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_is_town_like_type(int32_t type);
+/* NPC.Transform. NPC.cs 65472. */
+int tr_npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type);
+int tr_npc_reroll_variation_for_type(tr_tick_sim_t *sim, int32_t type, int *changed);
+int tr_npc_transform_copper_slime(tr_tick_sim_t *sim, int32_t npc_index);
 int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
 int tr_npc_find_frame_owl(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
+/* Town critter VanillaFindFrame arms. find_frame_styles.c. */
+int tr_npc_find_frame_critter_supported(int32_t type);
+int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
 int tr_npc_find_frame_style2_extra(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
 int tr_npc_find_frame_style16_extra(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
 
@@ -697,10 +730,26 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 /* Item.NPCtoBanner / BannerToItem. Item.cs 1897 / 1850. */
 int32_t tr_item_npc_to_banner(int32_t npc_id);
 int32_t tr_item_banner_to_item(int32_t banner);
+/* StrikeNPCNoInteraction(9999, 0, 0): an InstantKill hit. */
+/* NPC.SpawnWOF. NPC.cs 64764-64837. */
+int tr_npc_spawn_wof(tr_tick_sim_t *sim, float pos_x, float pos_y);
+int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPC.LadyBugKilled NPC.cs 65969 at (pos_x, pos_y); body in src/player/fishing.c. */
+int tr_npc_lady_bug_killed(tr_tick_sim_t *sim, float pos_x, float pos_y, int gold);
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction);
 int tr_npc_projectile_try_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int32_t npc_slot, int *stop_loop);
+
+/* Main.BestiaryTracker (src/npc/bestiary.c). */
+int tr_bestiary_register_kill(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
+int tr_bestiary_register_chat(tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
+int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim);
+/* 16 hex chars of the oracle aux hash of the tracker's encoding. */
+int tr_bestiary_aux_hash(const tr_tick_sim_t *sim, char hex[17]);
+
+/* NPC.GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65318-65332 (npc_new.c). */
+int tr_npc_give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
 
 #endif

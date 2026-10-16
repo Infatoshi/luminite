@@ -24,11 +24,11 @@ int main(void)
     check(!tr_projectile_style8_supported_type(0), "type 0 closed");
     check(!tr_projectile_style8_supported_type(1), "type 1 closed");
     check(!tr_projectile_style8_supported_type(24), "type 24 closed");
-    check(!tr_projectile_style8_supported_type(95), "type 95 closed");
-    check(!tr_projectile_style8_supported_type(96), "type 96 closed");
-    check(!tr_projectile_style8_supported_type(253), "type 253 closed");
-    check(!tr_projectile_style8_supported_type(258), "type 258 closed");
-    check(!tr_projectile_style8_supported_type(502), "type 502 closed");
+    check(tr_projectile_style8_supported_type(95), "type 95 open (Cursed Flames)");
+    check(tr_projectile_style8_supported_type(96), "cursed flame");
+    check(tr_projectile_style8_supported_type(253), "flower of frost");
+    check(tr_projectile_style8_supported_type(258), "golem fireball");
+    check(tr_projectile_style8_supported_type(502), "type 502 open");
     check(!tr_projectile_style8_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

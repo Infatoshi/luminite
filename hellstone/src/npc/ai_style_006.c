@@ -4,10 +4,14 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <math.h>
@@ -49,6 +53,21 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
         return NULL;
     return &sim->players[i];
+}
+
+static float wrap_angle6(float angle)
+{
+    /* MathHelper.WrapAngle. MathHelper.cs 314-329. */
+    const float pi = 3.14159274f, two_pi = 6.28318548f;
+
+    if (angle > -pi && angle <= pi)
+        return angle;
+    angle = fmodf(angle, two_pi);
+    if (angle <= -pi)
+        return angle + two_pi;
+    if (angle > pi)
+        return angle - two_pi;
+    return angle;
 }
 
 static int zone_corrupt(const tr_tick_player_t *pl)
@@ -116,6 +135,7 @@ static int tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
     return sim->world.tile_solid_top[type] != 0;
 }
 
+/* NPC.CopyInteractions NPC.cs 38259-38266. */
 static void copy_interactions(tr_tick_npc_t *dst, const tr_tick_npc_t *src)
 {
     memcpy(dst->player_interaction, src->player_interaction, sizeof(dst->player_interaction));
@@ -128,6 +148,12 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     if (npc->time_left > despawn_time)
         npc->time_left = despawn_time;
     npc->despawn_encouraged = 1;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673. */
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_head_spawn_type(int32_t type)
@@ -243,9 +269,204 @@ static int netupdate_head(int32_t type)
 
 static int worm_die(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t line)
 {
-    (void)sim;
-    (void)npc;
-    return fail_line(sim, line);
+    /* life = 0; HitEffect(); checkDead(); active = false. NPC.cs 38717-38781
+     * (critters lane, EoW splits). */
+    int rc;
+    (void)line;
+    npc->life = 0;
+    rc = tr_npc_combat_hit_effect(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_check_dead(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->active = 0;
+    return TR_TICK_OK;
+}
+
+static int worm_retype(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type, int keep_ai0)
+{
+    /* EoW body becomes a head (keep ai[0]) or a tail (keep ai[1]).
+     * NPC.cs 38797-38823: SetDefaultsKeepPlayerInteraction, life scaled. */
+    uint8_t keep[sizeof(npc->player_interaction)];
+    float frac = (float)npc->life / (float)npc->life_max;
+    float keep_ai = keep_ai0 ? npc->ai[0] : npc->ai[1];
+    int32_t who = npc->who_am_i;
+    int rc;
+    tr_tick_npc_t before = *npc;
+    memcpy(keep, npc->player_interaction, sizeof(keep));
+    rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    memcpy(npc->player_interaction, keep, sizeof(keep));
+    /* Fields NPC.SetDefaults leaves alone (NPC.cs 2700-2900). */
+    npc->velocity = before.velocity;
+    npc->old_velocity = before.old_velocity;
+    npc->old_position = before.old_position;
+    npc->direction_y = before.direction_y;
+    npc->old_direction_y = before.old_direction_y;
+    npc->frame = before.frame;
+    npc->last_interaction = before.last_interaction;
+    memcpy(npc->immune, before.immune, sizeof(npc->immune));
+    npc->life = (int32_t)((float)npc->life_max * frac);
+    if (keep_ai0)
+        npc->ai[0] = keep_ai;
+    else
+        npc->ai[1] = keep_ai;
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->net_update = 1;
+    npc->who_am_i = who;
+    npc->alpha = 0;
+    return TR_TICK_OK;
+}
+
+/* WorldGen.SolidTile2. WorldGen.cs 52131-52144 (critters lane). */
+static int solid_tile2(const tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    int32_t t, slope;
+    int half;
+    if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+        return 0;
+    b = w->state[tr_tile_id(w, i, j)].bits;
+    t = (int32_t)w->tile_type[tr_tile_id(w, i, j)];
+    half = (b >> 24) & 1u;
+    slope = (int32_t)((b >> 25) & 7u);
+    return (b & TR_STATE_ACTIVE) && sim->world.tile_solid[t]
+        && ((tr_tile_sets_platforms(t) && (half || slope == 1 || slope == 2)) || slope == 0)
+        && !half && !(b & TR_STATE_ACTUATED);
+}
+
+static int worm_412_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Crawltipede head flames. NPC.cs 38924-38943 (critters lane). */
+    float cx, cy, r = npc->rotation - 3.1415927f / 2.0f, v3x, v3y, v4x, v4y;
+    int k, rc;
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    v3x = cx + (float)cos((double)r) * 8.0f;
+    v3y = cy + (float)sin((double)r) * 8.0f;
+    v4x = (float)cos((double)npc->rotation) * 16.0f;
+    v4y = (float)sin((double)npc->rotation) * 16.0f;
+    for (k = 0; k < 2; k++) {
+        float sgn = k == 0 ? 1.0f : -1.0f;
+        float sc = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 38929u) * 3.0f;
+        int32_t ds = 6000;
+        float px, py;
+        rc = tr_npc_dust_new(sim, v3x + sgn * v4x, v3y + sgn * v4y, 0, 0, 6, npc->velocity.x,
+                             npc->velocity.y, 100, 0, 0, 0, 0, sc, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 4.0f, py - 4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
+static int weaver_head(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Milkyway Weaver. NPC.cs 38367-38404 (critters lane). */
+    const float num3 = 600.0f, num4 = num3 - 30.0f;
+    float len;
+    int k, rc;
+    npc->ai[2] += 1.0f;
+    len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                               + npc->velocity.y * npc->velocity.y));
+    if (len >= 1.0f && npc->ai[2] <= num4) {
+        /* Utils.Remap(ai[2], num4 * 0.5, num4, 1, 0.5): Lerp of the clamped
+         * GetLerpValue. Utils.cs 198-224. */
+        float from = num4 * 0.5f, to = num4, t = npc->ai[2], lv, m;
+        lv = t < from ? 0.0f : (t > to ? 1.0f : (t - from) / (to - from));
+        m = 1.0f + (0.5f - 1.0f) * lv;
+        npc->velocity.x *= m;
+        npc->velocity.y *= m;
+    }
+    if (npc->ai[2] == num4) {
+        for (k = 0; k < 50; k++) {
+            float rot = 0.0f + 3.1415927f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 38375u);
+            float f, vx, vy;
+            int32_t ds;
+            vx = (float)cos((double)rot) * 8.0f;
+            vy = (float)sin((double)rot) * 8.0f;
+            f = (float)tr_rng_next_double(&sim->main_rand, 38375u);
+            vx *= f;
+            vy *= f;
+            if (tr_rng_next_max(&sim->main_rand, 2, 38376u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 180, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                (float)tr_rng_next_max(&sim->main_rand, 50, 38378u) * 0.04f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                             (float)tr_rng_next_double(&sim->main_rand, 38381u) * 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 2, 38384u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 176, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                0.3f + (float)tr_rng_next_max(&sim->main_rand, 50, 38386u) * 0.01f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                             (float)tr_rng_next_double(&sim->main_rand, 38389u) * 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (sim->world.net_mode != 1) {
+            float l2;
+            rc = tr_npc_stardust_mark(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            l2 = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                      + npc->velocity.y * npc->velocity.y));
+            /* SafeNormalize(Vector2.Zero) * 6. Utils.cs 1046-1052. */
+            if ((npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) || l2 != l2) {
+                npc->velocity.x = 0.0f;
+                npc->velocity.y = 0.0f;
+            } else {
+                float inv = 1.0f / l2;
+                npc->velocity.x = npc->velocity.x * inv * 6.0f;
+                npc->velocity.y = npc->velocity.y * inv * 6.0f;
+            }
+            npc->net_update = 1;
+        }
+    }
+    if (npc->ai[2] >= num3 && sim->world.net_mode != 1) {
+        npc->ai[2] = 0.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
 }
 
 static int spawn_segment(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t spawn_type)
@@ -279,39 +500,40 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type != 7)
-            return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
             npc->real_life = npc->who_am_i;
         }
         npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 8, 13, 38614u);
-        if (type == 10)
-            return fail_line(sim, 38616);
-        if (type == 13)
-            return fail_line(sim, 38618);
-        if (type == 39)
-            return fail_line(sim, 38621);
-        if (type == 95)
-            return fail_line(sim, 38630);
-        if (type == 98)
-            return fail_line(sim, 38633);
-        if (type == 117)
-            return fail_line(sim, 38636);
+        if (type == 10) /* Giant Worm. NPC.cs 38616 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 4, 7, 38616u);
+        if (type == 13) /* GetEaterOfWorldsSegmentsCount. NPC.cs 38268-38274. */
+            npc->ai[2] = expert_mode(sim) ? 70.0f : 65.0f;
+        if (type == 39) {
+            /* Bone Serpent. NPC.cs 38621-38627 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 14, 23, 38622u);
+            if (sim->world.get_good_world) {
+                npc->ai[2] += 3.0f;
+                if (sim->world.remix_world)
+                    npc->ai[2] += 4.0f;
+            }
+        }
+        if (type == 95) /* Digger. NPC.cs 38630 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 6, 12, 38630u);
+        if (type == 98) /* World Feeder. NPC.cs 38633 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 38633u);
+        if (type == 117) /* Leech. NPC.cs 38636-38637. */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 3, 6, 38637u);
         if (type == 7 && sim->world.remix_world)
             npc->ai[2] *= 2.0f;
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type != 8)
-            return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type != 8)
-            return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
             return rc;
@@ -329,6 +551,63 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     child->ai[2] = npc->ai[2] - 1.0f;
     npc->net_update = 1;
     return TR_TICK_OK;
+}
+
+static int eow_vile_spit(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Expert Eater of Worlds vile spit 666. NPC.cs 38407-38430: body
+     * segments above the surface (or getGoodWorld) with no wall behind,
+     * and the head scaled by its life. */
+    int32_t type = npc->type;
+    int32_t chance;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    tr_collision_query_t cq;
+    tr_tick_player_t *pl;
+    int32_t slot = -1;
+    int rc;
+
+    if (type == 14
+        && ((double)(npc->position.y / 16.0f) < sim->world.world_surface
+            || sim->world.get_good_world)) {
+        const tr_world_t *w = &sim->ck->world;
+        int32_t num7 = tr_f32_to_i32(cx / 16.0f);
+        int32_t num8 = tr_f32_to_i32(cy / 16.0f);
+
+        if (num7 < 0 || num8 < 0 || num7 >= w->width || num8 >= w->height)
+            return TR_TICK_OK;
+        if (w->wall_type[tr_tile_id(w, num7, num8)] != 0)
+            return TR_TICK_OK;
+        chance = 900;
+        if (sim->world.get_good_world)
+            chance /= 2;
+    } else if (type == 13) {
+        chance = 90 + (int32_t)((float)npc->life / (float)npc->life_max * 60.0f * 5.0f);
+    } else {
+        return TR_TICK_OK;
+    }
+    if (tr_rng_next_max(&sim->main_rand, chance, type == 13 ? 38425u : 38416u) != 0)
+        return TR_TICK_OK;
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_006 vile spit target NPC.cs 38418");
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit_line(&cq, cx, cy, 1, 1, pl->position.x + (float)(pl->width / 2),
+                                   pl->position.y + (float)(pl->height / 2), 1, 1))
+        return TR_TICK_OK;
+    return tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) + npc->velocity.x),
+                      tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) + npc->velocity.y),
+                      666, 0, 0.0f, 1.0f, 0.0f, 0.0f, 255, &slot);
 }
 
 int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -363,27 +642,118 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 (int)type);
 
     /* NPC.cs 38313-38405. Unreached worm families stay fail-closed. */
-    if (type == 117)
-        return fail_line(sim, 38313);
-    if (type == 454)
-        return fail_line(sim, 38325);
-    if (type >= 454 && type <= 459)
-        return fail_line(sim, 38330);
-    if (type >= 621 && type <= 623)
-        return fail_line(sim, 38347);
-    if (type == 402)
-        return fail_line(sim, 38367);
+    if (type == 117 && npc->local_ai[1] == 0.0f) {
+        /* Leech burst. NPC.cs 38313-38322. Sound skipped. */
+        int32_t num = npc->velocity.x < 0.0f ? -1 : 1, k;
 
-    if (sim->world.net_mode != 1
-        && (sim->world.get_good_world || sim->world.override_for_expert_mode)
-        && (type == 14 || type == 13))
-        return fail_line(sim, 38407);
+        npc->local_ai[1] = 1.0f;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, npc->position.x - 20.0f, npc->position.y - 20.0f,
+                                      npc->width + 40, npc->height + 40, 5,
+                                      (float)(num * 8), -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
+    if (type == 454 && npc->local_ai[3] == 0.0f)
+        npc->local_ai[3] = 1.0f; /* NPC.cs 38325-38328; sound skipped. */
+    if (type >= 454 && type <= 459) {
+        /* Phantasm Dragon fade-in. NPC.cs 38330-38345. */
+        npc->dont_take_damage = npc->alpha > 0;
+        const tr_tick_npc_t *head = type == 454 ? npc : npc_at(sim, (int32_t)npc->ai[1]);
+
+        if (!head)
+            return fail_line(sim, 38331);
+        if (type == 454 || head->alpha < 85) {
+            if (npc->dont_take_damage) {
+                int32_t k;
+
+                for (k = 0; k < 2; k++) {
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 228, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f,
+                                         &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            npc->alpha -= 42;
+            if (npc->alpha < 0)
+                npc->alpha = 0;
+        }
+    }
+    if (type >= 621 && type <= 623) {
+        /* Blood Eel fade-in. NPC.cs 38347-38366. */
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        npc->dont_take_damage = npc->alpha > 0;
+        const tr_tick_npc_t *head = type == 621 ? npc : npc_at(sim, (int32_t)npc->ai[1]);
+
+        if (!head)
+            return fail_line(sim, 38350);
+        if (type == 621 || head->alpha < 85) {
+            if (npc->dont_take_damage) {
+                int32_t k;
+
+                for (k = 0; k < 2; k++) {
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 5, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f,
+                                         &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            npc->alpha -= 42;
+            if (npc->alpha < 0)
+                npc->alpha = 0;
+        }
+        if (npc->alpha == 0 && tr_rng_next_max(&sim->main_rand, 5, 38362u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 5, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+    }
+    if (type == 402) {
+        rc = weaver_head(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+
+    if (sim->world.net_mode != 1 && tr_npc_expert_mode(sim)) {
+        rc = eow_vile_spit(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     flag = 0;
     num11 = 0.2f;
     switch (type) {
-    case 513:
-        return fail_line(sim, 38437);
+    case 513: {
+        /* NPC.cs 38437-38440: Player.ZoneUndergroundDesert is zone2[7]
+         * (Player.cs 2482-2486). */
+        const tr_tick_player_t *tp;
+
+        if (npc->target < 0 || npc->target > 255)
+            return fail_line(sim, 38438);
+        tp = player_at(sim, npc->target);
+        flag = !(tp && (tp->zone2.value & (uint8_t)(1u << 7)) != 0);
+        num11 = 0.1f;
+        break;
+    }
     case 10:
     case 39:
     case 95:
@@ -424,27 +794,125 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (flag)
             npc->velocity.y += num11;
     }
-    if (type == 621 && sim->world.day_time)
-        return fail_line(sim, 38467);
+    if (type == 621 && sim->world.day_time) {
+        /* NPC.cs 38466-38469. */
+        encourage_despawn(npc, 60);
+        npc->velocity.y += 1.0f;
+    }
 
     if (sim->world.net_mode != 1) {
-        if (type == 87 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38473);
-        if (type == 454 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38507);
-        if (type == 513 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38542);
-        if (type == 510 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38564);
-        if (type == 621 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38586);
+        if (type == 87 && npc->ai[0] == 0.0f) {
+            /* Wyvern body: 14 segments in one pass. NPC.cs 38473-38504
+             * (critters lane). */
+            int32_t num13 = npc->who_am_i;
+            int m;
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+            for (m = 0; m < 14; m++) {
+                int32_t num14 = (m == 1 || m == 8) ? 88
+                    : (m == 11 ? 90 : (m == 12 ? 91 : (m == 13 ? 92 : 89)));
+                int32_t slot;
+                tr_tick_npc_t *seg;
+                tr_tick_npc_t *prev;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y + (float)npc->height),
+                                num14, npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                seg = npc_at(sim, slot);
+                prev = npc_at(sim, num13);
+                if (!seg || !prev)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_006 Wyvern NewNPC slot %d NPC.cs 38495", slot);
+                seg->ai[3] = (float)npc->who_am_i;
+                seg->real_life = npc->who_am_i;
+                seg->ai[1] = (float)num13;
+                copy_interactions(seg, npc);
+                prev->ai[0] = (float)slot;
+                num13 = slot;
+            }
+        }
+        if ((type == 454 || type == 513 || type == 510 || type == 621) && npc->ai[0] == 0.0f) {
+            /* Phantasm Dragon 30 parts (NPC.cs 38507-38538), Tomb Crawler
+             * Next(6, 10) (38540-38560), Dune Splicer Next(12, 21)
+             * (38562-38582), Blood Eel 16 (38584-38604). */
+            int32_t num = type == 454 ? 30
+                : type == 513 ? tr_rng_next_range(&sim->main_rand, 6, 10, 38545u)
+                : type == 510 ? tr_rng_next_range(&sim->main_rand, 12, 21, 38567u) : 16;
+            int32_t prev_i = npc->who_am_i, k;
+
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+            for (k = 0; k < num; k++) {
+                int32_t st, slot = -1;
+                tr_tick_npc_t *seg, *prev;
+
+                if (type == 454) {
+                    st = 456;
+                    if ((k - 2) % 4 == 0 && k < 26)
+                        st = 455;
+                    else if (k == 27)
+                        st = 457;
+                    else if (k == 28)
+                        st = 458;
+                    else if (k == 29)
+                        st = 459;
+                } else if (type == 513) {
+                    st = k == num - 1 ? 515 : 514;
+                } else if (type == 510) {
+                    st = k == num - 1 ? 512 : 511;
+                } else {
+                    st = k == num - 1 ? 623 : 622;
+                }
+                rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                                (int32_t)(npc->position.y + (float)npc->height), st,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                seg = npc_at(sim, slot);
+                prev = npc_at(sim, prev_i);
+                if (!seg || !prev)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_006 NewNPC slot %d NPC.cs 38526", slot);
+                seg->ai[3] = (float)npc->who_am_i;
+                seg->real_life = npc->who_am_i;
+                seg->ai[1] = (float)prev_i;
+                copy_interactions(seg, npc);
+                prev->ai[0] = (float)slot;
+                prev_i = slot;
+            }
+        }
         if (is_chain_spawn_type(type) && npc->ai[0] == 0.0f) {
             rc = spawn_chain(sim, npc);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (type == 412 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38664);
+        if (type == 412 && npc->ai[0] == 0.0f) {
+            /* Crawltipede body of 30. NPC.cs 38664-38684 (critters lane). */
+            int32_t k, num34 = npc->who_am_i;
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+            for (k = 0; k < 30; k++) {
+                int32_t num37 = k == 29 ? 414 : 413, slot = -1;
+                tr_tick_npc_t *seg, *prev;
+                rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                                (int32_t)(npc->position.y + (float)npc->height), num37,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                seg = npc_at(sim, slot);
+                prev = npc_at(sim, num34);
+                if (!seg || !prev)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_006 NewNPC slot %d NPC.cs 38675", slot);
+                seg->ai[3] = (float)npc->who_am_i;
+                seg->real_life = npc->who_am_i;
+                seg->ai[1] = (float)num34;
+                copy_interactions(seg, npc);
+                prev->ai[0] = (float)slot;
+                num34 = slot;
+            }
+        }
 
         if (parent_must_live(type)) {
             int32_t pi = tr_f32_to_i32(npc->ai[1]);
@@ -463,18 +931,25 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             tr_tick_npc_t *n1 = npc_at(sim, tr_f32_to_i32(npc->ai[1]));
             int n0_active = (n0 && n0->active) ? 1 : 0;
             int n1_active = (n1 && n1->active) ? 1 : 0;
-            /* EoW segment liveness. NPC.cs 38770-38824. Death/transform stay
-             * fail-closed. */
+            /* EoW segment liveness. NPC.cs 38770-38824. */
             if (!n1_active && !n0_active)
-                return fail_line(sim, 38771);
+                return worm_die(sim, npc, 38771);
             if (type == 13 && !n0_active)
-                return fail_line(sim, 38780);
+                return worm_die(sim, npc, 38780);
             if (type == 15 && !n1_active)
-                return fail_line(sim, 38789);
-            if (type == 14 && (!n1_active || n1->ai_style != npc->ai_style))
-                return fail_line(sim, 38798);
-            if (type == 14 && (!n0_active || n0->ai_style != npc->ai_style))
-                return fail_line(sim, 38812);
+                return worm_die(sim, npc, 38789);
+            if (type == 14 && (!n1_active || n1->ai_style != npc->ai_style)) {
+                int rc3 = worm_retype(sim, npc, 13, 1);
+                if (rc3 != TR_TICK_OK)
+                    return rc3;
+                type = 13;
+            }
+            if (type == 14 && (!n0_active || n0->ai_style != npc->ai_style)) {
+                int rc3 = worm_retype(sim, npc, 15, 0);
+                if (rc3 != TR_TICK_OK)
+                    return rc3;
+                type = 15;
+            }
         }
     }
 
@@ -530,13 +1005,14 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     && npc->position.y + (float)npc->height > vy
                     && npc->position.y < vy + 16.0f) {
                     flag2 = 1;
-                    /* Next(100) always runs on overlap. KillTile(fail, effectOnly)
-                     * is presentation: dust/gore/sound are suppressed under
-                     * dedServ before RNG, and effectOnly returns before tile
-                     * mutation. NPC.cs 38874-38875. */
+                    /* Next(100) always runs on overlap. KillTile(fail,
+                     * effectOnly) still rolls genRand for its culled dust.
+                     * NPC.cs 38874-38875. */
                     if (tr_rng_next_max(&sim->main_rand, 100, 38874u) == 0
                         && type != 117 && nact && solid) {
-                        /* no-op KillTile */
+                        int rc2 = tr_tick_kill_tile_effect_only(sim, tx, ty);
+                        if (rc2 != TR_TICK_OK)
+                            return rc2;
                     }
                 }
             }
@@ -579,10 +1055,26 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         else if (npc->velocity.x > 0.0f)
             npc->sprite_direction = -1;
     }
-    if (type == 414)
-        return fail_line(sim, 38906);
-    if (type == 412)
-        return fail_line(sim, 38924);
+    if (type == 414) {
+        /* Crawltipede tail. NPC.cs 38906-38922 (critters lane). */
+        if (npc->just_hit)
+            npc->local_ai[3] = 3.0f;
+        if (npc->local_ai[2] > 0.0f) {
+            npc->local_ai[2] -= 16.0f;
+            if (npc->local_ai[2] == 0.0f)
+                npc->local_ai[2] = -128.0f;
+        } else if (npc->local_ai[2] < 0.0f) {
+            npc->local_ai[2] += 16.0f;
+        } else if (npc->local_ai[3] > 0.0f) {
+            npc->local_ai[2] = 128.0f;
+            npc->local_ai[3] -= 1.0f;
+        }
+    }
+    if (type == 412) {
+        rc = worm_412_dust(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     num52 = 8.0f;
     num53 = 0.07f;
@@ -606,11 +1098,25 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 38965-38977. Overlap: style-6 lane owns this speed table. */
         num52 = 10.0f;
         num53 = 0.07f;
-        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-            return fail_line(sim, 38968);
+        if (tr_npc_expert_mode(sim)) {
+            num52 = 12.0f;
+            num53 = 0.15f;
+        }
+        if (sim->world.get_good_world) {
+            num52 += 4.0f;
+            num53 += 0.05f;
+        }
     }
-    if (type == 510)
-        return fail_line(sim, 38979);
+    if (type == 510) {
+        /* NPC.cs 38979-38988: Player.ZoneSandstorm is zone3[7] (Player.cs 2570). */
+        if (!pl->dead && (pl->zone3.value & (uint8_t)(1u << 7)) != 0) {
+            num52 = 16.0f;
+            num53 = 0.35f;
+        } else {
+            num52 = 10.0f;
+            num53 = 0.25f;
+        }
+    }
     if (type == 87) {
         num52 = 11.0f;
         num53 = 0.25f;
@@ -631,21 +1137,94 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num52 = 9.0f;
         num53 = 0.3f;
     }
-    if (type == 117 && sim->world.wof_npc_index >= 0)
-        return fail_line(sim, 39015);
+    if (type == 117 && sim->world.wof_npc_index >= 0) {
+        /* Leech speeds up as the Wall of Flesh weakens. NPC.cs 39015-39031. */
+        const tr_tick_npc_t *wof = &sim->npcs[sim->world.wof_npc_index];
+        float num54 = (float)wof->life / (float)wof->life_max;
+
+        if ((double)num54 < 0.5) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.25) {
+            num52 += 1.0f;
+            num53 += 0.1f;
+        }
+        if ((double)num54 < 0.1) {
+            num52 += 2.0f;
+            num53 += 0.1f;
+        }
+    }
     if (type == 39) {
         num52 = 9.0f;
         num53 = 0.1f;
-        if (sim->world.get_good_world)
-            return fail_line(sim, 39036);
+        if (sim->world.get_good_world) {
+            num52 = 10.0f; /* NPC.cs 39036-39039. */
+            num53 = 0.12f;
+        }
     }
 
     vector5.x = npc->position.x + (float)npc->width * 0.5f;
     vector5.y = npc->position.y + (float)npc->height * 0.5f;
     num55 = pl->position.x + (float)(pl->width / 2);
     num56 = pl->position.y + (float)(pl->height / 2);
-    if (type == 412)
-        return fail_line(sim, 39045);
+    if (type == 412) {
+        /* Crawltipede targeting. NPC.cs 39045-39121 (critters lane). */
+        int32_t num57 = -1, num58, num59, x, y, k;
+        float pcx = pl->position.x + (float)(pl->width / 2), pcy = pl->position.y + (float)(pl->height / 2);
+        float cx = npc->position.x + (float)(npc->width / 2), cy = npc->position.y + (float)(npc->height / 2);
+        float num63, num64, num65;
+        num52 = 10.0f;
+        num53 = 0.3f;
+        num58 = (int32_t)(pcx / 16.0f);
+        num59 = (int32_t)(pcy / 16.0f);
+        for (x = num58 - 2; x <= num58 + 2; x++) {
+            for (y = num59; y <= num59 + 15; y++) {
+                if (solid_tile2(sim, x, y)) {
+                    num57 = y;
+                    break;
+                }
+            }
+            if (num57 > 0)
+                break;
+        }
+        if (num57 > 0) {
+            float num62;
+            num57 *= 16;
+            num62 = (float)(num57 - 800);
+            if (pl->position.y > num62) {
+                num56 = num62;
+                if (fabsf(cx - pcx) < 500.0f)
+                    num55 = !(npc->velocity.x > 0.0f) ? pcx - 600.0f : pcx + 600.0f;
+            }
+        } else {
+            num52 = 14.0f;
+            num53 = 0.5f;
+        }
+        num63 = num52 * 1.3f;
+        num64 = num52 * 0.7f;
+        num65 = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                     + npc->velocity.y * npc->velocity.y));
+        if (num65 > 0.0f && (num65 > num63 || num65 < num64)) {
+            float inv = 1.0f / num65, m = num65 > num63 ? num63 : num64;
+            npc->velocity.x = npc->velocity.x * inv * m;
+            npc->velocity.y = npc->velocity.y * inv * m;
+        }
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *o = &sim->npcs[k];
+            float vx, vy, len, lim = num57 > 0 ? 400.0f : 60.0f, push = num57 > 0 ? 1000.0f : 200.0f;
+            if (!o->active || o->type != type || k == npc->who_am_i)
+                continue;
+            vx = o->position.x + (float)(o->width / 2) - cx;
+            vy = o->position.y + (float)(o->height / 2) - cy;
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            if (len < lim) {
+                float inv = 1.0f / len;
+                num55 -= vx * inv * push;
+                num56 -= vy * inv * push;
+            }
+        }
+    }
 
     num55 = (float)(tr_f32_to_i32(num55 / 16.0f) * 16);
     num56 = (float)(tr_f32_to_i32(num56 / 16.0f) * 16);
@@ -807,10 +1386,66 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     }
                 }
 
-                if (type == 87)
-                    return fail_line(sim, 39281);
-                if (type == 454 || type == 621)
-                    return fail_line(sim, 39302);
+                if (type == 87) {
+                    /* Wyvern dive and climb. NPC.cs 39280-39299 (critters lane). */
+                    const tr_tick_player_t *tp = player_at(sim, npc->target);
+                    if (!tp)
+                        return fail_line(sim, 39287);
+                    if (((npc->velocity.x > 0.0f && num55 < 0.0f)
+                         || (npc->velocity.x < 0.0f && num55 > 0.0f)
+                         || (npc->velocity.y > 0.0f && num56 < 0.0f)
+                         || (npc->velocity.y < 0.0f && num56 > 0.0f))
+                        && fabsf(npc->velocity.x) + fabsf(npc->velocity.y) > num53 / 2.0f
+                        && num68 < 300.0f) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) + fabsf(npc->velocity.y) < num52) {
+                            npc->velocity.x *= 1.1f;
+                            npc->velocity.y *= 1.1f;
+                        }
+                    }
+                    if (npc->position.y > tp->position.y
+                        || (double)(tp->position.y / 16.0f) > sim->world.world_surface
+                        || tp->dead) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) < num52 / 2.0f) {
+                            if (npc->velocity.x == 0.0f)
+                                npc->velocity.x -= (float)npc->direction;
+                            npc->velocity.x *= 1.1f;
+                        } else if (npc->velocity.y > 0.0f - num52) {
+                            npc->velocity.y -= num53;
+                        }
+                    }
+                }
+                if (type == 454 || type == 621) {
+                    /* Phantasm Dragon / Blood Eel dive. NPC.cs 39302-39323. */
+                    const tr_tick_player_t *tp = player_at(sim, npc->target);
+                    float num77 = type == 621 ? 120.0f : 300.0f;
+
+                    if (!tp)
+                        return fail_line(sim, 39313);
+                    if (((npc->velocity.x > 0.0f && num55 < 0.0f)
+                         || (npc->velocity.x < 0.0f && num55 > 0.0f)
+                         || (npc->velocity.y > 0.0f && num56 < 0.0f)
+                         || (npc->velocity.y < 0.0f && num56 > 0.0f))
+                        && fabsf(npc->velocity.x) + fabsf(npc->velocity.y) > num53 / 2.0f
+                        && num68 < num77) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) + fabsf(npc->velocity.y) < num52) {
+                            npc->velocity.x *= 1.1f;
+                            npc->velocity.y *= 1.1f;
+                        }
+                    }
+                    if (npc->position.y > tp->position.y || tp->dead) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) < num52 / 2.0f) {
+                            if (npc->velocity.x == 0.0f)
+                                npc->velocity.x -= (float)npc->direction;
+                            npc->velocity.x *= 1.1f;
+                        } else if (npc->velocity.y > 0.0f - num52) {
+                            npc->velocity.y -= num53;
+                        }
+                    }
+                }
 
                 if (!flag6) {
                     if ((npc->velocity.x > 0.0f && num55 > 0.0f)
@@ -888,8 +1523,51 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 && !npc->just_hit)
                 npc->net_update = 1;
         }
-        if (type == 454)
-            return fail_line(sim, 39401);
+        if (type == 454) {
+            /* Phantasm Dragon mouth frames. NPC.cs 39401-39418. */
+            const tr_tick_player_t *tp = player_at(sim, npc->target);
+            const float pi = 3.14159274f, two_pi = 6.28318548f;
+            float pcx, pcy, cx, cy, dx, dy, inv, num78, cur, tgt, vrot;
+            int32_t num79 = 0;
+
+            if (!tp)
+                return fail_line(sim, 39402);
+            pcx = tp->position.x + (float)(tp->width / 2);
+            pcy = tp->position.y + (float)(tp->height / 2);
+            cx = npc->position.x + (float)(npc->width / 2);
+            cy = npc->position.y + (float)(npc->height / 2);
+            dx = pcx - cx;
+            dy = pcy - cy;
+            num78 = (float)sqrt((double)(dx * dx + dy * dy));
+            inv = 1.0f / num78;
+            dx *= inv;
+            dy *= inv;
+            vrot = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x);
+            /* Utils.AngleTowards(cur, target, pi / 2). Utils.cs 1162-1176. */
+            cur = wrap_angle6((float)atan2((double)dy, (double)dx));
+            tgt = wrap_angle6(vrot);
+            if (cur < tgt) {
+                if (tgt - cur > pi)
+                    cur += two_pi;
+            } else if (cur - tgt > pi) {
+                cur -= two_pi;
+            }
+            {
+                float d = tgt - cur, m = pi / 2.0f;
+
+                cur += d > m ? m : d < -m ? -m : d;
+            }
+            if (wrap_angle6(cur) == vrot && num78 < 350.0f)
+                num79 = 4;
+            if ((double)num79 > npc->frame_counter)
+                npc->frame_counter += 1.0;
+            if ((double)num79 < npc->frame_counter)
+                npc->frame_counter -= 1.0;
+            if (npc->frame_counter < 0.0)
+                npc->frame_counter = 0.0;
+            if (npc->frame_counter > 4.0)
+                npc->frame_counter = 4.0;
+        }
     }
 
     if (type < 13 || type > 15
@@ -898,9 +1576,21 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1])) == NULL
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha >= 85)))
         return TR_TICK_OK;
-    /* NPC.cs 39424-39436. Dust.NewDust is unreached at alpha 0. */
-    if (npc->alpha > 0 && npc->life > 0)
-        return fail_line(sim, 39424);
+    /* NPC.cs 39424-39436. Fade-in dust; culled dusts write the dummy slot. */
+    if (npc->alpha > 0 && npc->life > 0) {
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 14, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     {
         float dx = npc->position.x - npc->old_position.x;
         float dy = npc->position.y - npc->old_position.y;

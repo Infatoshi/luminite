@@ -6,12 +6,15 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
+#include <string.h>
 
 static const int32_t k_style31_types[] = {
     126
@@ -42,12 +45,8 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static int is_it_day(const tr_tick_sim_t *sim)
@@ -87,38 +86,8 @@ static int32_t attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
     return tr_f32_to_i32(v);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
-
 /* Dust.NewDust screen-cull. Dust.cs 144-165. Returns 1 if the call is a
  * no-op with no RNG. */
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen)
-        return 1;
-    if (sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
-}
-
 static void wrap_rotation(float *rot)
 {
     /* NPC.cs 18721-18724 and 18746-18749. 6.283f add, 6.283 double test. */
@@ -264,16 +233,34 @@ int tr_npc_ai_style_031(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 18754-18757. Next(5) always runs. Dust.NewDust is culled
      * off-screen / netMode 2 with no extra RNG. Dust.cs 144-165. */
     if (tr_rng_next_max(&sim->main_rand, 5, 18754u) == 0) {
+        /* Real Dust.NewDust (critters lane). */
+        int32_t ds = 6000;
         dust_x = npc->position.x;
         dust_y = npc->position.y + (float)npc->height * 0.25f;
-        if (!dust_newdust_culled(sim, dust_x, dust_y))
-            return fail_line(sim, 18755);
+        rc = tr_npc_dust_new(sim, dust_x, dust_y, npc->width,
+                             (int32_t)((float)npc->height * 0.5f), 5, npc->velocity.x, 2.0f,
+                             0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     /* NPC.cs 18760-18765. */
     if (sim->world.net_mode != 1 && !is_it_day(sim) && !dead3
-        && npc->time_left < 10)
-        return fail_line(sim, 18760);
+        && npc->time_left < 10) {
+        /* DiscourageDespawn on the other twin. NPC.cs 18760-18764. */
+        int32_t k;
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *o = &sim->npcs[k];
+            if (k != npc->who_am_i && o->active && (o->type == 125 || o->type == 126)) {
+                int32_t t = o->time_left - 1;
+                if (o->time_left < t)
+                    o->time_left = t;
+                o->despawn_encouraged = 0;
+            }
+        }
+    }
 
     /* NPC.cs 18767-18776. vector47 is unused when Mech Queen is down. */
     if (is_mech_queen_up(sim))
@@ -281,8 +268,14 @@ int tr_npc_ai_style_031(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 18778. */
     npc->reflects_projectiles = 0;
-    if (is_it_day(sim) || dead3)
-        return fail_line(sim, 18779);
+    if (is_it_day(sim) || dead3) {
+        /* NPC.cs 18779-18783. */
+        npc->velocity.y -= 0.04f;
+        if (npc->time_left > 10)
+            npc->time_left = 10;
+        npc->despawn_encouraged = 1;
+        return TR_TICK_OK;
+    }
 
     if (npc->ai[0] == 0.0f) {
         if (npc->ai[1] == 0.0f) {
@@ -467,14 +460,226 @@ int tr_npc_ai_style_031(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
 
-        if ((double)npc->life < (double)npc->life_max * 0.4)
-            return fail_line(sim, 18958);
+        if ((double)npc->life < (double)npc->life_max * 0.4) {
+            /* NPC.cs 18958-18964. */
+            npc->ai[0] = 1.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        }
         return TR_TICK_OK;
     }
 
-    /* NPC.cs 18969-19220. Spin transform, phase 2 hover/flame, and
-     * later charges are unreached. */
-    return fail_line(sim, 18969);
+    if (npc->ai[0] == 1.0f || npc->ai[0] == 2.0f) {
+        /* Spin transform. NPC.cs 18969-19019 (critters lane). */
+        int k;
+        float rx, ry;
+        int32_t ds;
+        if (npc->ai[0] == 1.0f) {
+            npc->ai[2] += 0.005f;
+            if ((double)npc->ai[2] > 0.5)
+                npc->ai[2] = 0.5f;
+        } else {
+            npc->ai[2] -= 0.005f;
+            if (npc->ai[2] < 0.0f)
+                npc->ai[2] = 0.0f;
+        }
+        npc->rotation += npc->ai[2];
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 100.0f) {
+            npc->ai[0] += 1.0f;
+            npc->ai[1] = 0.0f;
+            if (npc->ai[0] == 3.0f) {
+                npc->ai[2] = 0.0f;
+            } else {
+                static const int32_t k_gores[3] = { 144, 7, 6 };
+                int g;
+                for (k = 0; k < 2; k++) {
+                    for (g = 0; g < 3; g++) {
+                        rx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 18995u) * 0.2f;
+                        ry = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 18995u) * 0.2f;
+                        rc = tr_npc_gore_new(sim, npc->position.x, npc->position.y, rx, ry,
+                                             k_gores[g], 1.0f, NULL);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                for (k = 0; k < 20; k++) {
+                    rx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 19001u) * 0.2f;
+                    ry = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 19001u) * 0.2f;
+                    ds = 6000;
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 5, rx, ry, 0, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        rx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 19007u) * 0.2f;
+        ry = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 19007u) * 0.2f;
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             5, rx, ry, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->velocity.x *= 0.98f;
+        npc->velocity.y *= 0.98f;
+        if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+            npc->velocity.x = 0.0f;
+        if ((double)npc->velocity.y > -0.1 && (double)npc->velocity.y < 0.1)
+            npc->velocity.y = 0.0f;
+        return TR_TICK_OK;
+    }
+
+    /* Phase 2. NPC.cs 19021-19221 (critters lane). Mech Queen arms stay
+     * fail-closed above. */
+    npc->damage = (int32_t)((double)npc->def_damage * 1.5);
+    npc->defense = npc->def_defense + 18;
+    ti = npc->target;
+    pl = player_at(sim, ti);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_031 phase 2 player NPC.cs 19024");
+    if (npc->ai[1] == 0.0f) {
+        float num480 = 4.0f;
+        float num481 = 0.1f;
+        int32_t num482 = 1;
+        float vx, vy, n483, n484, n485;
+        tr_collision_query_t cq;
+        tr_tick_player_t p255;
+        memset(&p255, 0, sizeof(p255));
+        if (npc->position.x + (float)(npc->width / 2) < pl->position.x + (float)pl->width)
+            num482 = -1;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        n483 = pl->position.x + (float)(pl->width / 2) + (float)(num482 * 180) - vx;
+        n484 = pl->position.y + (float)(pl->height / 2) - vy;
+        n485 = (float)sqrt((double)(n483 * n483 + n484 * n484));
+        if (expert_mode(sim)) {
+            if (n485 > 300.0f) num480 += 0.5f;
+            if (n485 > 400.0f) num480 += 0.5f;
+            if (n485 > 500.0f) num480 += 0.55f;
+            if (n485 > 600.0f) num480 += 0.55f;
+            if (n485 > 700.0f) num480 += 0.6f;
+            if (n485 > 800.0f) num480 += 0.6f;
+        }
+        if (sim->world.get_good_world) {
+            num480 *= 1.15f;
+            num481 *= 1.15f;
+        }
+        n485 = num480 / n485;
+        n483 *= n485;
+        n484 *= n485;
+        hover_accel(npc, n483, n484, num481);
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= 400.0f) {
+            npc->ai[1] = 1.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->target = 255;
+            npc->net_update = 1;
+        }
+        /* After the switch above, target 255 reads Main.player[255], an
+         * inactive default Player at (0, 0), 20 x 42. NPC.cs 19098. */
+        if (npc->target == 255) {
+            p255.position.x = 0.0f;
+            p255.position.y = 0.0f;
+            p255.width = 20;
+            p255.height = 42;
+            pl = &p255;
+        }
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, pl->position.x, pl->position.y, pl->width,
+                                 pl->height)) {
+            npc->local_ai[2] += 1.0f;
+            if (npc->local_ai[2] > 22.0f)
+                npc->local_ai[2] = 0.0f;
+            if (sim->world.net_mode != 1) {
+                npc->local_ai[1] += 1.0f;
+                if ((double)npc->life < (double)npc->life_max * 0.75)
+                    npc->local_ai[1] += 1.0f;
+                if ((double)npc->life < (double)npc->life_max * 0.5)
+                    npc->local_ai[1] += 1.0f;
+                if ((double)npc->life < (double)npc->life_max * 0.25)
+                    npc->local_ai[1] += 1.0f;
+                if ((double)npc->life < (double)npc->life_max * 0.1)
+                    npc->local_ai[1] += 2.0f;
+                if (npc->local_ai[1] > 8.0f) {
+                    float num487 = 6.0f;
+                    int32_t dmg = attack_damage_for_projectiles(sim, 30.0f, 27.0f);
+                    int32_t slot = -1;
+                    npc->local_ai[1] = 0.0f;
+                    vx = npc->position.x + (float)npc->width * 0.5f;
+                    vy = npc->position.y + (float)npc->height * 0.5f;
+                    n483 = pl->position.x + (float)(pl->width / 2) - vx;
+                    n484 = pl->position.y + (float)(pl->height / 2) - vy;
+                    n485 = (float)sqrt((double)(n483 * n483 + n484 * n484));
+                    n485 = num487 / n485;
+                    n483 *= n485;
+                    n484 *= n485;
+                    n484 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 19131u) * 0.01f;
+                    n483 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 19132u) * 0.01f;
+                    n484 += npc->velocity.y * 0.5f;
+                    n483 += npc->velocity.x * 0.5f;
+                    vx -= n483 * 1.0f;
+                    vy -= n484 * 1.0f;
+                    rc = tr_projectile_new(sim, vx, vy, n483, n484, 101, dmg, 0.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    } else if (npc->ai[1] == 1.0f) {
+        float num491 = 14.0f;
+        float vx, vy, n492, n493, n494;
+        npc->rotation = num458;
+        if (expert_mode(sim))
+            num491 += 2.5f;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        n492 = pl->position.x + (float)(pl->width / 2) - vx;
+        n493 = pl->position.y + (float)(pl->height / 2) - vy;
+        n494 = (float)sqrt((double)(n492 * n492 + n493 * n493));
+        n494 = num491 / n494;
+        npc->velocity.x = n492 * n494;
+        npc->velocity.y = n493 * n494;
+        npc->ai[1] = 2.0f;
+    } else if (npc->ai[1] == 2.0f) {
+        npc->ai[2] += 1.0f;
+        if (expert_mode(sim))
+            npc->ai[2] += 0.5f;
+        if (npc->ai[2] >= 50.0f) {
+            npc->velocity.x *= 0.93f;
+            npc->velocity.y *= 0.93f;
+            if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+                npc->velocity.x = 0.0f;
+            if ((double)npc->velocity.y > -0.1 && (double)npc->velocity.y < 0.1)
+                npc->velocity.y = 0.0f;
+        } else {
+            npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x)
+                - 1.57f;
+        }
+        if (npc->ai[2] >= 80.0f) {
+            npc->ai[3] += 1.0f;
+            npc->ai[2] = 0.0f;
+            npc->target = 255;
+            npc->rotation = num458;
+            if (npc->ai[3] >= 6.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[3] = 0.0f;
+            } else {
+                npc->ai[1] = 1.0f;
+            }
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style31(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -486,10 +691,12 @@ int tr_npc_find_frame_style31(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style31_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

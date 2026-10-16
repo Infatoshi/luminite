@@ -4,11 +4,15 @@
  * GameContent/VoidLensHelper.cs 32-69. Census ai_styles.json projectile
  * style=154 type 734. Unknown types fail closed.
  *
- * Lighting.AddLight is presentation with no RNG. Dust.NewDust screen-culls
- * before its own RNG (Dust.cs 161-165); later writes still land on
- * Main.dust[6000]. Sound is absent. Kill has no type-734 visual arm.
+ * Lighting.AddLight feeds the light map (Main.DrawDust kills unlit dust).
+ * Dust.NewDust is real.
+ * Sound is absent. Kill has no type-734 visual arm.
  */
 
+#include "terraria/world/dust_update.h"
+#include "terraria/light.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -22,33 +26,6 @@
 int tr_projectile_style154_supported_type(int32_t type)
 {
     return type == 734;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static float math_helper_clamp(float v, float lo, float hi)
@@ -92,20 +69,16 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    r.x = p.x * c - p.y * s;
-    r.y = p.x * s + p.y * c;
+    r.x = 0.0f + (p.x * c - p.y * s); /* center (0, 0) + ...: -0 becomes +0 */
+    r.y = 0.0f + (p.x * s + p.y * c);
     return r;
 }
 
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, tr_tick_vec2_t p,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988. */
-    double rad;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    return vec_rotated_by(p, rad);
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, p.x, p.y, max_radians, site);
 }
 
 static tr_tick_vec2_t vec_safe_normalize(tr_tick_vec2_t v)
@@ -125,105 +98,79 @@ static tr_tick_vec2_t vec_safe_normalize(tr_tick_vec2_t v)
     return v;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_zero_vel_if_nan(tr_ck_value_t *slot)
+static int dust_zero_vel_if_nan(tr_tick_dust_t *slot)
 {
     /* Dust.NewDustDirect Dust.cs 125-126. */
-    tr_ck_value_t *f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    if (f->u.vec2.x != f->u.vec2.x || f->u.vec2.y != f->u.vec2.y) {
-        f->u.vec2.x = 0.0f;
-        f->u.vec2.y = 0.0f;
+    if (slot->velocity_x != slot->velocity_x || slot->velocity_y != slot->velocity_y) {
+        slot->velocity_x = 0.0f;
+        slot->velocity_y = 0.0f;
     }
     return 0;
 }
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1u : 0u;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        slot->no_light_emittence = v ? 1u : 0u;
+    else
         return -1;
-    f->b = v ? 1u : 0u;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
+    if (strcmp(name, "scale") == 0)
+        slot->scale = v;
+    else if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else
         return -1;
-    f->u.f32 = v;
     return 0;
 }
 
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
+static int dust_set_vec2(tr_tick_dust_t *slot, const char *name, float x, float y)
 {
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (strcmp(name, "position") == 0) {
+        slot->position_x = x;
+        slot->position_y = y;
+    } else if (strcmp(name, "velocity") == 0) {
+        slot->velocity_x = x;
+        slot->velocity_y = y;
+    } else {
         return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
+    }
     return 0;
 }
 
 static int write_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position,
+                                tr_tick_vec2_t dust_pos, int32_t dust_type,
                                 tr_tick_vec2_t vector, int32_t dist_lo,
                                 int32_t dist_hi, double rot, float vel_mul,
                                 uint32_t dist_site, uint32_t scale_site)
 {
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     tr_tick_vec2_t nrm;
     tr_tick_vec2_t vel;
     tr_tick_vec2_t pos;
     float dist;
     float scale;
+    int32_t ds;
     int rc;
 
-    /* SelectRandom already drawn by the caller. Culled NewDust returns 6000. */
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* SelectRandom already drawn by the caller. */
+    {
+        ds = 6000;
+
+        rc = tr_npc_dust_new(sim, dust_pos.x, dust_pos.y, 0, 0, dust_type, 0.0f, 0.0f, 0, 0, 0,
+                             0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        /* customData = this (VoidLensHelper). VoidLensHelper.cs 51. */
+        tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_LENS);
+    }
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust[6000] missing VoidLensHelper.cs 44");
@@ -262,9 +209,9 @@ static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)
     tr_tick_vec2_t dust_pos;
     double two_pi;
     double half_pi;
+    int32_t dtype;
 
-    /* VoidLensHelper.SpawnVoidLensDust. VoidLensHelper.cs 38-69.
-     * Lighting.AddLight at Update 34 is presentation with no RNG. */
+    /* VoidLensHelper.SpawnVoidLensDust. VoidLensHelper.cs 38-69. */
     if (tr_rng_next_max(&sim->main_rand, 3, 40u) != 0)
         return TR_TICK_OK;
 
@@ -280,24 +227,16 @@ static int spawn_void_lens_dust(tr_tick_sim_t *sim, tr_tick_vec2_t position)
         dust_pos.x = position.x - vector.x * 30.0f;
         dust_pos.y = position.y - vector.y * 30.0f;
         /* SelectRandom<int>(Main.rand, 86, 88). Utils.cs 1441. */
-        (void)tr_rng_next_max(&sim->main_rand, 2, 44u);
-        if (dust_on_screen(sim, dust_pos)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented VoidLens Dust.NewDust on-screen VoidLensHelper.cs 44");
-        }
-        return write_void_lens_dust(sim, position, vector, 10, 21, half_pi,
+        dtype = tr_rng_next_max(&sim->main_rand, 2, 44u) == 0 ? 86 : 88;
+        return write_void_lens_dust(sim, position, dust_pos, dtype, vector, 10, 21, half_pi,
                                     2.0f, 47u, 49u);
     }
     vector = rotated_by_random(sim, unit_y, two_pi, 56u);
     vector.x *= 0.5f;
     dust_pos.x = position.x - vector.x * 30.0f;
     dust_pos.y = position.y - vector.y * 30.0f;
-    (void)tr_rng_next_max(&sim->main_rand, 2, 58u);
-    if (dust_on_screen(sim, dust_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented VoidLens Dust.NewDust on-screen VoidLensHelper.cs 58");
-    }
-    return write_void_lens_dust(sim, position, vector, 5, 10, -half_pi,
+    dtype = tr_rng_next_max(&sim->main_rand, 2, 58u) == 0 ? 86 : 88;
+    return write_void_lens_dust(sim, position, dust_pos, dtype, vector, 5, 10, -half_pi,
                                 3.0f, 61u, 63u);
 }
 
@@ -346,8 +285,8 @@ int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile is unbound.
-     * Projectile.cs 36718. */
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile. Projectile.cs 36718. */
+    sim->had_active_interactible_projectile = 1;
 
     rc = kill_other_void_lenses(sim, proj);
     if (rc != TR_TICK_OK)
@@ -379,5 +318,10 @@ int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         set_opacity(proj, opacity);
     }
 
+    /* new VoidLensHelper(this).Update(): Lighting.AddLight(Center, 0.4, 0.2,
+     * 0.9) (VoidLensHelper.cs 34), then the dust. */
+    rc = tr_light_add_pos(sim, proj_center(proj).x, proj_center(proj).y, 0.4f, 0.2f, 0.9f);
+    if (rc != TR_TICK_OK)
+        return rc;
     return spawn_void_lens_dust(sim, proj_center(proj));
 }

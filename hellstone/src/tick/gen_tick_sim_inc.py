@@ -42,6 +42,10 @@ ENTITY_CLR = {
 }
 
 WORLD_FLATTEN_CLR = {
+    # NPC.RevengeManager: _gameTime is ticked by DoUpdateInWorld every tick;
+    # flattened so the tick (and the GPU env) read a typed field. _markers
+    # stays in the checkpoint tree.
+    "Terraria.GameContent.CoinLossRevengeSystem",
     "Terraria.GameContent.TeleportPylonsSystem",
     "Terraria.GameContent.Events.MysticLogFairiesEvent",
     "Terraria.DataStructures.TileObjectPreviewData",
@@ -1199,8 +1203,17 @@ def plan_world(
     return plan
 
 
+# Main.projectileIdentity is [owner][identity]; single player uses owner 0
+# (the local player) and 255 (the world and NPCs). The sim keeps those two
+# rows (tick_sim.c proj_id_in / proj_id_out, tr_tick_proj_identity) and the
+# other 254 stay in the checkpoint tree untouched: 8 KB instead of 1 MB.
+TWO_ROW = {"projectile_identity"}
+
+
 def emit_member(m: Member) -> str:
     dims = "".join("[%d]" % d for d in m.dims)
+    if m.ident in TWO_ROW and len(m.dims) == 2:
+        dims = "[2][%d]" % m.dims[1]
     return "    %s %s%s; /* %s */" % (m.ctype, m.ident, dims, m.comment.replace("*/", "* /"))
 
 
@@ -1255,10 +1268,21 @@ def emit_files(
         "#define TR_TICK_SIM_URAND_UNBOUND %d" % len(urand.unbound),
         "#define TR_TICK_SIM_PLAYER_CAP %d" % caps["player"],
         "#define TR_TICK_SIM_NPC_CAP %d" % caps["npc"],
+        # TR_SLIM_CAPS (the stardust GPU env and its CPU reference): 256
+        # projectile slots, 7x the most any of the 2,042 scenario saves uses
+        # (full_cpu census); allocation past it fails closed.
+        "#ifdef TR_SLIM_CAPS",
+        "#define TR_TICK_SIM_PROJECTILE_CAP 256",
+        "#else",
         "#define TR_TICK_SIM_PROJECTILE_CAP %d" % caps["projectile"],
+        "#endif",
         "#define TR_TICK_SIM_ITEM_CAP %d" % caps["item"],
-        "#define TR_TICK_SIM_STR_CAP 8192",
-        "#define TR_TICK_SIM_STR_BYTES 1048576",
+        # Saves intern about 40 strings and 400 bytes; the tick adds a few
+        # (death texts, set bonuses, deduplicated). Past the cap, interning
+        # fails closed. Smaller caps keep the GPU env's own sim pieces at
+        # four 2 MB granules (stardust/world).
+        "#define TR_TICK_SIM_STR_CAP 2048",
+        "#define TR_TICK_SIM_STR_BYTES 65536",
     ]
 
     helper = """typedef struct { int32_t x, y; } tr_tick_point_t;
@@ -1323,7 +1347,7 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
                     b.section,
                     b.kind,
                     b.elem_kind,
-                    b.count,
+                    2 * (b.count // 256) if b.offset_expr in TWO_ROW else b.count,
                     b.layout_index,
                     off,
                     c_escape(b.name),

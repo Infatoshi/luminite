@@ -7,6 +7,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+#include "terraria/rotate.h"
 #include "terraria/numeric.h"
 
 #include <math.h>
@@ -30,6 +33,106 @@ static const tr_tick_player_t *player_at(const tr_tick_sim_t *sim, int32_t i)
     if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
         return NULL;
     return &sim->players[i];
+}
+
+static int teeth_bomb(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Chattering Teeth Bomb. NPC.cs 21080-21140. */
+    float v_x = -6.0f * (float)npc->sprite_direction, v_y = -10.0f;
+    int rc = TR_TICK_OK;
+    int32_t k;
+
+    if (npc->ai[1] != 5.0f && tr_rng_next_max(&sim->main_rand, 3, 21083u) == 0) {
+        int32_t ds = 6000;
+        float px = npc->position.x + npc->net_offset.x;
+        float py = npc->position.y + npc->net_offset.y;
+        float cx = px + (float)(npc->width / 2), cy = py + (float)(npc->height / 2);
+        rc = tr_npc_dust_new(sim, cx + v_x - 5.0f, cy + v_y - 5.0f, 4, 4, 6, 0.0f, 0.0f, 0,
+                             0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK) {
+            float dvx, dvy, inv = 1.0f / (float)sqrt((double)(v_x * v_x + v_y * v_y));
+            tr_tick_vec2_t r;
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+            if (rc == TR_TICK_OK) {
+                dvx = dvx * 0.25f + v_x * inv * 1.0f;
+                dvy = dvy * 0.25f + v_y * inv * 1.0f;
+                r = tr_rotated_by(dvx, dvy,
+                                  (double)(-3.14159274f / 2.0f * (float)npc->direction));
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", r.x, r.y);
+            }
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[1] != 5.0f)
+        return TR_TICK_OK;
+
+    npc->velocity.x = 0.0f;
+    npc->velocity.y = 0.0f;
+    npc->position.x += (float)(npc->width / 2);
+    npc->position.y += (float)(npc->height / 2);
+    npc->width = 160;
+    npc->height = 160;
+    npc->position.x -= (float)(npc->width / 2);
+    npc->position.y -= (float)(npc->height / 2);
+    npc->dont_take_damage = 1;
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (npc->ai[2] > 7.0f) {
+        for (k = 0; k < 8 && rc == TR_TICK_OK; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        }
+        for (k = 0; k < 32 && rc == TR_TICK_OK; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                break;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
+        for (k = 0; k < 2 && rc == TR_TICK_OK; k++) {
+            int32_t gs = 600;
+            float gx = (float)(npc->width * tr_rng_next_max(&sim->main_rand, 100, 21117u)) / 100.0f;
+            float gy = (float)(npc->height * tr_rng_next_max(&sim->main_rand, 100, 21117u)) / 100.0f;
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 21117u);
+            float gvx, gvy;
+            rc = tr_npc_gore_new_slot(sim, npc->position.x + gx - 10.0f,
+                                      npc->position.y + gy - 10.0f, 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+            if (rc == TR_TICK_OK) {
+                gvx *= 0.3f;
+                gvy *= 0.3f;
+                gvx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 21120u) * 0.05f;
+                gvy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 21121u) * 0.05f;
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+            }
+        }
+    }
+    if (rc == TR_TICK_OK && npc->ai[2] == 1.0f) {
+        npc->life = -1;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        npc->active = 0;
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return rc;
 }
 
 int tr_npc_ai_style_041(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -68,16 +171,48 @@ int tr_npc_ai_style_041(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->sprite_direction = npc->direction;
     }
 
-    /* NPC.cs 21080-21148. Type 378 dust, explode, and proximity fuse. */
+    /* NPC.cs 21080-21148. Type 378 fuse dust, explosion, and proximity fuse. */
     if (type == 378) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_041 type 378 NPC.cs 21080");
-    }
-
-    /* NPC.cs 21150-21172. Wet hop for type 174. Type 177 skips it. */
-    if (npc->wet && type != 177) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_041 wet hop NPC.cs 21150");
+        rc = teeth_bomb(sim, npc);
+        if (rc != TR_TICK_OK || npc->ai[1] == 5.0f || !npc->active)
+            return rc;
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            pl = player_at(sim, 0);
+        {
+            float dx = pl->position.x + (float)(pl->width / 2)
+                - (npc->position.x + (float)(npc->width / 2));
+            float dy = pl->position.y + (float)(pl->height / 2)
+                - (npc->position.y + (float)(npc->height / 2));
+            if (npc->wet || (float)sqrt((double)(dx * dx + dy * dy)) < 64.0f) {
+                npc->ai[1] = 5.0f;
+                npc->ai[2] = 10.0f;
+                npc->net_update = 1;
+                return TR_TICK_OK;
+            }
+        }
+    } else if (npc->wet && type != 177) {
+        /* NPC.cs 21150-21172. Wet hop for type 174 (critters lane).
+         * direction *= -direction is as decompiled (always -1). */
+        if (npc->collide_x) {
+            npc->direction *= -npc->direction;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->collide_y) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->old_velocity.y < 0.0f)
+                npc->velocity.y = 5.0f;
+            else
+                npc->velocity.y -= 2.0f;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->velocity.y > 4.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.3f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
     }
 
     if (npc->velocity.y == 0.0f) {
@@ -215,10 +350,12 @@ int tr_npc_find_frame_style41(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     switch (type) {
@@ -261,10 +398,23 @@ int tr_npc_find_frame_style41(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
     case 378:
+        /* Chattering Teeth Bomb. NPC.cs 53941-53960. */
+        if (npc->velocity.y != 0.0f && npc->frame.y < num * 2)
+            npc->frame.y += num * 2;
+        if (npc->velocity.y == 0.0f && npc->frame.y > num * 2)
+            npc->frame.y -= num * 2;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->velocity.y != 0.0f && npc->frame.y >= num * 4)
+                npc->frame.y = num * 2;
+            if (npc->velocity.y == 0.0f && npc->frame.y >= num * 2)
+                npc->frame.y = 0;
+        }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame type 378 NPC.cs 53941");
+        return TR_TICK_OK;
     default:
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

@@ -14,11 +14,14 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/player/melee_hit.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
@@ -78,14 +81,7 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *collections_array(tr_tick_sim_t *sim, const char *name)
@@ -106,327 +102,72 @@ static tr_ck_value_t *collections_array(tr_tick_sim_t *sim, const char *name)
     return arr;
 }
 
-static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
+/* Typed Main.dust: NULL when the checkpoint pool does not carry the slot. */
+static tr_tick_dust_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
 {
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust. Dust.cs:145-165. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
+    return tr_npc_dust_obj(sim, index);
 }
 
-static tr_ck_value_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
+static int dust_mul_vec2(tr_tick_dust_t *slot, const char *name, float scale)
 {
-    tr_ck_value_t *dusts;
-
-    dusts = collections_array(sim, "Main.dust");
-    if (!dusts || !dusts->u.seq.items)
-        return NULL;
-    if (index < 0 || index >= dusts->n)
-        return NULL;
-    return &dusts->u.seq.items[index];
-}
-
-static int dust_mul_vec2(tr_ck_value_t *slot, const char *name, float scale)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    (void)name;
+    if (!slot)
         return -1;
-    f->u.vec2.x *= scale;
-    f->u.vec2.y *= scale;
+    slot->velocity_x *= scale;
+    slot->velocity_y *= scale;
     return 0;
 }
 
-static int dust_add_pos(tr_ck_value_t *slot, float dx, float dy)
+static int dust_add_pos(tr_tick_dust_t *slot, float dx, float dy)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, "position");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
+    if (!slot)
         return -1;
-    f->u.vec2.x += dx;
-    f->u.vec2.y += dy;
+    slot->position_x += dx;
+    slot->position_y += dy;
     return 0;
 }
 
-static int dust_mul_scale(tr_ck_value_t *slot, float scale)
+static int dust_mul_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, "scale");
-    if (!f)
+    if (!slot)
         return -1;
-    if (f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
-    else if (f->kind == TR_CK_KIND_F64)
-        f->u.f64 *= (double)scale;
+    slot->scale *= scale;
+    return 0;
+}
+
+static int dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
+{
+    if (!slot)
+        return -1;
+    if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
     else
         return -1;
     return 0;
 }
 
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static int dust_set_bool(tr_tick_dust_t *slot, const char *name, int v)
 {
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f)
+    if (!slot)
         return -1;
-    if (f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-    else if (f->kind == TR_CK_KIND_F64)
-        f->u.f64 = (double)v;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1 : 0;
     else
         return -1;
     return 0;
-}
-
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1 : 0;
-    return 0;
-}
-
-static int dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int dust_set_rect(tr_ck_value_t *slot, const char *name, int32_t x,
-                         int32_t y, int32_t w, int32_t h)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_RECT)
-        return -1;
-    f->u.rect.x = x;
-    f->u.rect.y = y;
-    f->u.rect.w = w;
-    f->u.rect.h = h;
-    return 0;
-}
-
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
-                          uint8_t a)
-{
-    tr_ck_value_t *f;
-
-    f = ck_obj_field(slot, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
-static int dust_is_active(tr_ck_value_t *obj)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
-}
-
-static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
-                          float px, float py, int32_t width, int32_t height,
-                          int32_t type, float speed_x, float speed_y,
-                          int32_t alpha, float scale)
-{
-    /* Dust.NewDust Dust.cs:197-272. */
-    int32_t num2 = width;
-    int32_t num3 = height;
-    int32_t num4;
-    int32_t fx;
-    int32_t fy;
-    float vx;
-    float vy;
-    float sc;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *scf;
-
-    if (num2 < 5)
-        num2 = 5;
-    if (num3 < 5)
-        num3 = 5;
-    dust_set_f32(dust, "fadeIn", 0.0f);
-    dust_set_bool(dust, "active", 1);
-    dust_set_i32(dust, "type", type);
-    dust_set_bool(dust, "noGravity", 0);
-    dust_set_color(dust, 0, 0, 0, 0);
-    dust_set_i32(dust, "alpha", alpha);
-    fx = tr_rng_next_max(&sim->main_rand, num2 - 4, 212u);
-    fy = tr_rng_next_max(&sim->main_rand, num3 - 4, 213u);
-    {
-        tr_ck_value_t *pos = ck_obj_field(dust, "position");
-
-        if (!pos || pos->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "UNIMPLEMENTED Dust.position Dust.cs:212");
-        pos->u.vec2.x = px + (float)fx + 4.0f;
-        pos->u.vec2.y = py + (float)fy + 4.0f;
-    }
-    vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 214u) * 0.1f + speed_x;
-    vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 215u) * 0.1f + speed_y;
-    vel = ck_obj_field(dust, "velocity");
-    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "UNIMPLEMENTED Dust.velocity Dust.cs:214");
-    vel->u.vec2.x = vx;
-    vel->u.vec2.y = vy;
-    fy = 10 * tr_rng_next_max(&sim->main_rand, 3, 217u);
-    fx = 10 * type;
-    num4 = type;
-    while (num4 >= 100) {
-        num4 -= 100;
-        fx -= 1000;
-        fy += 30;
-    }
-    dust_set_rect(dust, "frame", fx, fy, 8, 8);
-    dust_set_bool(dust, "noLightEmittence", 0);
-    dust_set_f32(dust, "rotation", 0.0f);
-    sc = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 231u) * 0.01f;
-    sc *= scale;
-    dust_set_f32(dust, "scale", sc);
-    dust_set_bool(dust, "noLight", 0);
-    dust_set_bool(dust, "firstFrame", 1);
-    dust_set_i32(dust, "dustIndex", index);
-    if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
-        || type == 242 || type == 75 || type == 169 || type == 29
-        || (type >= 59 && type <= 65) || type == 158 || type == 293 || type == 294
-        || type == 295 || type == 296 || type == 297 || type == 298 || type == 302
-        || type == 307 || type == 310) {
-        vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, 237u) * 0.1f;
-        vel = ck_obj_field(dust, "velocity");
-        scf = ck_obj_field(dust, "scale");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y = vy;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
-    }
-    if (type == 127 || type == 187) {
-        vel = ck_obj_field(dust, "velocity");
-        scf = ck_obj_field(dust, "scale");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y *= 0.3f;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
-    }
-    if (type == 308) {
-        vel = ck_obj_field(dust, "velocity");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
-    }
-    if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
-        vel = ck_obj_field(dust, "velocity");
-        dust_set_i32(dust, "alpha", 170);
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
-    }
-    if (type == 41) {
-        vel = ck_obj_field(dust, "velocity");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x = 0.0f;
-            vel->u.vec2.y = 0.0f;
-        }
-    }
-    if (type == 80)
-        dust_set_i32(dust, "alpha", 50);
-    if (type == 34 || type == 35 || type == 152)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Dust.NewDust type %d WetCollision Dust.cs:265",
-                                (int)type);
-    return TR_TICK_OK;
 }
 
 static int new_dust(tr_tick_sim_t *sim, float px, float py, int32_t width,
                     int32_t height, int32_t type, float speed_x, float speed_y,
                     int32_t alpha, float scale, int32_t *out_index)
 {
-    /* Dust.NewDust Dust.cs:144-273. */
-    int32_t i;
-    int32_t maxd;
-    tr_ck_value_t *dust;
-    int rc;
-
+    /* Dust.NewDust Dust.cs:144-273 (the shared combat.c port). */
+    int32_t idx = TR_DASH_DUST_DUMMY;
+    int rc = tr_npc_dust_new(sim, px, py, width, height, type, speed_x, speed_y, alpha, 0, 0,
+                             0, 0, scale, &idx);
     if (out_index)
-        *out_index = TR_DASH_DUST_DUMMY;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    if (dust_offscreen(sim, px, py))
-        return TR_TICK_OK;
-    maxd = sim->world.max_dust_to_draw;
-    for (i = 0; i < TR_DASH_DUST_DUMMY; i++) {
-        dust = dust_slot(sim, i);
-        if (!dust)
-            break;
-        if (dust_is_active(dust))
-            continue;
-        if (maxd > 0 && (double)i > (double)maxd * 0.9) {
-            if (tr_rng_next_max(&sim->main_rand, 4, 174u) != 0)
-                return TR_TICK_OK;
-        } else if (maxd > 0 && (double)i > (double)maxd * 0.8) {
-            if (tr_rng_next_max(&sim->main_rand, 3, 178u) != 0)
-                return TR_TICK_OK;
-        } else if (maxd > 0 && (double)i > (double)maxd * 0.7) {
-            if (tr_rng_next_max(&sim->main_rand, 2, 182u) == 0)
-                return TR_TICK_OK;
-        } else if (maxd > 0 && (double)i > (double)maxd * 0.6) {
-            if (tr_rng_next_max(&sim->main_rand, 4, 186u) == 0)
-                return TR_TICK_OK;
-        } else if (maxd > 0 && (double)i > (double)maxd * 0.5) {
-            if (tr_rng_next_max(&sim->main_rand, 5, 190u) == 0)
-                return TR_TICK_OK;
-        } else {
-            sim->world.dust_d_count = 0.0f;
-        }
-        rc = dust_fill_slot(sim, dust, i, px, py, width, height, type, speed_x,
-                            speed_y, alpha, scale);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (out_index)
-            *out_index = i;
-        return TR_TICK_OK;
-    }
-    return TR_TICK_OK;
+        *out_index = idx;
+    return rc;
 }
 
 static void armor_set_dye(tr_tick_sim_t *sim)
@@ -459,6 +200,154 @@ static int solid_or_sloped(const tr_world_t *w, int32_t x, int32_t y)
     if ((w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTUATED) != 0)
         return 0;
     return 1;
+}
+
+static int platform_proper_top(int16_t frame_x)
+{
+    int num = (int)frame_x / 18;
+
+    /* WorldGen.PlatformProperTopFrame. WorldGen.cs:51950-51964. */
+    if ((num < 0 || num > 7) && (num < 12 || num > 16)) {
+        if (num >= 25)
+            return num <= 26;
+        return 0;
+    }
+    return 1;
+}
+
+static int solid_tile_allow_bottom_slope(const tr_tick_sim_t *sim, int32_t x,
+                                         int32_t y)
+{
+    /* WorldGen.SolidTileAllowBottomSlope. WorldGen.cs:51968-51985. */
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+    int32_t sl;
+
+    if (!w || !w->tile_type || !w->state || x < 0 || y < 0 || x >= w->width
+        || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if ((bits & TR_STATE_ACTIVE) == 0)
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    if (!(sim->world.tile_solid[t] || sim->world.tile_solid_top[t]))
+        return 0;
+    sl = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+    if ((sl == 1 || sl == 2)
+        && !(tr_tile_sets_platforms(t) && platform_proper_top(w->state[id].frame_x)))
+        return 0;
+    if ((bits & TR_STATE_HALF_BLOCK) != 0 || (bits & TR_STATE_ACTUATED) != 0)
+        return 0;
+    return 1;
+}
+
+static int solid_tile3(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile3 as used by Collision.ExpandVertically
+     * (active, not actuated, solid or solid-top). */
+    const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+    size_t id;
+    uint32_t bits;
+    int32_t t;
+
+    if (!w || !w->tile_type || !w->state || x < 0 || y < 0 || x >= w->width
+        || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0)
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    return sim->world.tile_solid[t] || sim->world.tile_solid_top[t];
+}
+
+static void expand_vertically(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                              int32_t up, int32_t down, int32_t *top,
+                              int32_t *bot)
+{
+    /* Collision.ExpandVertically. Collision.cs:2946-2983. */
+    int32_t i;
+    *top = y;
+    *bot = y;
+    if (!tr_worldgen_in_world(x, y, 10, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y))
+        return;
+    for (i = 0; i < up; i++) {
+        if (*top <= 0 || *top < 10)
+            break;
+        if (solid_tile3(sim, x, *top))
+            break;
+        (*top)--;
+    }
+    for (i = 0; i < down; i++) {
+        if (*bot >= sim->world.max_tiles_y - 10
+            || *bot > sim->world.max_tiles_y - 10)
+            break;
+        if (solid_tile3(sim, x, *bot))
+            break;
+        (*bot)++;
+    }
+}
+
+static int can_spawn_sandstorm_friendly(tr_tick_sim_t *sim, float px, float py,
+                                        int32_t expand_up, int32_t expand_down)
+{
+    /* StrayMethods.CanSpawnSandstormFriendly. StrayMethods.cs:57-70. */
+    int32_t tx = tr_f32_to_i32(px) / 16;
+    int32_t ty = tr_f32_to_i32(py) / 16;
+    int32_t top;
+    int32_t bot;
+    int32_t i;
+
+    for (i = -1; i <= 1; i++) {
+        expand_vertically(sim, tx + i, ty, expand_up, expand_down, &top, &bot);
+        top++;
+        bot--;
+        if (bot - top < 10)
+            return 0;
+    }
+    return 1;
+}
+
+static void safe_normalize_zero(float x, float y, float *ox, float *oy)
+{
+    /* Vector2.SafeNormalize(Vector2.Zero) XNA Vector2.cs. */
+    float len = (float)sqrt((double)(x * x + y * y));
+
+    if (len < 1.0e-6f) {
+        *ox = 0.0f;
+        *oy = 0.0f;
+    } else {
+        *ox = x / len;
+        *oy = y / len;
+    }
+}
+
+static int storm_check_mana(tr_tick_sim_t *sim, tr_tick_player_t *p, int *ok)
+{
+    /* Player.CheckMana(20, pay: true). Player.cs:47237-47259. */
+    int32_t num = tr_f32_to_i32(20.0f * p->mana_cost);
+    int rc;
+
+    *ok = 0;
+    if (p->stat_mana >= num) {
+        p->stat_mana -= num;
+        *ok = 1;
+        return TR_TICK_OK;
+    }
+    if (p->mana_flower) {
+        rc = tr_tick_player_quick_mana(sim, p->who_am_i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (p->stat_mana >= num) {
+            p->stat_mana -= num;
+            *ok = 1;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static void init_cq(tr_tick_sim_t *sim, tr_collision_query_t *cq)
@@ -535,21 +424,6 @@ static int set_door_helper_time(tr_tick_sim_t *sim, int32_t player_slot, int32_t
     return TR_TICK_OK;
 }
 
-static void stop_vanity(tr_tick_player_t *p)
-{
-    /* Player.StopVanityActions Player.cs:27064. SitUp PlayerSittingHelper.cs:69.
-     * StopSleeping no-op when not sleeping. NetMessage is netMode 0 no-op. */
-    p->is_petting_animal = 0;
-    p->is_the_animal_being_pet_small = 0;
-    if (p->sitting.is_sitting) {
-        p->sitting.is_sitting = 0;
-        p->sitting.offset_for_seat.x = 0.0f;
-        p->sitting.offset_for_seat.y = 0.0f;
-        p->sitting.sitting_index = -1;
-        p->sitting.details.is_a_toilet = 0;
-    }
-}
-
 static void give_immune(tr_tick_player_t *p, int32_t time)
 {
     /* Player.GiveImmuneTimeForCollisionAttack Player.cs:17344. */
@@ -607,6 +481,11 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         def_flat -= 40.0f;
     dmg += flat_bonus;
     def = def_base + def_flat;
+    if (def < 0.0f)
+        def = 0.0f;
+    /* GetTotalArmorPenetration(DamageClass.Melee) Player.cs:17300 (the
+     * dash rams pass Melee, Player.cs 17825 / 17884). */
+    def = def - tr_player_total_armor_pen(sim, p, 2);
     if (def < 0.0f)
         def = 0.0f;
     dmg = dmg - def * 0.5f;
@@ -671,160 +550,21 @@ static int consume_solar_flare(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int melee_crit_roll(tr_tick_sim_t *sim, int *out_crit)
+static int melee_crit_roll(tr_tick_sim_t *sim, const tr_tick_player_t *p, int *out_crit)
 {
     int32_t roll;
 
-    /* GetTotalCritChance(Melee) is 4 on a default Player. Player.cs:1613. */
+    /* Main.rand.Next(100) < GetTotalCritChance(Melee) Player.cs:17814. */
     roll = tr_rng_next_max(&sim->main_rand, 100, 17814u);
-    *out_crit = ((float)roll < 4.0f) ? 1 : 0;
+    *out_crit = ((float)roll < tr_player_total_crit_chance(sim, p, 2)) ? 1 : 0;
     return TR_TICK_OK;
-}
-
-static int gore_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int gore_set_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1 : 0;
-    return 0;
-}
-
-static int gore_set_f32(tr_ck_value_t *slot, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f)
-        return -1;
-    if (f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-    else if (f->kind == TR_CK_KIND_F64)
-        f->u.f64 = (double)v;
-    else
-        return -1;
-    return 0;
-}
-
-static int gore_set_u8(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f)
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else if (f->kind == TR_CK_KIND_I32)
-        f->u.i32 = (int32_t)v;
-    else
-        return -1;
-    return 0;
-}
-
-static int gore_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int gore_active(tr_ck_value_t *slot)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, "active");
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return 1;
-    return f->b ? 1 : 0;
 }
 
 static int new_gore(tr_tick_sim_t *sim, float px, float py, int32_t type,
                     int32_t *out_index)
 {
-    tr_ck_value_t *gores;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *frame;
-    int32_t i;
-    int32_t num;
-    float vx;
-    float vy;
-
-    /* Gore.NewGore Gore.cs:1092. netMode 0 so the body runs. */
-    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen) {
-        *out_index = 600;
-        return TR_TICK_OK;
-    }
-    if (type <= 0) {
-        *out_index = 600;
-        return TR_TICK_OK;
-    }
-    gores = collections_array(sim, "Main.gore");
-    if (!gores || !gores->u.seq.items || gores->n < 601)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Gore.NewGore pool Gore.cs:1092");
-    num = 600;
-    for (i = 0; i < 600 && i < gores->n; i++) {
-        if (!gore_active(&gores->u.seq.items[i])) {
-            num = i;
-            break;
-        }
-    }
-    *out_index = num;
-    if (num == 600)
-        return TR_TICK_OK;
-    slot = &gores->u.seq.items[num];
-    frame = ck_obj_field(slot, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        if (gore_set_u8(frame, "ColumnCount", 1) != 0
-            || gore_set_i32(frame, "PaddingX", 2) != 0
-            || gore_set_i32(frame, "PaddingY", 2) != 0
-            || gore_set_u8(frame, "RowCount", 1) != 0
-            || gore_set_u8(frame, "_currentColumn", 0) != 0
-            || gore_set_u8(frame, "_currentRow", 0) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Gore.Frame SpriteFrame Gore.cs:1121");
-    }
-    if (gore_set_u8(slot, "frameCounter", 0) != 0
-        && gore_set_i32(slot, "frameCounter", 0) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Gore.frameCounter Gore.cs:1122");
-    if (gore_set_bool(slot, "behindTiles", 0) != 0
-        || gore_set_f32(slot, "light", 0.0f) != 0
-        || gore_set_vec2(slot, "position", px, py) != 0
-        || gore_set_vec2(slot, "drawOffset", 0.0f, 0.0f) != 0
-        || gore_set_i32(slot, "realType", 0) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Gore.NewGore fields Gore.cs:1123");
-    vx = 0.0f;
-    vy = 0.0f;
-    vy -= (float)tr_rng_next_range(&sim->main_rand, 10, 31, 1127u) * 0.1f;
-    vx += (float)tr_rng_next_range(&sim->main_rand, -20, 21, 1128u) * 0.1f;
-    if (gore_set_vec2(slot, "velocity", vx, vy) != 0
-        || gore_set_i32(slot, "type", type) != 0
-        || gore_set_bool(slot, "active", 1) != 0
-        || gore_set_i32(slot, "alpha", 0) != 0
-        || gore_set_f32(slot, "rotation", 0.0f) != 0
-        || gore_set_f32(slot, "scale", 1.0f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Gore.NewGore write Gore.cs:1129");
-    /* ChildSafety.Disabled defaults true. Types 61-63 are SafeGore. */
-    if (type == 11 || type == 12 || type == 13 || type == 16 || type == 17
-        || type == 61 || type == 62 || type == 63 || type == 99)
-        (void)gore_set_bool(slot, "sticky", 0);
-    else if (sim->world.gore_gore_time == 0)
-        (void)gore_set_bool(slot, "sticky", 0);
-    else {
-        (void)gore_set_bool(slot, "sticky", 1);
-        (void)gore_set_i32(slot, "timeLeft", sim->world.gore_gore_time);
-    }
-    return TR_TICK_OK;
+    /* Gore.NewGore(position, default, type) Gore.cs:1092 (combat.c port). */
+    return tr_npc_gore_new(sim, px, py, 0.0f, 0.0f, type, 1.0f, out_index);
 }
 
 static int dash_start_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p)
@@ -832,7 +572,7 @@ static int dash_start_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* Player.cs:18012-18018. NewDust culled off-screen; live slots on-screen. */
@@ -866,7 +606,7 @@ static int dash_start_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* Player.cs:18060-18069. Type 6; shader is presentation. */
@@ -927,9 +667,7 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t pick;
     int32_t type;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
+    tr_tick_dust_t *slot;
     float scale;
     float fade;
     tr_tick_vec2_t dir;
@@ -954,13 +692,9 @@ static int dash_start_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
             if (dust_add_pos(slot, dx, dy) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust position");
         }
-        pos = ck_obj_field(slot, "position");
-        vel = ck_obj_field(slot, "velocity");
-        if (!pos || pos->kind != TR_CK_KIND_VEC2 || !vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust DirectionTo");
-        dir = direction_to(p, pos->u.vec2.x, pos->u.vec2.y);
-        vel->u.vec2.x = dir.x * 2.0f;
-        vel->u.vec2.y = dir.y * 2.0f;
+        dir = direction_to(p, slot->position_x, slot->position_y);
+        slot->velocity_x = dir.x * 2.0f;
+        slot->velocity_y = dir.y * 2.0f;
         scale = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 20, 18096u) * 0.01f;
         if (dust_mul_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust scale");
@@ -980,9 +714,7 @@ static int dash_start_gore(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t type;
     float gx;
     float gy;
-    tr_ck_value_t *gores;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *vel;
+    tr_tick_gore_t *g;
     int rc;
     int k;
 
@@ -996,17 +728,13 @@ static int dash_start_gore(tr_tick_sim_t *sim, const tr_tick_player_t *p)
         rc = new_gore(sim, gx, gy, type, &idx);
         if (rc != TR_TICK_OK)
             return rc;
-        gores = collections_array(sim, "Main.gore");
-        if (!gores || idx < 0 || idx >= gores->n)
+        g = tr_tick_gore_slot(sim, idx);
+        if (!g)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore index");
-        slot = &gores->u.seq.items[idx];
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "gore.velocity");
-        vel->u.vec2.x = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18021u) * 0.01f;
-        vel->u.vec2.y = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18022u) * 0.01f;
-        vel->u.vec2.x *= 0.4f;
-        vel->u.vec2.y *= 0.4f;
+        g->velocity[0] = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18021u) * 0.01f;
+        g->velocity[1] = (float)tr_rng_next_range(&sim->main_rand, -50, 51, 18022u) * 0.01f;
+        g->velocity[0] *= 0.4f;
+        g->velocity[1] *= 0.4f;
     }
     return TR_TICK_OK;
 }
@@ -1016,7 +744,7 @@ static int dash_run_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t 
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float px;
     float py;
     float scale;
@@ -1056,7 +784,7 @@ static int dash_run_dust_solar(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t m;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* dash == 3 running dust. Player.cs:17929-17938. */
@@ -1089,7 +817,7 @@ static int dash_run_dust_vortex(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float scale;
 
     /* dash == 4 running dust. Player.cs:17945-17953. */
@@ -1121,7 +849,7 @@ static int dash_run_dust_ninja(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t n;
     int32_t idx = 0;
     int32_t pick;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
     float px;
     float py;
     float scale;
@@ -1272,7 +1000,7 @@ static int eoc_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             continue;
         if (!npc->no_tile_collide && !player_can_hit(sim, p, npc))
             continue;
-        rc = melee_crit_roll(sim, &crit);
+        rc = melee_crit_roll(sim, p, &crit);
         if (rc != TR_TICK_OK)
             return rc;
         num3 = p->direction;
@@ -1281,7 +1009,10 @@ static int eoc_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->velocity.x > 0.0f)
             num3 = 1;
         if (p->who_am_i == sim->world.my_player) {
-            rc = apply_damage_to_npc(sim, p, npc, i, 30, 9.0f, num3, crit);
+            /* Player.cs:17801-17802: GetTotalDamage / GetTotalKnockback(Melee). */
+            rc = apply_damage_to_npc(sim, p, npc, i,
+                                     tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 2, 30.0f)),
+                                     tr_player_total_knockback_apply(sim, p, 2, 9.0f), num3, crit);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1343,7 +1074,7 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        rc = melee_crit_roll(sim, &crit);
+        rc = melee_crit_roll(sim, p, &crit);
         if (rc != TR_TICK_OK)
             return rc;
         num6 = p->direction;
@@ -1352,7 +1083,10 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->velocity.x > 0.0f)
             num6 = 1;
         if (p->who_am_i == sim->world.my_player) {
-            rc = apply_damage_to_npc(sim, p, npc, j, 150, 9.0f, num6, crit);
+            /* Player.cs:17859-17860. */
+            rc = apply_damage_to_npc(sim, p, npc, j,
+                                     tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 2, 150.0f)),
+                                     tr_player_total_knockback_apply(sim, p, 2, 9.0f), num6, crit);
             if (rc != TR_TICK_OK)
                 return rc;
             cx = p->position.x + (float)(p->width / 2);
@@ -1373,6 +1107,234 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             npc->immune[p->who_am_i] = 6;
         give_immune(p, 4);
     }
+    return TR_TICK_OK;
+}
+
+static int minion_rest_target_aim(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.MinionRestTargetAim. Player.cs:47437-47491. */
+    const tr_world_t *w;
+    float mwx;
+    float mwy;
+    float vx;
+    float vy;
+    float dist;
+    int32_t tx;
+    int32_t ty;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num7;
+    int32_t num9;
+    int32_t i;
+    int flag;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "MinionRestTargetAim world");
+    w = &sim->ck->world;
+    /* Main.MouseWorld Main.cs 2703. */
+    mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+    if (p->grav_dir == -1.0f)
+        mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+            - (float)sim->world.mouse_y;
+    else
+        mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+    tx = tr_f32_to_i32(mwx) / 16;
+    ty = tr_f32_to_i32(mwy) / 16;
+    num3 = 0;
+    if (solid_tile3(sim, tx, ty) && sim->world.tile_solid[
+            (int32_t)w->tile_type[tr_tile_id(w, tx, ty)]]
+        && !sim->world.tile_solid_top[(int32_t)w->tile_type[tr_tile_id(w, tx, ty)]]) {
+        num4 = 0;
+        num5 = 0;
+        while (num5 > -20 && ty + num5 > 1) {
+            if (solid_tile3(sim, tx, ty + num5)) {
+                num4 = num5;
+                num5--;
+                continue;
+            }
+            num4 = num5;
+            break;
+        }
+        num7 = 0;
+        for (i = 0; i < 20 && ty + i < sim->world.max_tiles_y; i++) {
+            if (solid_tile3(sim, tx, ty + i)) {
+                num7 = i;
+                continue;
+            }
+            num7 = i;
+            break;
+        }
+        num3 = (num7 <= -num4) ? (num7 + 3) : (num4 - 2);
+    }
+    num9 = ty + num3;
+    flag = 0;
+    for (i = num9; i < num9 + 5; i++) {
+        if (solid_tile_allow_bottom_slope(sim, tx, i))
+            flag = 1;
+    }
+    while (!flag) {
+        num9++;
+        for (i = num9; i < num9 + 5; i++) {
+            if (solid_tile_allow_bottom_slope(sim, tx, i))
+                flag = 1;
+        }
+        if (num9 > sim->world.max_tiles_y + 50)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "MinionRestTargetAim floor scan Player.cs:47480");
+    }
+    vx = (float)(tx * 16) + 8.0f;
+    vy = (float)(num9 * 16);
+    /* Entity.Distance. Entity.cs:181. */
+    dist = (float)sqrt((double)(
+        (p->position.x + (float)(p->width / 2) - vx)
+        * (p->position.x + (float)(p->width / 2) - vx)
+        + (p->position.y + (float)(p->height / 2) - vy)
+        * (p->position.y + (float)(p->height / 2) - vy)));
+    if (dist <= 1000.0f) {
+        p->minion_rest_target_point.x = vx;
+        p->minion_rest_target_point.y = vy;
+    }
+    return TR_TICK_OK;
+}
+
+static int command_forbidden_storm(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.CommandForbiddenStorm. Player.cs:47342-47435. */
+    tr_collision_query_t cq;
+    tr_tick_vec2_t rest;
+    float cx;
+    float cy;
+    float ex;
+    float ey;
+    float vx;
+    float vy;
+    float len;
+    float dx;
+    float dy;
+    float num2;
+    float samples[10];
+    float fx;
+    int32_t list[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t list_n = 0;
+    int32_t i;
+    int32_t slot;
+    int32_t dmg;
+    int flag;
+    int flag2;
+    int num;
+    int mana_ok;
+    int rc;
+
+    for (i = 0; i < 1000 && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        if (sim->projectiles[i].active && sim->projectiles[i].type == 656
+            && sim->projectiles[i].owner == p->who_am_i)
+            list[list_n++] = i;
+    }
+    rest = p->minion_rest_target_point;
+    flag = can_spawn_sandstorm_friendly(sim, rest.x, rest.y, 30, 30);
+    num = (rest.x == 0.0f && rest.y == 0.0f);
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    ex = num ? cx : rest.x;
+    ey = num ? cy : rest.y;
+    /* Collision.AimingLaserScan. Collision.cs:3118-3124. */
+    vx = ex - cx;
+    vy = ey - cy;
+    len = (float)sqrt((double)(vx * vx + vy * vy));
+    safe_normalize_zero(vx, vy, &dx, &dy);
+    init_cq(sim, &cq);
+    rc = tr_collision_laser_scan(&cq, cx, cy, dx, dy, 60.0f, len, samples, 10);
+    if (rc != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "LaserScan Collision.cs:3121");
+    flag2 = 0;
+    num2 = 0.0f;
+    for (i = 0; i < 10; i++) {
+        if ((float)fabs((double)(samples[i] - len)) < 10.0f)
+            flag2 = 1;
+        if (samples[i] > num2)
+            num2 = samples[i];
+    }
+    if (list_n <= 1) {
+        int32_t idx = 0;
+        float vec_x = dx * num2;
+        float vec_y = dy * num2;
+        float vec_len = (float)sqrt((double)(vec_x * vec_x + vec_y * vec_y));
+
+        /* Player.cs:47379-47394. vector2 = vector - center = dir * num2. */
+        if (vec_len > 0.0f) {
+            for (fx = 0.0f; fx < vec_len; fx += 15.0f) {
+                float px = cx + vec_x * (fx / vec_len);
+                float py = cy + vec_y * (fx / vec_len);
+
+                rc = new_dust(sim, px, py, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &idx);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_vec2(sim, idx, "position", px, py);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_f32(sim, idx, "fadeIn", 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_f32(sim, idx, "scale", 0.7f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_scale_mul(sim, idx, 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_bool(sim, idx, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (fx = 0.0f; fx < (float)3.14159265358979323846 * 2.0f;
+             fx += (float)3.14159265358979323846 / 15.0f) {
+            rc = new_dust(sim, rest.x, rest.y, 0, 0, 269, 0.0f, 0.0f, 0, 1.0f, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_vec2(sim, idx, "position", rest.x, rest.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, idx, "fadeIn", 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, idx, "scale", 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_bool(sim, idx, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    flag = flag && list_n <= 1;
+    flag = flag && flag2;
+    if (flag) {
+        rc = storm_check_mana(sim, p, &mana_ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        flag = mana_ok;
+        if (flag)
+            p->mana_regen_delay = (float)(int32_t)p->max_regen_delay;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    for (i = 0; i < list_n; i++) {
+        if (!(sim->projectiles[list[i]].ai[0] >= 780.0f)) {
+            sim->projectiles[list[i]].ai[0] =
+                780.0f + (float)fmod((double)sim->projectiles[list[i]].ai[0], 60.0);
+            sim->projectiles[list[i]].net_update = 1;
+        }
+    }
+    /* GetTotalDamage(DamageClass.MagicSummonHybrid).ApplyTo(20f)
+     * (damage class id 8, Player.cs:47429). */
+    dmg = tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 8, 20.0f));
+    rc = tr_projectile_new(sim, rest.x, rest.y, 0.0f, 0.0f, 656, dmg, 0.0f,
+                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "forbidden storm proj 656 Player.cs:47432");
     return TR_TICK_OK;
 }
 
@@ -1428,7 +1390,9 @@ int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->dash_delay < 0) {
-        stop_vanity(p);
+        /* StopVanityActions Player.cs:27071 (StopPettingAnimal, sitting.SitUp,
+         * sleeping.StopSleeping; NetMessage is a netMode 0 no-op). */
+        tr_player_stop_vanity_actions(p);
         num8 = 12.0f;
         num9 = 0.992f;
         num10 = p->acc_run_speed;
@@ -1604,9 +1568,18 @@ int tr_player_double_tap(tr_tick_sim_t *sim, int32_t slot)
                 if (m == num) {
                     if (p->set_vortex && !p->mount.active)
                         p->vortex_stealth_active = p->vortex_stealth_active ? 0 : 1;
-                    if (p->set_forbidden)
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "UNIMPLEMENTED KeyDoubleTap setForbidden Player.cs:47294");
+                    if (p->set_forbidden) {
+                        /* Player.cs:47294-47298. PlayerLoader.
+                         * ArmorSetBonusActivated is a mod hook no-op. */
+                        rc = minion_rest_target_aim(sim, p);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (!p->set_forbidden_cooldown_locked) {
+                            rc = command_forbidden_storm(sim, p);
+                            if (rc != TR_TICK_OK)
+                                return rc;
+                        }
+                    }
                 }
             } else {
                 p->double_tap_cardinal_timer[m] = 15;

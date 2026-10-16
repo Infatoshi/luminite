@@ -1314,7 +1314,8 @@ int tr_worldgen_check_bamboo(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (!active_at(w, id_dn)
         || (w->tile_type[id_dn] != (uint16_t)TR_TILE_JUNGLE_GRASS
             && w->tile_type[id_dn] != (uint16_t)TR_TILE_BAMBOO)) {
-        rc = tr_worldgen_kill_tile_basic(sim, x, y);
+        /* WorldGen.cs 42136. Full KillTile (bamboo drops) outside worldgen. */
+        rc = tr_worldgen_kill_tile(sim, x, y);
         if (rc == TR_WG_CS_EXCEPTION)
             rc = TR_WG_OK;
         if (rc < 0)

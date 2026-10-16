@@ -27,10 +27,8 @@ int tr_npc_style29_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
@@ -59,10 +57,12 @@ int tr_npc_find_frame_style29(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 115) {
         npc->position.x -= npc->net_offset.x;
@@ -158,14 +158,25 @@ int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* GetAttackDamage_ScaledByStrength. NPC.cs 1168 / 18075.
-     * GameModeInfo is an empty schema layout after restore. */
-    if (num403 > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetAttackDamage_ScaledByStrength NPC.cs 18075");
+     * (critters lane). */
+    if (num403 > 0) /* classic EnemyDamageMultiplier 1 (strip 0081). */
+        npc->damage = tr_f32_to_i32((float)num403 * tr_npc_enemy_damage_multiplier(sim) * npc->strength_multiplier);
 
-    if (expert_mode(sim))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_029 expertMode NPC.cs 18077");
+    if (expert_mode(sim)) {
+        /* NPC.cs 18077-18095. */
+        npc->defense = npc->def_defense;
+        if (npc->who_am_i % 4 == 0)
+            num402 *= 1.75f;
+        if (npc->who_am_i % 4 == 1)
+            num402 *= 1.5f;
+        if (npc->who_am_i % 4 == 2)
+            num402 *= 1.25f;
+        if (npc->who_am_i % 3 == 0)
+            num402 *= 1.5f;
+        if (npc->who_am_i % 3 == 1)
+            num402 *= 1.25f;
+        num402 *= 0.75f;
+    }
 
     /* NPC.cs 18097-18100. Tether X is the Wall center; Y is the draw-area lerp. */
     num404 = wall->position.x + (float)(wall->width / 2);
@@ -217,9 +228,30 @@ int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
 
         num409 = 4.0f;
-        if (expert_mode(sim) && sim->world.wof_npc_index >= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_029 expert speed NPC.cs 18142");
+        if (expert_mode(sim) && sim->world.wof_npc_index >= 0) {
+            /* NPC.cs 18142-18164. num411 is life / lifeMax in int division. */
+            const tr_tick_npc_t *wof = &sim->npcs[sim->world.wof_npc_index];
+            float num410 = 1.5f;
+            float num411 = (float)(wof->life / wof->life_max);
+            float hcx = npc->position.x + (float)(npc->width / 2);
+            float wcx = wof->position.x + (float)(wof->width / 2);
+
+            if ((double)num411 < 0.75)
+                num410 += 0.7f;
+            if ((double)num411 < 0.5)
+                num410 += 0.7f;
+            if ((double)num411 < 0.25)
+                num410 += 0.9f;
+            if ((double)num411 < 0.1)
+                num410 += 0.9f;
+            num410 *= 1.25f;
+            num410 += 0.3f;
+            num409 += num410 * 0.35f;
+            if (hcx < wcx && wof->velocity.x > 0.0f)
+                num409 += 6.0f;
+            if (hcx > wcx && wof->velocity.x < 0.0f)
+                num409 += 6.0f;
+        }
 
         if (npc->velocity.x > num409)
             npc->velocity.x = num409;
@@ -246,6 +278,7 @@ int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num407, (double)num406) + 3.14f;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 18196. */
-    return TR_TICK_OK;
+    /* NPC.cs 18196. */
+    return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                        (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16, 0.3f, 0.2f, 0.1f);
 }

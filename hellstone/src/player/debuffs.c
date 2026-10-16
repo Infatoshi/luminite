@@ -3,8 +3,11 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/light.h"
 
 #include "terraria/tables/buff.h"
+#include "terraria/numeric.h"
+#include "terraria/world.h"
 
 #include <string.h>
 
@@ -387,8 +390,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->slow = 1;
         return TR_TICK_OK;
     case 33:
-        /* Weak Player.cs:9715. meleeDamage/meleeSpeed/statDefense are TML
-         * StatModifier/DefenseStat and stay unbound in the typed sim. */
+        /* Weak Player.cs:9715-9718. */
+        tr_player_damage_add(sim, p, 2, -0.051f); /* meleeDamage -= 0.051f */
+        tr_player_defense_add(sim, p, -4);
+        tr_player_attack_speed_add(sim, p, 2, -0.051f); /* meleeSpeed */
         p->move_speed -= 0.1f;
         return TR_TICK_OK;
     case 35:
@@ -443,8 +448,9 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->suffocating = 1;
         return TR_TICK_OK;
     case 69:
-        /* Ichor Player.cs:8263. statDefense is unbound DefenseStat. */
+        /* Ichor Player.cs:8263. */
         p->ichor = 1;
+        tr_player_defense_add(sim, p, -15);
         return TR_TICK_OK;
     case 70:
         /* Venom Player.cs:9564. */
@@ -462,9 +468,204 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Hellfire Player.cs:9604. */
         p->on_fire3 = 1;
         return TR_TICK_OK;
+    case 5:
+        /* Ironskin Player.cs:8190. */
+        tr_player_defense_add(sim, p, 8);
+        return TR_TICK_OK;
+    case 62:
+        /* Ice Barrier (Frozen Turtle Shell) Player.cs:8618-8634. */
+        if ((double)p->stat_life <= (double)p->stat_life_max2 * 0.5) {
+            int rc62 = tr_light_add(sim, (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f),
+                                    (int32_t)((p->position.y + (float)(p->height / 2)) / 16.0f),
+                                    0.1f, 0.2f, 0.45f);
+            if (rc62 != TR_TICK_OK)
+                return rc62;
+            p->ice_barrier = 1;
+            p->endurance += 0.25f;
+            p->ice_barrier_frame_counter++;
+            if (p->ice_barrier_frame_counter > 2) {
+                p->ice_barrier_frame_counter = 0;
+                p->ice_barrier_frame++;
+                if (p->ice_barrier_frame >= 12)
+                    p->ice_barrier_frame = 0;
+            }
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
+        return TR_TICK_OK;
+    case 48:
+        /* Honey Player.cs:8270. */
+        p->honey = 1;
+        return TR_TICK_OK;
+    case 145:
+        /* Moon Leech Player.cs:9673-9675 (critters lane). */
+        p->moon_leech = 1;
+        return TR_TICK_OK;
+    case 163:
+        /* Obstructed Player.cs:9648-9651 (critters lane). */
+        p->headcovered = 1;
+        p->bleed = 1;
+        return TR_TICK_OK;
+    case 308:
+    case 311:
+    case 314:
+        /* Whip speed buffs Player.cs:8291-8299: summonerWeaponSpeedBonus. */
+        tr_player_attack_speed_add(sim, p, 7, type == 311 ? 0.35f : (type == 308 ? 0.25f : 0.12f));
+        return TR_TICK_OK;
+    case 194:
+        /* Wind Pushed Player.cs:9655. */
+        p->wind_pushed = 1;
+        return TR_TICK_OK;
+    case 146:
+        /* Happy! (sunflower) Player.cs:9055. */
+        p->move_speed += 0.1f;
+        p->move_speed *= 1.1f;
+        p->sunflower = 1;
+        return TR_TICK_OK;
+    case 72: case 153: case 169: case 183: case 186: case 189: case 203: case 204:
+    case 307: case 309: case 310: case 313: case 315: case 316: case 319: case 326:
+    case 337: case 340: case 344:
+        /* NPC debuffs (Midas, Shadowflame, the whip tags, ...): no
+         * UpdateBuffs arm and no player-side reader (NPC.cs 75034-75097). */
+        return TR_TICK_OK;
+    case 86: case 87: case 89: case 147: case 157: case 350: case 199: case 151: case 34:
+        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner,
+         * Creative Shock (199, the DD2 arena build block), Life Drain (151, from
+         * soulDrain), Merfolk (34, set from accMerman): no UpdateBuffs arm (Player.cs:8140-9620); their effects read
+         * SceneMetrics directly (regen, spawn zones, banner modifiers). */
+        return TR_TICK_OK;
+    case 38:
+        /* The Tongue Player.cs:9051-9054 (critters lane, Wall of Flesh). */
+        p->buff_time[idx] = 10;
+        p->tongued = 1;
+        return TR_TICK_OK;
+    case 158:
+        /* Star in a Bottle Player.cs:8150. */
+        p->mana_regen_delay_bonus += 0.5f;
+        p->mana_regen_bonus += 10;
+        return TR_TICK_OK;
+    case 215:
+        /* Bast Defense Player.cs:8288. */
+        tr_player_defense_add(sim, p, 5);
+        return TR_TICK_OK;
+    case 144:
+        /* Electrified Player.cs 8442-8445. */
+        p->electrified = 1;
+        return tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, 0.3f, 0.8f, 1.1f);
+    case 306:
+        /* Titanium Barrier Player.cs 8282-8284. */
+        p->has_titanium_storm_buff = 1;
+        return TR_TICK_OK;
+    case 14:
+        /* Thorns Player.cs 8220-8223. */
+        if (p->thorns < 1.0f)
+            p->thorns = 1.0f;
+        return TR_TICK_OK;
+    case 93:
+        /* Ammo Box Player.cs 8276-8278. */
+        p->ammo_box = 1;
+        return TR_TICK_OK;
+    case 150:
+        /* Bewitched Player.cs 8339-8341. */
+        p->max_minions++;
+        return TR_TICK_OK;
+    case 348:
+        /* Strategist Player.cs 8342-8344. */
+        p->max_turrets++;
+        return TR_TICK_OK;
+    case 192:
+        /* Sugar Rush Player.cs 8167-8170. */
+        p->pick_speed -= 0.2f;
+        p->move_speed += 0.2f;
+        return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;
+        return TR_TICK_OK;
+    case 353: {
+        /* Shimmering Player.cs:9613-9646. */
+        int32_t x;
+        int32_t y;
+        int flag32 = 0;
+        const tr_world_t *w = sim->ck ? &sim->ck->world : NULL;
+        p->shimmering = 1;
+        p->frozen = 1;
+        p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+        if (sim->world.my_player != p->who_am_i)
+            return TR_TICK_OK;
+        if (p->position.y / 16.0f > (float)(sim->world.max_tiles_y - 200)) {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+            return TR_TICK_OK;
+        }
+        if (p->shimmer_wet) {
+            p->buff_time[idx] = 60;
+            return TR_TICK_OK;
+        }
+        if (!w || !w->state)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Shimmering tiles Player.cs:9633");
+        for (x = tr_f32_to_i32(p->position.x / 16.0f);
+             (float)x <= (p->position.x + (float)p->width) / 16.0f; x++) {
+            for (y = tr_f32_to_i32(p->position.y / 16.0f);
+                 (float)y <= (p->position.y + (float)p->height) / 16.0f; y++) {
+                /* WorldGen.SolidTile3 WorldGen.cs:52112 (InWorld fluff 1). */
+                size_t id;
+                if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1
+                    || y >= sim->world.max_tiles_y - 1 || x >= w->width || y >= w->height)
+                    continue;
+                id = tr_tile_id(w, x, y);
+                if ((w->state[id].bits & TR_STATE_ACTIVE)
+                    && !(w->state[id].bits & TR_STATE_ACTUATED)
+                    && w->tile_type[id] < 699 && sim->world.tile_solid[w->tile_type[id]]
+                    && !sim->world.tile_solid_top[w->tile_type[id]])
+                    flag32 = 1;
+            }
+        }
+        if (flag32) {
+            p->buff_time[idx] = 6;
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
+        return TR_TICK_OK;
+    }
+    case 164:
+        /* Distorted Player.cs:9652-9654. */
+        p->vortex_debuff = 1;
+        return TR_TICK_OK;
+    case 195:
+        /* Withered Armor Player.cs:9658-9660. */
+        p->withered_armor = 1;
+        return TR_TICK_OK;
+    case 196:
+        /* Withered Weapon Player.cs:9664-9666. */
+        p->withered_weapon = 1;
+        return TR_TICK_OK;
+    case 59:
+        /* Shadow Dodge Player.cs:8273-8275. */
+        p->shadow_dodge = 1;
+        return TR_TICK_OK;
+    case 120:
+        /* Stinky Player.cs:8419-8421. */
+        p->stinky = 1;
+        return TR_TICK_OK;
+    case 108:
+        /* Titan Player.cs:8329-8331. */
+        p->kb_buff = 1;
+        return TR_TICK_OK;
+    case 10:
+        /* Invisibility Player.cs:8208-8210. */
+        p->invis = 1;
+        return TR_TICK_OK;
+    case 63:
+        /* Panic! Player.cs:8303-8305. */
+        p->move_speed += 1.0f;
+        return TR_TICK_OK;
+    case 80:
+        /* Blackout Player.cs:9576. */
+        p->blackout = 1;
         return TR_TICK_OK;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -158,9 +158,8 @@ int tr_npc_ai_style_122(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x *= 0.9f;
         npc->velocity.y *= 0.9f;
         npc->alpha = clamp_i32(npc->alpha + 5, 0, 255);
-        if (npc->alpha >= 255)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StrikeNPCNoInteraction NPC.cs 33076");
+        if (npc->alpha >= 255) /* faded out: StrikeNPCNoInteraction(9999, 0, 0) */
+            return tr_npc_strike_no_interaction_kill(sim, npc);
         return TR_TICK_OK;
     }
 
@@ -225,10 +224,12 @@ int tr_npc_find_frame_style122(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style122_supported_type(type) || type < 0 || type >= 688) {

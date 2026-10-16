@@ -1,7 +1,10 @@
 /* NPC.UpdateCollision, liquid entry, and Collision.StepConveyorBelt.
  * Oracle: NPC.cs 75460-76117, Collision.cs 1235-1320 / 2782-2925. */
 
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -323,237 +326,147 @@ static int aabb_line2(tr_vec2_t pos, tr_vec2_t dim, tr_vec2_t ls, tr_vec2_t le)
     return 1;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+static void dust_set_bool(tr_tick_dust_t *slot, uint8_t v)
 {
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh;
-    int32_t vx, vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 0;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    return !(vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10);
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    slot->no_gravity = v ? 1 : 0;
 }
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, float v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    slot->scale = v;
 }
 
-static void dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
+static void dust_set_i32(tr_tick_dust_t *slot, int32_t v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
+    slot->alpha = v;
 }
 
-static void dust_mul_velocity_x(tr_ck_value_t *slot, float scale)
+static void dust_mul_velocity_x(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.x *= scale;
+    slot->velocity_x *= scale;
 }
 
-static void dust_add_velocity_y(tr_ck_value_t *slot, float dy)
+static void dust_add_velocity_y(tr_tick_dust_t *slot, float dy)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.y += dy;
+    slot->velocity_y += dy;
 }
 
-static void dust_mul_scale(tr_ck_value_t *slot, float scale)
+static void dust_mul_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
+    slot->scale *= scale;
 }
 
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b)
+static void dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = 255;
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = 255;
+}
+
+/* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+static int32_t dust_water(const tr_tick_sim_t *sim)
+{
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
     }
 }
 
 static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                               int lava, int leaving)
 {
-    tr_ck_value_t *slot;
     int rc;
-    int32_t i;
-    int32_t n;
+    int32_t i, n, dtype, idx;
     int shimmer;
     int honey;
+    float px = npc->position.x - 6.0f;
+    float py = npc->position.y + (float)(npc->height / 2) - 8.0f;
 
-    /* Collision_WaterCollision splash. NPC.cs 75926-75996 / 76007-76077.
-     * NewDust is screen-culled before RNG; slot 6000 still receives the
-     * post-spawn field writes. Type 1 / aiStyle 1 skip PlaySound. */
-    if (dust_on_screen(sim, npc->position.x - 6.0f,
-                       npc->position.y + (float)(npc->height / 2) - 8.0f)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented splash Dust.NewDust on-screen NPC.cs 75932");
-    }
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-
+    /* Collision_WaterCollision splash. NPC.cs 75926-75996 / 76007-76077:
+     * Dust.NewDust(pos, width + 12, 24, type) then field writes on
+     * Main.dust[idx] (6000 when culled). PlaySound is presentation. */
     shimmer = npc->shimmer_wet ? 1 : 0;
     honey = npc->honey_wet ? 1 : 0;
     if (leaving)
         lava = npc->lava_wet ? 1 : 0;
-
-    if (!lava && shimmer) {
-        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
-            return TR_TICK_OK;
-        for (i = 0; i < 30; i++) {
-            int32_t pick;
+    if (!lava && (shimmer || !honey)
+        && (npc->type == 617 || npc->type == 616 || npc->type == 625))
+        return TR_TICK_OK;
+    if (lava) {
+        dtype = 35;
+        n = 10;
+    } else if (shimmer) {
+        dtype = 308;
+        n = 30;
+    } else if (honey) {
+        dtype = 152;
+        n = 10;
+    } else {
+        dtype = dust_water(sim);
+        n = 30;
+    }
+    for (i = 0; i < n; i++) {
+        tr_tick_dust_t *slot;
+        idx = 6000;
+        rc = tr_npc_dust_new(sim, px, py, npc->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.0f, &idx);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, idx);
+        if (!lava && shimmer) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
-            dust_set_f32(slot, "scale", 0.8f);
-            dust_set_bool(slot, "noGravity", 1);
-            pick = tr_rng_next_max(&sim->main_rand, 6, 75937u);
-            switch (pick) {
-            case 0:
-                dust_set_color(slot, 255, 255, 210);
-                break;
-            case 1:
-                dust_set_color(slot, 190, 245, 255);
-                break;
-            case 2:
-                dust_set_color(slot, 255, 150, 255);
-                break;
-            default:
-                dust_set_color(slot, 190, 175, 255);
-                break;
+            dust_set_f32(slot, 0.8f);
+            dust_set_bool(slot, 1);
+            switch (tr_rng_next_max(&sim->main_rand, 6, 75937u)) {
+            case 0: dust_set_color(slot, 255, 255, 210); break;
+            case 1: dust_set_color(slot, 190, 245, 255); break;
+            case 2: dust_set_color(slot, 255, 150, 255); break;
+            default: dust_set_color(slot, 190, 175, 255); break;
             }
-        }
-        return TR_TICK_OK;
-    }
-    if (!lava && honey) {
-        for (i = 0; i < 10; i++) {
+        } else if (!lava && honey) {
             dust_add_velocity_y(slot, -1.0f);
             dust_mul_velocity_x(slot, 2.5f);
-            dust_set_f32(slot, "scale", 1.3f);
-            dust_set_i32(slot, "alpha", 100);
-            dust_set_bool(slot, "noGravity", 1);
-        }
-        return TR_TICK_OK;
-    }
-    if (!lava) {
-        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
-            return TR_TICK_OK;
-        for (i = 0; i < 30; i++) {
+            dust_set_f32(slot, 1.3f);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
+        } else if (!lava) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
             dust_mul_scale(slot, 0.8f);
-            dust_set_i32(slot, "alpha", 100);
-            dust_set_bool(slot, "noGravity", 1);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
+        } else {
+            dust_add_velocity_y(slot, -1.5f);
+            dust_mul_velocity_x(slot, 2.5f);
+            dust_set_f32(slot, 1.3f);
+            dust_set_i32(slot, 100);
+            dust_set_bool(slot, 1);
         }
-        return TR_TICK_OK;
-    }
-    n = 10;
-    for (i = 0; i < n; i++) {
-        dust_add_velocity_y(slot, -1.5f);
-        dust_mul_velocity_x(slot, 2.5f);
-        dust_set_f32(slot, "scale", 1.3f);
-        dust_set_i32(slot, "alpha", 100);
-        dust_set_bool(slot, "noGravity", 1);
     }
     return TR_TICK_OK;
 }
@@ -693,89 +606,83 @@ static void walk_down_slope(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     }
 }
 
+static const tr_tick_player_t *fall_target(const tr_tick_sim_t *sim,
+                                           const tr_tick_npc_t *npc)
+{
+    int32_t ti = npc->target;
+
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    return &sim->players[ti];
+}
+
 static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    int32_t type;
-    int32_t ti;
-    const tr_tick_player_t *pl;
-    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893.
-     * Type 1 / aiStyle 1 is false. Style 2 demon eyes fall through at
-     * NPC.cs 75796-75798. aiStyle 3 falls through when directionY == 1 at
-     * NPC.cs 75832. */
-    type = npc->type;
+    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893, in order.
+     * Type 620 at the end overrides everything before it. */
+    int32_t type = npc->type;
+    int32_t as = npc->ai_style;
+    float bottom = npc->position.y + (float)npc->height;
+    int result = 0;
+
     if (type == 2 || type == -43 || type == 190 || type == 191 || type == 192
         || type == 193 || type == 194 || type == 317 || type == 318 || type == 133)
-        return 1;
-    /* Collision_DecideFallThroughPlatforms. NPC.cs 75802. */
-    if (npc->ai_style == 5)
-        return 1;
-    if (npc->ai_style == 3 && npc->direction_y == 1)
-        return 1;
-    /* aiStyle 14 bats fall through platforms. NPC.cs 75823-75824. */
-    if (npc->ai_style == 14)
-        return 1;
-    /* aiStyle 44 flying fish fall through platforms. NPC.cs 75808-75809. */
-    if (npc->ai_style == 44)
-        return 1;
-    /* Golem body falls through when the target is below. NPC.cs 75850. */
-    if (type == 245 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y > npc->position.y + (float)npc->height)
-            return 1;
+        result = 1;
+    if (as == 10 || as == 5 || as == 40 || as == 44 || type == 467
+        || type == 477 || as == 22 || as == 49 || as == 14 || type == 173)
+        result = 1;
+    if (type == 469 && npc->ai[2] == 1.0f)
+        result = 1;
+    if (as == 3 && npc->direction_y == 1)
+        result = 1;
+    if (type == 210 || type == 211)
+        result = 1;
+    if (type == 50 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (type == 657 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (as == 26 && npc->target >= 0) {
+        const tr_tick_player_t *pl = fall_target(sim, npc);
+
+        if (pl->position.y + (float)pl->height - npc->velocity.y > bottom)
+            result = 1;
     }
-    /* aiStyle 49 Angry Nimbus falls through platforms. NPC.cs 75820-75821. */
-    if (npc->ai_style == 49)
-        return 1;
-    /* Star Cell / Mini Star Cell / Deadly Sphere. NPC.cs 75811-75812, 75865-75866. */
-    if (type == 467 || type == 405 || type == 406)
-        return 1;
-    /* Mothron falls through platforms. NPC.cs 75814-75815. */
-    if (type == 477)
-        return 1;
-    /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
-    if (npc->ai_style == 22)
-        return 1;
-    /* Queen Slime falls through when the target is below. NPC.cs 75841. */
-    if (type == 657 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y > npc->position.y + (float)npc->height)
-            return 1;
-    }
-    /* aiStyle 26 falls through when the target is below. NPC.cs 75844. */
-    if (npc->ai_style == 26 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y + (float)pl->height - npc->velocity.y
-            > npc->position.y + (float)npc->height)
-            return 1;
-    }
-    /* aiStyle 87 biome mimics fall through when the target is below. NPC.cs 75862. */
-    if (npc->ai_style == 87 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti < TR_TICK_SIM_PLAYER_CAP) {
-            pl = &sim->players[ti];
-            if (pl->position.y > npc->position.y + (float)npc->height)
-                return 1;
-        }
-    }
-    /* aiStyle 40 wall-crawling spiders fall through platforms. NPC.cs 75805-75806. */
-    if (npc->ai_style == 40)
-        return 1;
-    /* Sand sharks fall through platforms. NPC.cs 75853-75854. */
+    if (type == 247 || type == 248)
+        result = 1;
+    if (type == 245 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
     if (type >= 542 && type <= 545)
-        return 1;
-    /* aiStyle 107 walkers fall through when directionY == 1. NPC.cs 75856. */
-    if (npc->ai_style == 107 && npc->direction_y == 1)
-        return 1;
-    return 0;
+        result = 1;
+    if (as == 107 && npc->direction_y == 1)
+        result = 1;
+    if (type == 418)
+        result = 1;
+    if (as == 87 && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (type == 405 || type == 406 || type == 490 || type == 301)
+        result = 1;
+    if (as == 7) {
+        int flag = 0;
+
+        if (npc->town_npc && (!sim->world.day_time || sim->world.invasion_type > 0
+                              || sim->world.eclipse)) {
+            flag = 1;
+        } else {
+            int32_t num2 = tr_f32_to_i32(bottom) / 16;
+
+            if (npc->home_tile_y - num2 > 16)
+                result = 1;
+        }
+        if (flag && (bottom - 8.0f) / 16.0f < (float)(npc->home_tile_y - 1))
+            result = 1;
+    }
+    if (type == 620)
+        result = (npc->target >= 0
+                  && fall_target(sim, npc)->position.y > bottom) ? 1 : 0;
+    return result;
 }
 
 static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -789,19 +696,23 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67
         || npc->type == 376 || npc->type == 579 || npc->type == 541
         || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
+        /* Never wet; a wet one still runs the leave-water arm below
+         * (NPC.cs 75898-75902, 75998-76012). */
+        flag = 0;
         npc->wet_count = 0;
-        return 0;
-    }
-    pos.x = npc->position.x;
-    pos.y = npc->position.y;
-    flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
-    if (ctx->honey)
-        npc->honey_wet = 1;
-    if (ctx->shimmer) {
-        npc->shimmer_wet = 1;
-        rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
-        if (rc != TR_TICK_OK)
-            return rc;
+        lava = 0;
+    } else {
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
+        if (ctx->honey)
+            npc->honey_wet = 1;
+        if (ctx->shimmer) {
+            npc->shimmer_wet = 1;
+            rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->ai_style == 116)
         npc->wet_count = 10;
@@ -828,8 +739,21 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         npc->velocity.x *= 0.5f;
         npc->wet = 0;
         if (npc->type == 620) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented type 620 leave-water NPC.cs 76004");
+            /* NPC.cs 76004-76005: GetTargetData().Center.Y < Center.Y. An
+             * invalid target is default(NPCAimedTarget), centre (0, 0)
+             * (NPC.cs 983-991; NPCAimedTarget.Center is Size / 2f) (critters lane). */
+            float ty = 0.0f;
+            int32_t ti = npc->target;
+            if (ti >= 0 && ti < 255 && ti < TR_TICK_SIM_PLAYER_CAP && sim->players[ti].active
+                && !sim->players[ti].dead && !sim->players[ti].ghost) {
+                ty = sim->players[ti].position.y + (float)sim->players[ti].height / 2.0f;
+            } else if (tr_npc_sets_uses_new_targetting(npc->type) && ti >= 300 && ti < 500
+                       && ti - 300 < TR_TICK_SIM_NPC_CAP && sim->npcs[ti - 300].active) {
+                const tr_tick_npc_t *o = &sim->npcs[ti - 300];
+                ty = o->position.y + (float)o->height / 2.0f;
+            }
+            if (ty < npc->position.y + (float)(npc->height / 2))
+                npc->velocity.y -= 8.0f;
         }
         if (npc->wet_count == 0) {
             npc->wet_count = 10;
@@ -901,6 +825,56 @@ static void move_while_wet(tr_tick_npc_t *npc, const tr_collision_ctx_t *ctx,
     npc->position.y += vector.y;
 }
 
+void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                  tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight)
+{
+    /* NPC.GetTileCollisionParameters. NPC.cs 75682-75746. */
+    int32_t self = (int32_t)(npc - sim->npcs);
+    int32_t i;
+
+    cpos->x = npc->position.x;
+    cpos->y = npc->position.y;
+    *cwidth = npc->width;
+    *cheight = npc->height;
+    if (npc->type == 594) {
+        int32_t num = tr_f32_to_i32(44.0f + 20.0f * npc->ai[1]);
+        cpos->y += (float)num;
+        *cheight += num;
+        cpos->x += (float)(*cwidth / 2);
+        *cwidth = tr_f32_to_i32(6.0f + 26.0f * npc->ai[1]);
+        cpos->x -= (float)(*cwidth / 2);
+    }
+    if (npc->type == 686) {
+        cpos->y += 64.0f;
+        *cheight += 64;
+        cpos->x += (float)(*cwidth / 2);
+        *cwidth = 32;
+        cpos->x -= (float)(*cwidth / 2);
+    }
+    if (npc->type == 243)
+        *cheight = 90;
+    if (npc->type == 290 || npc->type == 482)
+        *cheight = 40;
+    if (npc->type == 351 || npc->type == 343 || npc->type == 348 || npc->type == 349)
+        *cheight = 40;
+    if (npc->type == 391 || npc->type == 415) {
+        int32_t rider = npc->type == 391 ? 390 : 416;
+        for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *o = &sim->npcs[i];
+            if (o->active && o->type == rider && o->ai[0] == (float)self) {
+                *cheight = 62;
+                break;
+            }
+        }
+    }
+    if (npc->type == 576 || npc->type == 577) {
+        cpos->x += 32.0f;
+        *cwidth -= 64;
+    }
+    if (*cheight != npc->height)
+        cpos->y += (float)(npc->height - *cheight);
+}
+
 static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                  tr_collision_ctx_t *ctx, int fall, float gravity)
 {
@@ -946,16 +920,16 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
     }
-    cpos.x = npc->position.x;
-    cpos.y = npc->position.y;
-    cwidth = npc->width;
-    cheight = npc->height;
+    tr_npc_tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     vector.x = npc->position.x - cpos.x;
     vector.y = npc->position.y - cpos.y;
     vel.x = npc->velocity.x;
     vel.y = npc->velocity.y;
     v4 = tr_collision_slope_collision(ctx, cpos, vel, cwidth, cheight, gravity,
                                       npc->stair_fall ? 1 : 0);
+    sim->world.collision_stair = ctx->stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx->sloping ? 1u : 0u;
     if (ctx->stair_fall)
         npc->stair_fall = 1;
     else if (!fall)
@@ -973,9 +947,18 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+/* Collision.up / Collision.down are statics every TileCollision call writes
+ * (Collision.cs:1595-1596); the last writer in a tick is what the state log
+ * sees. NPC.UpdateCollision's calls write them like the player's. */
+static void store_collision_up_down(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1u : 0u;
+    sim->world.collision_down = ctx->down ? 1u : 0u;
+}
+
 enum { TR_NPC_EDGE_CAP = 64 };
 
-static tr_ck_value_t g_npc_edge_pts[TR_NPC_EDGE_CAP];
+/* Per-sim pool 25 (tr_tick_sim_pool; npc-combat id table in npc_shell.c). */
 
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
@@ -1002,6 +985,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t acc2;
     int flag;
     tr_ck_value_t *list;
+    tr_ck_value_t *g_npc_edge_pts;
     tr_world_t *w;
     tr_collision_ctx_t ctx;
     tr_vec2_t line_start;
@@ -1032,6 +1016,9 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num /= 16;
     num2 /= 16;
     n = 0;
+    g_npc_edge_pts = tr_tick_sim_pool(sim, 25, sizeof(tr_ck_value_t) * TR_NPC_EDGE_CAP);
+    if (!g_npc_edge_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "edge tiles pool");
     for (i = num; i <= num + num5; i++) {
         if (n + 2 > TR_NPC_EDGE_CAP) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1163,8 +1150,10 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         ny = (float)acc2;
         len = sqrtf(nx * nx + ny * ny);
         if (len != 0.0f) {
-            nx = nx / len * 2.5f;
-            ny = ny / len * 2.5f;
+            /* Vector2.Normalize(...) * 2.5f (Collision.cs 2919): FNA
+             * multiplies by 1 / Length. */
+            nx = nx * (1.0f / len) * 2.5f;
+            ny = ny * (1.0f / len) * 2.5f;
         }
         fill_ctx(sim, &ctx);
         pos.x = npc->position.x;
@@ -1183,6 +1172,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                           0, 0, (int32_t)grav_dir);
         npc->position.x += vel.x;
         npc->position.y += vel.y;
+        store_collision_up_down(sim, &ctx);
     }
     return TR_TICK_OK;
 }
@@ -1201,6 +1191,9 @@ static int move_snail_on_slopes(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     vel.y = npc->velocity.y;
     vector = tr_collision_slope_collision(ctx, pos, vel, npc->width, npc->height,
                                           gravity, 0);
+    sim->world.collision_stair = ctx->stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx->sloping ? 1u : 0u;
     if (npc->position.x != vector.x || npc->position.y != vector.y) {
         if (npc->ai[2] == 0.0f && npc->velocity.y > 0.0f
             && ((npc->direction < 0 && npc->rotation == 1.57f
@@ -1241,9 +1234,14 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     if (rc != TR_TICK_OK) return rc;
     rc = water_collision(sim, npc, &ctx, lava);
     if (rc != TR_TICK_OK) return rc;
-    /* WetCollision writes Collision.honey / Collision.shimmer. Collision.cs 1139. */
-    sim->world.collision_honey = ctx.honey ? 1u : 0u;
-    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
+    /* WetCollision writes Collision.honey / Collision.shimmer. Collision.cs 1139.
+     * The never-wet types skip the call (NPC.cs 75898-75902), leaving the
+     * statics as they were (critters lane). */
+    if (!(npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67 || npc->type == 376
+          || npc->type == 579 || npc->type == 541 || (npc->ai_style == 7 && npc->ai[0] == 25.0f))) {
+        sim->world.collision_honey = ctx.honey ? 1u : 0u;
+        sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
+    }
     if (!npc->wet) {
         npc->lava_wet = 0;
         npc->honey_wet = 0;
@@ -1256,26 +1254,43 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
-    /* FishTransformationDuringRain. NPC.cs 75747-75788. Transform stays
-     * fail-closed; the no-op paths (type 55 dry while not raining) continue. */
+    /* FishTransformationDuringRain. NPC.cs 75747-75788 (critters lane):
+     * walking goldfish and their gold kin become swimmers in water and walk
+     * again when dry in the rain. Transform keeps direction and velocity. */
     if (sim->world.net_mode != 1) {
-        if (npc->type == 230 && npc->wet)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 55 NPC.cs 75752");
-        if (npc->type == 55 && !npc->wet && sim->world.raining)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 230 NPC.cs 75762");
-        if (npc->type == 593 && npc->wet)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 592 NPC.cs 75770");
-        if (npc->type == 592 && !npc->wet && sim->world.raining)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FishTransformationDuringRain Transform 593 NPC.cs 75780");
+        int32_t to = -1;
+        int to_water = 0;
+        if (npc->type == 230 && npc->wet) {
+            to = 55;
+            to_water = 1;
+        } else if (npc->type == 55 && !npc->wet && sim->world.raining) {
+            to = 230;
+        } else if (npc->type == 593 && npc->wet) {
+            to = 592;
+            to_water = 1;
+        } else if (npc->type == 592 && !npc->wet && sim->world.raining) {
+            to = 593;
+        }
+        if (to >= 0) {
+            int32_t dir = npc->direction;
+            tr_tick_vec2_t v = npc->velocity;
+            rc = tr_npc_transform(sim, npc, to);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->direction = dir;
+            npc->velocity = v;
+            if (to_water) {
+                npc->wet = 1;
+                if (npc->velocity.y < 0.0f)
+                    npc->velocity.y = 0.0f;
+            } else {
+                /* UpdateHomeTileState(homeless, x, homeTileY). NPC.cs 39928-39937:
+                 * the household status and NetMessage are netMode 2 only. */
+                npc->home_tile_x = (int32_t)(npc->position.x / 16.0f) + 10 * npc->direction;
+            }
+        }
     }
-    cpos.x = npc->position.x;
-    cpos.y = npc->position.y;
-    cwidth = npc->width;
-    cheight = npc->height;
+    tr_npc_tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     old_dry.x = npc->velocity.x;
     old_dry.y = npc->velocity.y;
     vel.x = npc->velocity.x;
@@ -1300,8 +1315,23 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
         /* Collision_MoveNormal. NPC.cs 75609-75612. */
         vel = tr_collision_tile_collision(&ctx, cpos, vel, cwidth, cheight, fall, fall, 1);
     }
+    store_collision_up_down(sim, &ctx);
     npc->velocity.x = vel.x;
     npc->velocity.y = vel.y;
+    /* Collision_MoveSolarSroller. NPC.cs 75620-75637 (critters lane). */
+    if (npc->type == 417 && npc->ai[0] == 6.0f
+        && (npc->velocity.x != npc->old_velocity.x || npc->velocity.y != npc->old_velocity.y)) {
+        npc->ai[2] -= 1.0f;
+        npc->ai[3] = 1.0f;
+        if (npc->ai[2] > 0.0f) {
+            if (npc->velocity.x != 0.0f && npc->velocity.x != npc->old_velocity.x) {
+                npc->velocity.x = (0.0f - npc->old_velocity.x) * 0.9f;
+                npc->direction *= -1;
+            }
+            if (npc->velocity.y != 0.0f && npc->velocity.y != npc->old_velocity.y)
+                npc->velocity.y = (0.0f - npc->old_velocity.y) * 0.9f;
+        }
+    }
     /* Collision_MoveStardustCell. NPC.cs 75639-75649. */
     if (npc->type == 405 || npc->type == 406) {
         if (npc->velocity.x != npc->old_velocity.x
@@ -1326,8 +1356,10 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     } else {
         move_while_dry(npc, &ctx);
     }
+    store_collision_up_down(sim, &ctx);
     if (npc->ai_style == 67) {
         rc = move_snail_on_slopes(sim, npc, &ctx, gravity);
+        store_collision_up_down(sim, &ctx);
         if (rc != TR_TICK_OK) return rc;
         return TR_TICK_OK;
     }
@@ -1337,6 +1369,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
         return TR_TICK_OK;
     }
     rc = move_slopes_and_stair(sim, npc, &ctx, fall, gravity);
+    store_collision_up_down(sim, &ctx);
     if (rc != TR_TICK_OK) return rc;
     if (npc->town_npc) {
         rc = step_conveyor_belt(sim, npc);

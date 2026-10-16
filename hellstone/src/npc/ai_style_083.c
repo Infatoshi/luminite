@@ -11,6 +11,10 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
@@ -140,8 +144,8 @@ static int collision_solid_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1,
     return 0;
 }
 
-static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
-                               int32_t spawn_x[4], int32_t spawn_y[4])
+static int cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy,
+                                  int32_t spawn_x[4], int32_t spawn_y[4])
 {
     /* CultistRitual.CheckFloor. CultistRitual.cs 74-100. */
     int32_t point_x;
@@ -149,8 +153,8 @@ static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     int32_t i;
     int32_t n = 0;
 
-    point_x = to_tile(npc_center_x(npc));
-    point_y = to_tile(npc_center_y(npc));
+    point_x = to_tile(cx);
+    point_y = to_tile(cy);
     for (i = -5; i <= 5; i += 2) {
         int32_t j;
         if (i == -1 || i == 1)
@@ -202,6 +206,23 @@ static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     return n == 4 ? 1 : 0;
 }
 
+static int cultist_check_floor(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                               int32_t spawn_x[4], int32_t spawn_y[4])
+{
+    return cultist_check_floor_at(sim, npc_center_x(npc), npc_center_y(npc), spawn_x, spawn_y);
+}
+
+int tr_npc_cultist_check_floor_at(tr_tick_sim_t *sim, float cx, float cy, int *ok)
+{
+    int32_t sx[4], sy[4];
+    /* 0 or 1, else the sim already failed with that error code. */
+    int r = cultist_check_floor_at(sim, cx, cy, sx, sy);
+    if (r != 0 && r != 1)
+        return r;
+    *ok = r;
+    return TR_TICK_OK;
+}
+
 static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
 {
     if (!sim || i < 0 || i >= TR_TICK_SIM_NPC_CAP || i >= sim->npc_count)
@@ -223,10 +244,9 @@ static int hit_effect_style83(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->daybreak && npc->life <= 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented HitEffect daybreak NPC.cs 66142");
-    if (npc->type == 438 && npc->life <= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect type 438 NPC.cs 68227");
     (void)type_line;
+    if (npc->type == 438)
+        return tr_npc_combat_hit_effect(sim, npc);
     return TR_TICK_OK;
 }
 
@@ -298,6 +318,30 @@ static int ritual_npcs_alive(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int *
     return TR_TICK_OK;
 }
 
+/* Tablet sparks (526) toward a point. ai = the target point. */
+static int tablet_spark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float rad, int up,
+                        float tx, float ty, int use_target, uint32_t site)
+{
+    float num = 3.0f + (float)tr_rng_next_double(&sim->main_rand, site) * 6.0f;
+    double a = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
+    double b = tr_rng_next_double(&sim->main_rand, site) * 6.2831854820251465;
+    float c = (float)cos(a - b), sn = (float)sin(a - b);
+    float ux = 0.0f + (0.0f * c - 1.0f * sn), uy = 0.0f + (0.0f * sn + 1.0f * c);
+    float cx = npc_center_x(npc) + ux * rad, cy = npc_center_y(npc) + uy * rad;
+    int32_t slot = -1;
+    int rc;
+    if (!use_target) {
+        float m = (float)tr_rng_next_double(&sim->main_rand, site) * 45.0f + 45.0f;
+        tx = npc_center_x(npc) + ux * m + 0.0f * 20.0f;
+        ty = npc_center_y(npc) + uy * m + 1.0f * 20.0f;
+    }
+    rc = tr_projectile_new(sim, cx, cy, ux * num, up ? -20.0f : uy * num, 526, 0, 0.0f,
+                           sim->world.my_player, tx, ty, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
 int tr_npc_ai_style_083(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -320,7 +364,7 @@ int tr_npc_ai_style_083(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->local_ai[3] = 1.0f;
             npc->net_update = 1;
             floor_ok = cultist_check_floor(sim, npc, spawn_x, spawn_y);
-            if (floor_ok < 0)
+            if (floor_ok != 0 && floor_ok != 1)
                 return floor_ok;
             if (!floor_ok) {
                 npc->life = 0;
@@ -335,29 +379,105 @@ int tr_npc_ai_style_083(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return rc;
         }
 
-        if (npc->local_ai[0] == 1.0f && sim->world.net_mode != 1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_83 localAI[0]==1 NPC.cs 28405");
+        if (npc->local_ai[0] == 1.0f && sim->world.net_mode != 1) {
+            /* Wake the ritual group. NPC.cs 28405-28415 (critters lane). */
+            int32_t k;
+            npc->local_ai[0] = 2.0f;
+            for (k = 0; k < 2; k++) {
+                tr_tick_npc_t *dv = npc_at(sim, tr_f32_to_i32(npc->local_ai[k + 1]) - 1);
+                tr_tick_npc_t *ar = npc_at(sim, tr_f32_to_i32(npc->ai[k]) - 1);
+                if (!dv || !ar)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented ritual NPC index NPC.cs 28408");
+                dv->ai[1] = 1.0f;
+                dv->net_update = 1;
+                ar->ai[3] = 0.0f;
+                rc = tr_npc_target_closest(sim, ar, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ar->net_update = 1;
+            }
+        }
 
         if (npc->ai[0] != -1.0f && sim->world.net_mode != 1) {
             int alive = 0;
             rc = ritual_npcs_alive(sim, npc, &alive);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (!alive)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_83 tablet transform NPC.cs 28426");
+            if (!alive) {
+                /* The Lunatic Cultist rises. NPC.cs 28426-28452 (critters lane). */
+                int32_t num1340, num1341 = 0, num1342, slot = -1;
+                npc->ai[0] = -1.0f;
+                npc->ai[1] = 0.0f;
+                npc->ai[3] = 0.0f;
+                num1340 = (int32_t)npc_center_x(npc) / 16
+                    + 11 * (tr_rng_next_max(&sim->main_rand, 2, 28430u) == 0 ? 1 : -1);
+                for (num1342 = -5; num1342 < 12; num1342++) {
+                    int32_t num1344 = (int32_t)npc_center_y(npc) / 16 + num1342;
+                    int solid = 0;
+                    if (worldgen_solid_tile(sim, num1340, num1344)) {
+                        rc = collision_solid_tiles(sim, num1340 - 1, num1340 + 1, num1344 - 3,
+                                                   num1344 - 1, &solid);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (!solid) {
+                            num1341 = num1344;
+                            break;
+                        }
+                    }
+                    if (num1342 == 11)
+                        num1341 = num1344;
+                }
+                rc = tr_npc_new(sim, num1340 * 16 + 10, num1341 * 16 - 2, 439, 0, 0.0f, 0.0f, 0.0f,
+                                0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot < 0 || slot >= 200)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_83 NewNPC 439 slot NPC.cs 28444");
+                sim->npcs[slot].direction = math_sign_f(npc_center_x(npc)
+                                                        - (float)(num1340 * 16) - 10.0f);
+                sim->npcs[slot].sprite_direction = sim->npcs[slot].direction;
+                npc->ai[2] = (float)slot;
+                npc->net_update = 1;
+                sim->world.cultist_ritual_delay = 43200.0;
+            }
         }
 
         if (npc->ai[0] == -1.0f) {
             npc->ai[3] += 1.0f;
-            if (npc->ai[3] > 300.0f)
+            tr_tick_npc_t *boss = npc_at(sim, (int32_t)npc->ai[2]);
+            if (!boss)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_83 tablet death burst NPC.cs 28454");
-            if (fmodf(npc->ai[3], 10.0f) == 1.0f && npc->ai[3] > 120.0f
-                && sim->world.net_mode != 1)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_83 tablet projectile NPC.cs 28479");
+                                        "unimplemented AI_83 cultist index NPC.cs 28465");
+            if (npc->ai[3] > 300.0f) {
+                /* Tablet shatters. NPC.cs 28453-28477 (critters lane). */
+                int32_t k;
+                float bx = npc_center_x(boss), by = npc_center_y(boss);
+                npc->life = 0;
+                rc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 9999.0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->active = 0;
+                for (k = 0; k < 6; k++) {
+                    rc = tablet_spark(sim, npc, 30.0f, 0, bx, by, 1, 28464u);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                for (k = 0; k < 20; k++) {
+                    if (tr_rng_next_max(&sim->main_rand, 2, 28469u) != 0) {
+                        rc = tablet_spark(sim, npc, 30.0f, 1, 0.0f, 0.0f, 0, 28470u);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            } else if (fmodf(npc->ai[3], 10.0f) == 1.0f && npc->ai[3] > 120.0f
+                       && sim->world.net_mode != 1) {
+                rc = tablet_spark(sim, npc, 25.0f, 0, npc_center_x(boss), npc_center_y(boss), 1,
+                                  28480u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
 
@@ -399,7 +519,9 @@ int tr_npc_ai_style_083(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* Lighting.AddLight. NPC.cs 28518-28519. Presentation, no RNG. */
+    /* Lighting.AddLight. NPC.cs 28518-28519. */
+    if (npc->type == 437)
+        return tr_light_add_pos(sim, npc_center_x(npc), npc_center_y(npc), 0.8f, 0.75f, 0.55f);
     return TR_TICK_OK;
 }
 
@@ -412,10 +534,12 @@ int tr_npc_find_frame_style83(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style83_supported_type(type)) {

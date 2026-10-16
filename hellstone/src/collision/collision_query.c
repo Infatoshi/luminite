@@ -79,6 +79,7 @@ static int tile_index(const tr_collision_query_t *cq, int32_t x, int32_t y,
 	return 1;
 }
 
+/* Per-call: set at the start of each query, read only inside it. */
 static const tr_collision_query_t *s_cq;
 
 static int tbl_solid(int32_t type, int *threw)
@@ -193,6 +194,7 @@ void tr_collision_query_init(tr_collision_query_t *cq, const tr_world_t *world)
 	cq->tile_solid_top_len = 0;
 }
 
+/* Collision.CanHit (Point overload). Collision.cs 317-386. */
 int tr_collision_can_hit(const tr_collision_query_t *cq, float x1, float y1,
 			 int32_t w1, int32_t h1, float x2, float y2, int32_t w2,
 			 int32_t h2)
@@ -273,6 +275,7 @@ int tr_collision_can_hit(const tr_collision_query_t *cq, float x1, float y1,
 	}
 }
 
+/* Collision.CanHitLine. Collision.cs 462-615. */
 int tr_collision_can_hit_line(const tr_collision_query_t *cq, float x1, float y1,
 			      int32_t w1, int32_t h1, float x2, float y2,
 			      int32_t w2, int32_t h2)
@@ -431,6 +434,7 @@ int tr_collision_can_hit_line(const tr_collision_query_t *cq, float x1, float y1
 	return 1;
 }
 
+/* Collision.TupleHitLine. Collision.cs 617-788. */
 static int tuple_hit_line(const tr_collision_query_t *cq, int32_t x1, int32_t y1,
 			  int32_t x2, int32_t y2, int32_t ignore_x,
 			  int32_t ignore_y, int32_t *col_x, int32_t *col_y)
@@ -661,6 +665,7 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 	       && ay < cs_add(by, bh);
 }
 
+/* Collision.EmptyTile. Collision.cs 960-977. */
 int tr_collision_empty_tile(const tr_collision_query_t *cq, int32_t i,
 			    int32_t j, int ignore_tiles, int *out)
 {
@@ -711,6 +716,7 @@ int tr_collision_empty_tile(const tr_collision_query_t *cq, int32_t i,
 	return TR_CQ_OK;
 }
 
+/* Collision.SolidTiles(startX, endX, startY, endY). Collision.cs 2472-2497. */
 int tr_collision_solid_tiles(const tr_collision_query_t *cq, int32_t start_x,
 			     int32_t end_x, int32_t start_y, int32_t end_y,
 			     int *out)
@@ -762,6 +768,7 @@ int tr_collision_solid_tiles(const tr_collision_query_t *cq, int32_t start_x,
 	return TR_CQ_OK;
 }
 
+/* Collision.DrownCollision. Collision.cs 979-1022. */
 int tr_collision_drown_collision(const tr_collision_query_t *cq, float x,
 				 float y, int32_t width, int32_t height,
 				 float grav_dir, int include_slopes, int *out)
@@ -869,6 +876,7 @@ int tr_collision_drown_collision(const tr_collision_query_t *cq, float x,
 	return TR_CQ_OK;
 }
 
+/* Collision.TileCollision. Collision.cs 1593-1706. */
 int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 				float pos_y, float vel_x, float vel_y,
 				int32_t width, int32_t height, int fall_through,
@@ -1079,10 +1087,11 @@ int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 	return TR_CQ_OK;
 }
 
+/* Collision.LaserScan. Collision.cs 3102-3116. */
 int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 			    float origin_y, float dir_x, float dir_y,
 			    float sampling_width, float max_distance,
-			    float samples[3])
+			    float *samples, int32_t sample_count)
 {
 	s_cq = cq;
 	int i;
@@ -1097,8 +1106,8 @@ int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 	sinv = (float)sin(1.5707963705062866);
 	rx = dir_x * cosv - dir_y * sinv;
 	ry = dir_x * sinv + dir_y * cosv;
-	for (i = 0; i < 3; i++) {
-		float num = (float)i / (float)(3 - 1);
+	for (i = 0; i < sample_count; i++) {
+		float num = (float)i / (float)(sample_count - 1);
 		float k1 = num - 0.5f;
 		float px = rx;
 		float py = ry;

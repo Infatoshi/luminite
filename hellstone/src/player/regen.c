@@ -6,7 +6,11 @@
  * exercise the bodies. Unreached Dust / KillMe / toilet arms stay fail-closed.
  */
 
+#include "terraria/numeric.h"
 #include "terraria/player/player.h"
+#include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
 
 #include <math.h>
 
@@ -64,7 +68,7 @@ static int combat_text_life_regen(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     /* CombatText.NewText CombatText.cs:42. netMode 2 returns before RNG.
      * Main.combatText is schema-skipped (presentation). Dummy fonts make
      * MeasureString return zero; only the two Next draws are live. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     w = p->width;
     h = p->height;
@@ -75,6 +79,111 @@ static int combat_text_life_regen(tr_tick_sim_t *sim, const tr_tick_player_t *p)
                             -(int32_t)((double)h * 0.5),
                             (int32_t)((double)h * 0.5) + 1, 68u);
     (void)p->grav_dir;
+    return TR_TICK_OK;
+}
+
+static void vec_normalize(float *x, float *y)
+{
+    /* Vector2.Normalize (FNA): multiply by 1 / length. */
+    float num = 1.0f / (float)sqrt((double)(*x * *x + *y * *y));
+    *x *= num;
+    *y *= num;
+}
+
+static int try_to_poop(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TryToPoop Player.cs 16071-16109. */
+    static const int32_t k_food[3][2] = { { 207, 3 }, { 206, 2 }, { 26, 1 } };
+    int32_t num = 0;
+    int32_t idx = -1;
+    int32_t k;
+    float cx;
+    float cy;
+    int32_t dir;
+    int32_t n2;
+    int32_t i;
+    int32_t slot;
+    int32_t stack;
+    int rc;
+
+    if (p->who_am_i != sim->world.my_player || !p->well_fed)
+        return TR_TICK_OK;
+    if (tr_rng_next_max(&sim->main_rand, 600, 16077u) != 0)
+        return TR_TICK_OK;
+    for (k = 0; k < 3 && idx == -1; k++) {
+        int32_t t = k_food[k][0];
+        int32_t b;
+        if (t < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0])) && p->buff_immune[t])
+            continue;
+        for (b = 0; b < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); b++)
+            if (p->buff_time[b] >= 1 && p->buff_type[b] == t) {
+                idx = b;
+                num = k_food[k][1];
+                break;
+            }
+    }
+    if (idx == -1)
+        return TR_TICK_OK;
+    stack = p->buff_time[idx] / 3600 * num;
+    tr_player_del_buff(p, idx);
+    if (stack < num)
+        stack = num;
+    if (stack > 999)
+        stack = 999;
+    /* MountedCenter Player.cs 2304-2307. */
+    if (p->mount.active || p->portable_stool_info.is_in_use)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TryToPoop MountedCenter offset Player.cs:16096");
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + 21.0f;
+    /* SpawnParticlesDirect is skipped on a dedicated server
+     * (ParticleOrchestrator.cs 59). */
+    if (!tr_tick_particle_server(sim)) {
+        /* ParticleOrchestrator Digestion (netMode 0 loops back to self):
+         * Spawn_Digestion ParticleOrchestrator.cs 274-293, MovementVector.X =
+         * -direction. */
+        dir = (float)(-p->direction) < 0.0f ? 1 : -1;
+        n2 = tr_rng_next_max(&sim->main_rand, 4, 278u);
+        for (i = 0; i < 3 + n2; i++) {
+            float dx = cx + (float)(-dir) * 8.0f - 5.0f;
+            float dy = cy - 5.0f + 8.0f;
+            rc = tr_npc_dust_new(sim, dx, dy, 3, 6, 216, (float)(-dir), 1.0f, 0, 0, 0, 0, 0, 1.0f,
+                                 &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_velocity(sim, slot, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_set_f32(sim, slot, "scale", 0.8f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 30, 285u) == 0) {
+            int32_t gtype = tr_rng_next_range(&sim->main_rand, 580, 583, 286u);
+            float vx;
+            float vy;
+            rc = tr_npc_gore_new(sim, cx + (float)(-dir) * 8.0f, cy, 0.0f, 0.0f, gtype, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_gore_get_vec2(sim, slot, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vx /= 2.0f;
+            vy /= 2.0f;
+            vy = fabsf(vy);
+            vx = tr_zero_minus_abs_f(vx) * (float)dir;
+            rc = tr_npc_gore_set_vec2(sim, slot, "velocity", vx, vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* Item.NewItem(source, MountedCenter, Vector2.Zero, 5395, stack, ...,
+     * noGrabDelay: true) then noGrabDelay = 100 (netMode 0). */
+    rc = tr_item_new_item(sim, (int32_t)cx, (int32_t)cy, 0, 0, 5395, stack, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode == 0 && slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP)
+        sim->items[slot].no_grab_delay = 100;
     return TR_TICK_OK;
 }
 
@@ -221,8 +330,16 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         num4 = 3 * 120 / 60;
         p->life_regen += num4;
     }
-    /* Main.SceneMetrics is unbound; skipped auto-properties restore false.
-     * Player.cs:16274 HasCampfire / 16277 HasHeartLantern. */
+    /* Player.cs:16274 HasCampfire / 16277 HasHeartLantern. */
+    if (p->who_am_i == sim->world.my_player) {
+        tr_scene_env_t env;
+
+        tr_scene_env_get(sim, &env);
+        if (env.has_campfire)
+            p->life_regen++;
+        if (env.has_heart_lantern)
+            p->life_regen += 2;
+    }
 
     /* PlayerLoader.UpdateLifeRegen: no ModPlayer hooks. */
 
@@ -264,8 +381,9 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         num5 *= 1.3f;
     }
     if (p->sitting.is_sitting && p->sitting.details.is_a_toilet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TryToPoop Player.cs:16331");
+        rc = try_to_poop(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     num5 = (p->velocity.x != 0.0f && p->grappling[0] <= 0) ? (num5 * 0.5f)
@@ -274,7 +392,14 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         num5 *= 1.5f;
     if (p->shiny_stone)
         num5 *= 1.1f;
-    /* HasCampfire skipped. */
+    /* Player.cs:16340 HasCampfire. */
+    if (p->who_am_i == sim->world.my_player) {
+        tr_scene_env_t env;
+
+        tr_scene_env_get(sim, &env);
+        if (env.has_campfire)
+            num5 *= 1.1f;
+    }
     if (expert_mode(sim) && !p->well_fed)
         num5 = (!p->shiny_stone) ? (num5 / 2.0f) : (num5 * 0.75f);
     if (p->rabid)
@@ -290,9 +415,33 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
 
     if (flag && p->life_regen > 0 && p->stat_life < p->stat_life_max2) {
         p->life_regen_count++;
-        if (flag) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED shinyStone Dust.NewDust Player.cs:16360");
+        /* Player.cs 16357-16370: the || short-circuits the second draw. */
+        if (flag && ((float)tr_rng_next_max(&sim->main_rand, 30000, 16357u) < p->life_regen_time
+                     || tr_rng_next_max(&sim->main_rand, 30, 16357u) == 0)) {
+            int32_t d;
+            float vx;
+            float vy;
+            float m;
+            rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 55,
+                                 0.0f, 0.0f, 200, 0, 0, 0, 0, 0.5f, &d);
+            if (rc != TR_TICK_OK)
+                return rc;
+            TR_TRY(tr_npc_dust_set_bool(sim, d, "noGravity", 1));
+            TR_TRY(tr_npc_dust_scale_velocity(sim, d, 0.75f, 0.75f));
+            TR_TRY(tr_npc_dust_set_f32(sim, d, "fadeIn", 1.3f));
+            vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 16362u);
+            vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 16362u);
+            vec_normalize(&vx, &vy);
+            m = (float)tr_rng_next_range(&sim->main_rand, 50, 100, 16364u) * 0.04f;
+            vx *= m;
+            vy *= m;
+            TR_TRY(tr_npc_dust_set_vec2(sim, d, "velocity", vx, vy));
+            vec_normalize(&vx, &vy);
+            vx *= 34.0f;
+            vy *= 34.0f;
+            TR_TRY(tr_npc_dust_set_vec2(sim, d, "position",
+                                        p->position.x + (float)(p->width / 2) - vx,
+                                        p->position.y + (float)(p->height / 2) - vy));
         }
     }
 
@@ -301,8 +450,24 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         if (p->stat_life < p->stat_life_max2) {
             p->stat_life++;
             if (p->crimson_regen) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED crimsonRegen Dust.NewDust Player.cs:16380");
+                /* Player.cs 16376-16387. */
+                int i;
+                for (i = 0; i < 10; i++) {
+                    int32_t d;
+                    int32_t n10;
+                    int32_t n11;
+                    rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height,
+                                         5, 0.0f, 0.0f, 175, 0, 0, 0, 0, 1.75f, &d);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    TR_TRY(tr_npc_dust_set_bool(sim, d, "noGravity", 1));
+                    TR_TRY(tr_npc_dust_scale_velocity(sim, d, 0.75f, 0.75f));
+                    n10 = tr_rng_next_range(&sim->main_rand, -40, 41, 16382u);
+                    n11 = tr_rng_next_range(&sim->main_rand, -40, 41, 16383u);
+                    TR_TRY(tr_npc_dust_add_position(sim, d, (float)n10, (float)n11));
+                    TR_TRY(tr_npc_dust_set_vec2(sim, d, "velocity", (float)(-n10) * 0.075f,
+                                                (float)(-n11) * 0.075f));
+                }
             }
         }
         if (p->stat_life > p->stat_life_max2)
@@ -310,16 +475,51 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->burned || p->suffocating || (p->tongued && expert_mode(sim))) {
+        /* Player.cs 16398-16412. */
         while (p->life_regen_count <= -600) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CombatText/KillMe burned Player.cs:16399");
+            p->life_regen_count += 600;
+            p->stat_life -= 5;
+            rc = combat_text_life_regen(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (p->stat_life <= 0 && p->who_am_i == sim->world.my_player) {
+                /* KillMe(PlayerDeathReason.ByOther(7 / 12 / 8), 10.0, 0). */
+                if (p->suffocating)
+                    sim->death_other_reason_plus1 = 8;
+                else if (p->tongued)
+                    sim->death_other_reason_plus1 = 13;
+                else
+                    sim->death_other_reason_plus1 = 9;
+                rc = tr_player_kill_me(sim, p->who_am_i, 0);
+                sim->death_other_reason_plus1 = 0;
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         return TR_TICK_OK;
     }
     if (p->starving) {
-        if (p->life_regen_count <= -120) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CombatText/KillMe starving Player.cs:16423");
+        /* Player.cs 16414-16431. ZoneDesert zone2 bit 5, ZoneSnow zone1 bit 5. */
+        int32_t n12 = p->stat_life_max2 / 50;
+        int32_t n13;
+        int32_t n14;
+        if (n12 < 2)
+            n12 = 2;
+        n13 = (((p->zone2.value >> 5) & 1) || ((p->zone1.value >> 5) & 1)) ? n12 * 2 : n12;
+        n14 = 120 * n12;
+        while (p->life_regen_count <= -n14) {
+            p->life_regen_count += n14;
+            p->stat_life -= n13;
+            rc = combat_text_life_regen(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (p->stat_life <= 0 && p->who_am_i == sim->world.my_player) {
+                sim->death_other_reason_plus1 = 19;
+                rc = tr_player_kill_me(sim, p->who_am_i, 0);
+                sim->death_other_reason_plus1 = 0;
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         return TR_TICK_OK;
     }
@@ -350,14 +550,17 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
         }
         if (p->stat_life <= 0 && p->who_am_i == sim->world.my_player) {
+            /* KillMe(PlayerDeathReason.ByOther(9 / 10 / 8)) Player.cs 16455-16462. */
             if (p->poisoned || p->venom)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED KillMe poison/venom Player.cs:16457");
-            if (p->electrified)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED KillMe electrified Player.cs:16459");
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillMe lifeRegenCount Player.cs:16462");
+                sim->death_other_reason_plus1 = 10;
+            else if (p->electrified)
+                sim->death_other_reason_plus1 = 11;
+            else
+                sim->death_other_reason_plus1 = 9;
+            rc = tr_player_kill_me(sim, p->who_am_i, 0);
+            sim->death_other_reason_plus1 = 0;
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -428,10 +631,20 @@ int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot)
         if (p->stat_mana < p->stat_mana_max2)
             continue;
         if (p->who_am_i == sim->world.my_player && flag) {
-            /* SoundEngine.PlaySound is suppressed on Main.dedServ Player.cs:16528.
-             * Dust.NewDust still draws Main.rand when netMode != 2 Player.cs:16530. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED mana full Dust.NewDust Player.cs:16530");
+            /* Player.cs 16528-16535: PlaySound is presentation; the dust
+             * scale Next(20, 26) is drawn before NewDust. */
+            int i;
+            for (i = 0; i < 5; i++) {
+                int32_t ds = 6000;
+                float sc = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 16530u) * 0.1f;
+                rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height,
+                                     45, 0.0f, 0.0f, 255, 0, 0, 0, 0, sc, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noLight", 1));
+                TR_TRY(tr_npc_dust_set_bool(sim, ds, "noGravity", 1));
+                TR_TRY(tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f));
+            }
         }
         p->stat_mana = p->stat_mana_max2;
     }

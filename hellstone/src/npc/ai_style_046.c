@@ -160,9 +160,9 @@ int tr_npc_ai_style_046(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = style46_get_my_balance(sim, npc, &num706);
     if (rc != TR_TICK_OK)
         return rc;
+    /* NPC.cs 22074-22076. */
     if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld AI_046 NPC.cs 22076");
+        num706 += 3.0f;
 
     ti = npc->target;
     pl = player_at(sim, ti);
@@ -182,9 +182,8 @@ int tr_npc_ai_style_046(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 22083-22086. */
     gb = sim->world.npc_golem_boss;
-    if (gb < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_046 NPC.cs 22084");
+    if (gb < 0) /* NPC.cs 22084 (critters lane). */
+        return tr_npc_strike_no_interaction_kill(sim, npc);
     if (gb >= TR_TICK_SIM_NPC_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "AI_046 golemBoss %d NPC.cs 22090", (int)gb);
@@ -439,10 +438,12 @@ int tr_npc_find_frame_style46(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style46_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

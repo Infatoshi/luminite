@@ -96,6 +96,26 @@ typedef struct {
     float *position_y;
     float *velocity_x;
     float *velocity_y;
+    /* Lazy slot decode: slots kept as raw byte ranges at load and decoded
+     * into objects[] on first bind/splice (tr_tick_player_pool_decode).
+     * Main.player is most of the collections payload and only active slots
+     * are ever bound or spliced. All arena-owned; zeroed when not lazy. */
+    uint8_t *lazy_pending;      /* per slot: 1 = still raw */
+    size_t *lazy_end;           /* slot end offsets into the payload */
+    const uint8_t *lazy_p;      /* payload start */
+    size_t lazy_n;              /* payload size */
+    size_t lazy_start0;         /* first slot starts after the array header */
+    int lazy_depth;
+    int lazy_elem_kind;
+    char *lazy_elem;            /* element CLR for decode_value */
+    tr_ck_arena_t *lazy_arena;
+    int32_t lazy_proto;         /* decode-memo prototype slot, -1 = none */
+    int32_t *lazy_who_off;      /* per slot: "whoAmI" payload offset, -1 = none */
+    /* Per slot: 1 = objects[slot] aliases the prototype's tree (decode
+     * memo, raw diff was exactly the whoAmI i32). The alias is read-only:
+     * a store-back or tree edit must materialize first (see
+     * tr_tick_player_pool_materialize). All arena-owned. */
+    uint8_t *shared;
 } tr_tick_player_pool_t;
 
 typedef struct {
@@ -186,6 +206,10 @@ typedef struct tr_tick_checkpoint {
     int pack_retain_ready;
     int col_idx_ready;
     int32_t col_nfields;
+    /* Collections fields (bit = field index < 64) that tick code rewrote in
+     * the value tree (e.g. Main.sign from a tombstone). Once set, the
+     * field is repacked like Main.dust every store. */
+    uint64_t col_sticky_repack;
     size_t col_plen_off[16];
     size_t col_payload_off[16];
     size_t col_payload_len[16];
@@ -195,7 +219,15 @@ typedef struct tr_tick_checkpoint {
     size_t *col_slot_len[16];
     uint8_t *pack_scratch;
     size_t pack_scratch_n;
+    /* Why prepare_digest last dropped the retained pack (empty: never). */
+    char col_fallback_err[160];
     uint8_t player_slot_dirty[256];
+    /* Player slots whose tree was edited in place (PinTickIdentity's
+     * releaseUseItem / _projectilesToInteractWith writes) since the last
+     * splice. Inactive slots are otherwise never marked dirty: their sim
+     * fingerprint moves (the 70 KB struct padds and holds unbound fields)
+     * but their trees still encode back to the recorded bytes. */
+    uint8_t player_tree_edited[256];
     uint8_t npc_slot_dirty[201];
     uint8_t proj_slot_dirty[1001];
     uint8_t item_slot_dirty[401];
@@ -207,6 +239,17 @@ typedef struct tr_tick_checkpoint {
     void *col_sha_mids;
     int32_t col_sha_nmid;
     size_t col_sha_ready_n;
+    /* Set by collections splices while a state log is open: slot s of
+     * collections field f changed bytes since the last capture. */
+    uint8_t *log_slot_touched[16];
+    /* tr_tick_ck_bin_field's memo: a name's address -> its field index
+     * (-1: no such field). Lookup speed only, not state. */
+    struct {
+        const char *name;
+        int32_t sec;
+        int32_t idx;
+    } bin_memo[32];
+    int32_t bin_memo_n;
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -228,7 +271,51 @@ uint8_t tr_tick_layout_field_kind(int idx, int32_t field);
 const char *tr_tick_layout_field_clr(int idx, int32_t field);
 
 void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck);
+
+/* Field `name` of ck->bin_section[sec], or NULL. The tick asks for the same
+ * few static fields every tick and a scan costs a strcmp per field, so the
+ * answer is kept per checkpoint, keyed by the name's address (pass a string
+ * literal). */
+tr_ck_field_t *tr_tick_ck_bin_field(tr_tick_checkpoint_t *ck, int32_t sec, const char *name);
 void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
+
+/* Decode one lazily-kept Main.player slot (see tr_tick_player_pool_t) into
+ * objects[slot] on first use. No-op when the pool was not loaded lazily or
+ * the slot is already decoded. Returns TR_CK_OK or the error code. */
+int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot);
+
+/* Give a shared-tree slot (see tr_tick_player_pool_t.shared) its own tree:
+ * fast-clone of the prototype's tree plus the whoAmI fixup from the slot's
+ * own raw bytes. No-op when the slot is not shared or has no tree yet.
+ * Returns TR_CK_OK or the error code. */
+int tr_tick_player_pool_materialize(tr_tick_checkpoint_t *ck, int32_t slot);
+
+/* The whoAmI i32 of a lazily-kept slot, read from its own raw bytes (LE).
+ * who_am_i is the slot index, but the raw value is the truth the decode
+ * memo's tree path would have patched in. -1 when unavailable. */
+int32_t tr_tick_player_pool_who_raw(const tr_tick_checkpoint_t *ck, int32_t slot);
+
+/* Patch a top-level BOOL field of a still-pending slot in its raw bytes
+ * (same length). Returns 1 when patched, 0 when the slot already has a
+ * tree, negative on a malformed range. */
+int tr_tick_player_pool_patch_bool(tr_tick_checkpoint_t *ck, int32_t slot,
+                                   const char *name, uint8_t val,
+                                   const char *probe, int *probe_is_null);
+
+/* A process-wide cache of the last decoded tile section: with it on, a load
+ * whose tiles section digest equals the cached one copies the decoded
+ * arrays instead of reading, hashing and decoding every chunk (tick_accept
+ * --batch: most confs share one tiles digest). Off by default. */
+void tr_tick_checkpoint_set_tile_cache(int on);
+
+/* A process-wide cache of verified tile chunks by content digest. With
+ * recording on, every chunk a load reads and verifies (size, SHA-256, decode
+ * then encode round trip) is kept; with use on, a load takes a cached
+ * chunk's bytes instead of reading, hashing and re-verifying the file.
+ * tick_tape --batch warms it in the fork-server parent from the first run's
+ * input, so each child inherits it (most inputs share 99.8% of their
+ * chunks). Off by default. */
+void tr_tick_checkpoint_chunk_cache(int use, int recording);
 
 int tr_tick_checkpoint_load(const char *path,
                             tr_ck_arena_t *arena,
@@ -280,6 +367,12 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                                       char *err,
                                       size_t err_cap);
 
+/* After prepare_digest: compare the incremental collections pack and tile
+ * chunk digests with a full re-encode of the live state; TR_CK_OK or
+ * TR_CK_ERR_HASH naming the first stale field, slot or chunk (tick_tape
+ * digest_check). The tile cache is left corrected. */
+int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t err_cap);
+
 /* Drain COW collection-hash children before pack_retain is memmoved. */
 void tr_tick_set_col_shift_hook(void (*fn)(void));
 
@@ -289,6 +382,14 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
                                       tr_ck_arena_t *arena,
                                       char *err,
                                       size_t err_cap);
+
+/* prepare_digest minus the non-collections section hashes: dirty tile
+ * chunk digests and the collections splice, all the state log reads.
+ * Leaves section_digest stale; digest checks call prepare_digest. */
+int tr_tick_checkpoint_prepare_statelog(tr_tick_checkpoint_t *ck,
+                                        tr_ck_arena_t *arena,
+                                        char *err,
+                                        size_t err_cap);
 
 int tr_tick_checkpoint_hash_collections(tr_tick_checkpoint_t *ck,
                                         uint8_t digest[TR_CK_DIGEST_LEN]);
@@ -301,6 +402,9 @@ int tr_tick_checkpoint_collections_changed(const tr_tick_checkpoint_t *ck);
 /* Mark the 64x64 tile chunk that contains (x, y) dirty so the next
  * recompute_root re-hashes only changed chunks. */
 void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y);
+/* Mark a non-pool collections field (by name) as rewritten in the value
+ * tree, so stores and the state log repack it from then on. */
+void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name);
 
 /* Re-hash dirty 64x64 chunks into the cached concat. No-op when none are
  * dirty. Call once per tick so digest_every does not walk a 12-tick dirty
@@ -308,5 +412,41 @@ void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y);
 int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck);
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
+
+/* Per-tick state log, format LSL1 (reader: scripts/statelog.py; oracle
+ * writer: LuminiteStateLog.cs in strip patch 0078). state.zst holds every
+ * entry and tile chunk at the first capture, then only what changed, as
+ * byte ranges. This writer is exact: every changed key every tick
+ * (cold_period 1). Entries are the checkpoint encoding split per schema
+ * field and per pool slot, keyed "<wg|gg|st|co|wk|rn>:<path>[slot]".
+ * Collections entity slots are the bytes the collections digest hashes. */
+typedef struct tr_tick_statelog tr_tick_statelog_t;
+
+tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpoint_t *ck,
+                                          char *err, size_t err_cap);
+/* Encode on n threads (default 1) from the second capture on; the
+ * stream is the same for any n. Call before the first capture. */
+int tr_tick_statelog_detach(tr_tick_statelog_t *log);
+int tr_tick_statelog_attach(tr_tick_statelog_t *log, const char *dir, const tr_tick_checkpoint_t *ck,
+                            char *err, size_t err_cap);
+void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads);
+/* fn(arg, i) for i in [0, n) on the log's threads (log is ud); in order
+ * on the caller before the threads start. Fits tr_tick_sim_t.par_for. */
+void tr_tick_statelog_par_for(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
+/* tr_tick_checkpoint_prepare_statelog with the encoding and tile
+ * hashing on the log's threads; same checkpoint bytes and digests. */
+int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             tr_ck_arena_t *arena, char *err, size_t err_cap);
+/* ck must be current: tr_tick_sim_store, then tr_tick_statelog_prepare
+ * (or prepare_statelog, or prepare_digest). */
+int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             int32_t tick, int64_t rand_draws, uint64_t rand_state,
+                             char *err, size_t err_cap);
+/* Event line; attaches to the next capture's tick. */
+void tr_tick_statelog_text(tr_tick_statelog_t *log, int32_t tick, const char *channel,
+                           const char *text);
+/* Flushes, waits for zstd, writes statelog.json. Nonzero on failure. */
+int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                           const char *summary_json);
 
 #endif

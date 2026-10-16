@@ -43,6 +43,16 @@ enum {
     TR_WU_BUF_Y = 1
 };
 
+/* tr_tick_sim_pool ids for the world lane (8-23, tick_sim.h): blocks that
+ * checkpoint values point into after a call returns. */
+enum {
+    TR_WPOOL_CELEBRATING = 8, /* time_events.c BirthdayParty.CelebratingNPCs */
+    TR_WPOOL_STUMPS = 9,      /* time_events.c mysticLogsEvent._stumpCoords */
+    TR_WPOOL_PYLONS = 10,     /* pylon_system.c TeleportPylonsSystem._pylons */
+    TR_WPOOL_LOGIC_PB = 11,   /* update_world.c TELogicSensor.playerBox */
+    TR_WPOOL_TD_PB = 12       /* update_world.c TETrainingDummy.playerBox */
+};
+
 #define TR_STATE_COLOR_SHIFT 3
 #define TR_STATE_COLOR_MASK UINT32_C(0x000000f8)
 #define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
@@ -104,6 +114,42 @@ static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t
 static inline size_t wu_id(const tr_world_t *w, int32_t x, int32_t y)
 {
     return tr_tile_id(w, x, y);
+}
+
+/* One tile's five fields, read once for a scan (light, waterfalls). The
+ * device build reads them through one lookup in the env's changed tiles
+ * (stardust/world/tg_tiles.h) instead of one per field. */
+typedef struct {
+    uint16_t type, wall;
+    tr_liquid_t liq;
+    uint8_t vis;
+    tr_tile_state_t st;
+} wu_tile_t;
+
+static inline void wu_load(const tr_world_t *w, size_t id, wu_tile_t *t)
+{
+#ifdef TG_TILE_LOAD
+    TG_TILE_LOAD(w, id, t);
+#else
+    t->type = w->tile_type[id];
+    t->wall = w->wall_type[id];
+    t->liq = w->liquid[id];
+    t->vis = w->visibility[id];
+    t->st = w->state[id];
+#endif
+}
+
+/* Tiles id0 .. id0 + n - 1 (n <= 64) into o: a scan reads a run of a
+ * column ahead of use, so the device has all its loads in flight at once. */
+static inline void wu_load_run(const tr_world_t *w, size_t id0, int32_t n, wu_tile_t *o)
+{
+#ifdef TG_TILE_LOAD_RUN
+    TG_TILE_LOAD_RUN(w, id0, n, o);
+#else
+    int32_t k;
+    for (k = 0; k < n; k++)
+        wu_load(w, id0 + (size_t)k, &o[k]);
+#endif
 }
 
 static inline int wu_active(const tr_world_t *w, int32_t x, int32_t y)
@@ -188,32 +234,35 @@ static inline void wu_set_liq(tr_world_t *w, int32_t x, int32_t y, uint8_t amt)
 
 static inline void wu_set_liq_type(tr_world_t *w, int32_t x, int32_t y, int t)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    *f = (uint8_t)((*f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
+    /* By value, not through a pointer: the device build's tile store then
+     * copies the tile only when the value changes (tg_tiles.h). */
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = (uint8_t)((f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_skip(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    if (v) *f = (uint8_t)(*f | TR_LIQUID_SKIP);
-    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_SKIP);
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = v ? (uint8_t)(f | TR_LIQUID_SKIP) : (uint8_t)(f & (uint8_t)~TR_LIQUID_SKIP);
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_checking(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
-    if (v) *f = (uint8_t)(*f | TR_LIQUID_CHECKING);
-    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_CHECKING);
+    size_t id = wu_id(w, x, y);
+    uint8_t f = w->liquid[id].flags;
+    w->liquid[id].flags = v ? (uint8_t)(f | TR_LIQUID_CHECKING) : (uint8_t)(f & (uint8_t)~TR_LIQUID_CHECKING);
     tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_active(tr_world_t *w, int32_t x, int32_t y, int v)
 {
-    uint32_t *b = &w->state[wu_id(w, x, y)].bits;
-    if (v) *b |= TR_STATE_ACTIVE;
-    else *b &= ~TR_STATE_ACTIVE;
+    size_t id = wu_id(w, x, y);
+    uint32_t b = w->state[id].bits;
+    w->state[id].bits = v ? (b | TR_STATE_ACTIVE) : (b & ~TR_STATE_ACTIVE);
     tr_tick_dirty_xy(x, y);
 }
 
@@ -371,36 +420,26 @@ static inline int wu_set_work_bool(tr_tick_sim_t *sim, int idx, int x)
     return 0;
 }
 
-static inline tr_ck_value_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
+/* Main.liquid / Main.liquidBuffer live as typed copies in the sim
+ * (tr_tick_sim_load, tr_tick_sim_store); the tick never touches the tree
+ * arrays. Bounds follow the tree array lengths recorded at load, so a slot
+ * the tree could not serve fails exactly as before. */
+static inline tr_worldgen_liquid_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID);
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
-    if (slot < 0 || slot >= arr->n) return NULL;
-    return &arr->u.seq.items[slot];
+#ifdef TG_LIQ_TOUCH
+    TG_LIQ_TOUCH(sim); /* GPU builds: a following world takes its own list first */
+#endif
+    if (!sim || slot < 0 || slot >= sim->liquid_state.n) return NULL;
+    return &sim->liquid_state.arr[slot];
 }
 
-static inline tr_ck_value_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
+static inline tr_worldgen_liquid_buffer_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID_BUFFER);
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
-    if (slot < 0 || slot >= arr->n) return NULL;
-    return &arr->u.seq.items[slot];
-}
-
-static inline int32_t wu_liq_field(tr_ck_value_t *obj, int field)
-{
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return 0;
-    if (field < 0 || field >= obj->n) return 0;
-    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return 0;
-    return obj->u.object.fields[field].u.i32;
-}
-
-static inline void wu_set_liq_field(tr_ck_value_t *obj, int field, int32_t v)
-{
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return;
-    if (field < 0 || field >= obj->n) return;
-    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return;
-    obj->u.object.fields[field].u.i32 = v;
+#ifdef TG_LIQ_TOUCH
+    TG_LIQ_TOUCH(sim);
+#endif
+    if (!sim || slot < 0 || slot >= sim->liquid_state.buf_n) return NULL;
+    return &sim->liquid_state.buf[slot];
 }
 
 static inline int32_t wu_main(tr_tick_sim_t *sim, int32_t maxv, uint32_t site)
@@ -432,5 +471,8 @@ static inline int32_t wu_underworld_layer(const tr_tick_sim_t *sim)
 {
     return sim->world.max_tiles_y - 200;
 }
+
+/* WorldGen.PlayerLOS WorldGen.cs:51261 (tile_growth.c). */
+int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 #endif

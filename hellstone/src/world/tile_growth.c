@@ -2,6 +2,8 @@
  * Census WorldGen.cs 53139-55280. Unknown tile-type bodies fail closed. */
 
 #include "world_update_priv.h"
+#include "terraria/world/game_mode.h"
+#include "terraria/tile_query.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/tick_worldgen.h"
@@ -10,6 +12,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static int square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
@@ -73,6 +76,149 @@ static int player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
             return 1;
     }
     return 0;
+}
+
+int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return player_los(sim, i, j);
+}
+
+/* WorldGen.TryGrowingAbigailsFlower WorldGen.cs 53970-53989 with
+ * HasValidGroundForAbigailsFlowerBelowSpot and NoNearbyAbigailsFlower. */
+static int try_growing_abigails_flower(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t mx = sim->world.max_tiles_x;
+    int32_t my = sim->world.max_tiles_y;
+    int32_t num = sim->world.dont_starve_world ? 2 : 1;
+    int32_t k;
+
+    if (wu_main(sim, 30, 53972u) != 0)
+        return TR_TICK_OK;
+    for (k = 0; k < num; k++) {
+        int32_t lo_x = i - 10 > 10 ? i - 10 : 10;
+        int32_t hi_x = mx - 10 < i + 10 ? mx - 10 : i + 10;
+        int32_t lo_y = j - 10 > 10 ? j - 10 : 10;
+        int32_t hi_y = my - 10 < j + 10 ? my - 10 : j + 10;
+        int32_t num2 = wu_gen_range(sim, lo_x, hi_x, 53980u);
+        int32_t num3 = wu_gen_range(sim, lo_y, hi_y, 53981u);
+        int ok = 0;
+        if (tr_worldgen_in_world(num2, num3, 2, mx, my) && wu_active(w, num2, num3 + 1)) {
+            uint16_t t = wu_type(w, num2, num3 + 1);
+            if ((t == 70 || t == 633 || tr_tile_sets_conversion_grass((int32_t)t))
+                && wu_solid_allow_bottom(sim, num2, num3 + 1))
+                ok = 1;
+        }
+        if (ok) {
+            /* NoNearbyAbigailsFlower: Utils.Clamp to [10, max - 11]. */
+            int32_t x0 = num2 - 120, x1 = num2 + 120, y0 = num3 - 120, y1 = num3 + 120;
+            int32_t a, b;
+            if (x0 < 10) x0 = 10;
+            if (x0 > mx - 11) x0 = mx - 11;
+            if (x1 < 10) x1 = 10;
+            if (x1 > mx - 11) x1 = mx - 11;
+            if (y0 < 10) y0 = 10;
+            if (y0 > my - 11) y0 = my - 11;
+            if (y1 < 10) y1 = 10;
+            if (y1 > my - 11) y1 = my - 11;
+            for (a = x0; a <= x1 && ok; a++)
+                for (b = y0; b <= y1; b++)
+                    if (wu_active(w, a, b) && wu_type(w, a, b) == 624) {
+                        ok = 0;
+                        break;
+                    }
+        }
+        if (ok) {
+            int placed = 0;
+            int rc = tr_tick_place_tile_result(sim, num2, num3, 624, 1, 0, -1, 0, &placed);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (placed)
+                return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* WorldGen.PlacePumpkin WorldGen.cs 37511-37555 (tile 254, 2x2). The cells
+ * are overwritten without KillTile, as in C#. */
+static int place_pumpkin(tr_tick_sim_t *sim, int32_t x, int32_t super_y)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num = wu_gen(sim, 6, 37514u) * 36;
+    int32_t i, j;
+    int flag = 1;
+
+    if (x < 5 || x > sim->world.max_tiles_x - 5 || super_y < 5
+        || super_y > sim->world.max_tiles_y - 5)
+        return TR_TICK_OK;
+    for (i = x - 1; i < x + 1; i++) {
+        uint16_t bt;
+        for (j = super_y - 1; j < super_y + 1; j++) {
+            uint16_t t = wu_type(w, i, j);
+            if (wu_active(w, i, j) && t != 3 && t != 73 && t != 113 && t != 110
+                && (t != 185 || wu_frame_y(w, i, j) != 0))
+                flag = 0;
+            if (wu_liq(w, i, j) > 0)
+                flag = 0;
+        }
+        bt = wu_type(w, i, super_y + 1);
+        if (!wu_solid_tile(sim, i, super_y + 1)
+            || !(bt == 2 || bt == 477 || bt == 109 || bt == 492)
+            || tr_tile_sets_conversion_golf_grass((int32_t)bt))
+            flag = 0;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < 2; j++) {
+            int32_t cx = x - 1 + i, cy = super_y - 1 + j;
+            wu_set_active(w, cx, cy, 1);
+            wu_set_type(w, cx, cy, 254);
+            wu_set_frame_x(w, cx, cy, (int16_t)(18 * i));
+            wu_set_frame_y(w, cx, cy, (int16_t)(num + 18 * j));
+        }
+    return TR_TICK_OK;
+}
+
+/* WorldGen.GrowPumpkin WorldGen.cs 37558-37603 (type 254): a whole 2x2 on
+ * grass ages one stage (frameX += 36) up to stage 4. */
+static int grow_pumpkin(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num = j, num2, num3, num4 = 0, k, l;
+    int flag = 0;
+
+    if (sim->world.world_gen_destroy_object)
+        return TR_TICK_OK;
+    for (num2 = wu_frame_y(w, i, j) / 18; num2 > 1; num2 -= 2)
+        ;
+    num -= num2;
+    num3 = wu_frame_x(w, i, j) / 18;
+    while (num3 > 1) {
+        num3 -= 2;
+        num4++;
+    }
+    num3 = i - num3;
+    if (num4 >= 4)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++) {
+        uint16_t bt;
+        for (l = num; l < num + 2; l++)
+            if (!wu_active(w, k, l) || wu_type(w, k, l) != 254
+                || wu_frame_x(w, k, l) != (k - num3) * 18 + num4 * 36)
+                flag = 1;
+        bt = wu_type(w, k, num + 2);
+        if (!wu_solid_tile(sim, k, num + 2) || !(bt == 2 || bt == 477 || bt == 109 || bt == 492))
+            flag = 1;
+    }
+    if (flag)
+        return TR_TICK_OK;
+    for (k = num3; k < num3 + 2; k++)
+        for (l = num; l < num + 2; l++)
+            if (wu_type(w, k, l) == 254 && wu_active(w, k, l))
+                wu_set_frame_x(w, k, l, (int16_t)(wu_frame_x(w, k, l) + 36));
+    return TR_TICK_OK;
 }
 
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
@@ -280,6 +426,7 @@ static int grow_cactus(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+/* WorldGen.GrowSpike WorldGen.cs 30897-30984 (30889 is the signature). */
 static int grow_spike(tr_tick_sim_t *sim, int32_t i, int32_t j,
                       uint16_t spike_type, uint16_t land_type)
 {
@@ -406,7 +553,7 @@ static int spread_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, int dirt, int 
     return 1;
 }
 
-/* WorldGen.MossConversion WorldGen.cs:52916. */
+/* WorldGen.MossConversion WorldGen.cs:52924-52980. */
 static int moss_conversion(const tr_tick_sim_t *sim, int this_type, int other_type)
 {
     if (tr_tile_sets_tile_moss_brick(this_type) && other_type == 38)
@@ -493,6 +640,29 @@ static int place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
 }
 
 
+/* Main.expertMode (world/game_mode.c). */
+static int main_expert_mode(const tr_tick_sim_t *sim)
+{
+    return tr_main_expert_mode(sim);
+}
+
+/* WorldGen.cs 54957-54964 / 54983-54990: no active `type` on the even
+ * grid within r of (i, j). The C# break leaves only the inner loop. */
+static int no_plant_near(const tr_tick_sim_t *sim, int32_t i, int32_t j,
+                         int32_t r, uint16_t type)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t m, n;
+    for (m = i - r; m < i + r; m += 2)
+        for (n = j - r; n < j + r; n += 2)
+            if (m > 1 && m < sim->world.max_tiles_x - 2 && n > 1
+                && n < sim->world.max_tiles_y - 2 && wu_active(w, m, n)
+                && wu_type(w, m, n) == type)
+                return 0;
+    return 1;
+}
+
+/* WorldGen.GrowMoreVines WorldGen.cs 30990-31017 */
 static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);
@@ -699,9 +869,40 @@ static int infection_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int wall_dis
         if (tr_wall_sets_corrupt((int32_t)dw) || tr_tile_sets_corrupt((int32_t)dt)) n = 1;
         if (tr_wall_sets_hallow((int32_t)dw) || tr_tile_sets_hallow((int32_t)dt)) n = 2;
         if (tr_wall_sets_crimson((int32_t)dw) || tr_tile_sets_crimson((int32_t)dt)) n = 3;
-        if (n != 0)
-            return WU_UNIMP(sim, 55331, "SpreadDesertWalls evil n=%d wall=%u type=%u",
-                            n, (unsigned)dw, (unsigned)dt);
+        if (n != 0) {
+            /* SpreadDesertWalls WorldGen.cs 55331-55433 (critters lane, WoF
+             * hardmode conversion). */
+            int32_t n2 = i + wu_gen_range(sim, -2, 3, 55331u);
+            int32_t n3 = j + wu_gen_range(sim, -2, 3, 55332u);
+            int found = 0;
+            if (tr_wall_sets_conversion_pure_sand((int32_t)wu_wall(w, n2, n3))) {
+                int32_t a, b;
+                for (a = i - wall_dist; a < i + wall_dist && !found; a++) {
+                    for (b = j - wall_dist; b < j + wall_dist; b++) {
+                        uint16_t t;
+                        if (!wu_active(w, a, b))
+                            continue;
+                        t = wu_type(w, a, b);
+                        if ((n == 3 && tr_tile_sets_crimson((int32_t)t))
+                            || (n == 2 && tr_tile_sets_hallow((int32_t)t))
+                            || (n == 1 && tr_tile_sets_corrupt((int32_t)t))) {
+                            found = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (found) {
+                int32_t nw = -1;
+                uint16_t cur = wu_wall(w, n2, n3);
+                if (tr_wall_sets_conversion_sandstone((int32_t)cur))
+                    nw = n == 3 ? 221 : n == 2 ? 222 : 220;
+                if (tr_wall_sets_conversion_hardened_sand((int32_t)cur))
+                    nw = n == 3 ? 218 : n == 2 ? 219 : 217;
+                if (nw >= 0 && cur != (uint16_t)nw)
+                    wu_set_wall(w, n2, n3, (uint16_t)nw);
+            }
+        }
     }
     return TR_TICK_OK;
 }
@@ -766,9 +967,8 @@ static int vine_from_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t ty
 }
 
 /* WorldGen.AttemptToGrowTreeFromSapling WorldGen.cs:53770.
- * TreeGrowFXCheck is presentation (Gore on netMode 0); skipped like
- * tr_tick_grow_tree. Player is kept out of PlayerLOS on the fixtures. */
-static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x,
+ * The TreeGrowFXCheck after a grow is in the wrapper below. */
+static int attempt_grow_tree_from_sapling_inner(tr_tick_sim_t *sim, int32_t x,
                                           int32_t y, int underground)
 {
     tr_world_t *w = wu_w(sim);
@@ -832,6 +1032,28 @@ static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x,
     default:
         return TR_TICK_OK;
     }
+}
+
+/* AttemptToGrowTreeFromSapling's "if (flag && PlayerLOS(x, y))
+ * TreeGrowFXCheck(x, y)" on every grow arm. WorldGen.cs 53801-53846. */
+static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                          int underground)
+{
+    int rc;
+    sim->tree_grown = 0;
+    rc = attempt_grow_tree_from_sapling_inner(sim, x, y, underground);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->tree_grown && tr_world_player_los(sim, x, y))
+        return tr_tick_tree_grow_fx_check(sim, x, y);
+    return TR_TICK_OK;
+}
+
+/* Exported for Fertilizer 1019 (Projectile.cs 18011-18021). */
+int tr_tick_attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                           int underground)
+{
+    return attempt_grow_tree_from_sapling(sim, x, y, underground);
 }
 
 /* Hang a vine one tile below (i,j) if an origin tile sits within 10 up.
@@ -959,15 +1181,38 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 if (sim->world.hard_mode && sim->world.npc_downed_mech_boss1
                     && sim->world.npc_downed_mech_boss2
                     && sim->world.npc_downed_mech_boss3
-                    && wu_gen(sim, 60, 54955u) == 0)
-                    return WU_UNIMP(sim, 54955, "PlaceJunglePlant 238");
+                    && wu_gen(sim, 60, 54955u) == 0) {
+                    /* Plantera's Bulb. WorldGen.cs 54955-54974. */
+                    if (no_plant_near(sim, i, j, 150, 238)) {
+                        rcj = place_jungle_plant(sim, i, min_j, 238, 0, 0);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i, min_j);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i + 2, min_j);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i - 1, min_j);
+                        if (rcj != TR_TICK_OK)
+                            return rcj;
+                    }
+                }
                 {
-                    int32_t max_value2 = 40;
-                    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-                        max_value2 = 30;
+                    /* Life Fruit. WorldGen.cs 54977-55001. Main.expertMode. */
+                    int expert = main_expert_mode(sim);
+                    int32_t max_value2 = expert ? 30 : 40;
                     if (sim->world.hard_mode && sim->world.npc_downed_mech_boss_any
-                        && wu_gen(sim, max_value2, 54978u) == 0)
-                        return WU_UNIMP(sim, 54978, "PlaceJunglePlant 236");
+                        && wu_gen(sim, max_value2, 54978u) == 0) {
+                        if (no_plant_near(sim, i, j, expert ? 50 : 60, 236)) {
+                            style = wu_gen(sim, 3, 54994u);
+                            rcj = place_jungle_plant(sim, i, min_j, 236, style, 0);
+                            if (rcj == TR_TICK_OK)
+                                rcj = tr_tick_square_tile_frame(sim, i, min_j);
+                            if (rcj == TR_TICK_OK)
+                                rcj = tr_tick_square_tile_frame(sim, i + 1, min_j + 1);
+                            if (rcj != TR_TICK_OK)
+                                return rcj;
+                        }
+                        return TR_TICK_OK;
+                    }
                 }
                 style = wu_gen(sim, 8, 55004u);
                 rcj = place_jungle_plant(sim, i, min_j, 233, style, 0);
@@ -1003,8 +1248,21 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
     case 661:
     case 662:
         if (sim->world.halloween && wu_gen(sim, 75, 55042u) == 0
-            && (type == 2 || type == 109))
-            return WU_UNIMP(sim, 55042, "halloween pumpkin");
+            && (type == 2 || type == 109)) {
+            /* WorldGen.cs 55042-55057: fewer than 6 pumpkins nearby. */
+            int32_t a, b, n14 = 0;
+            for (a = i - 100; a < i + 100; a += 2)
+                for (b = j - 100; b < j + 100; b += 2)
+                    if (a > 1 && a < sim->world.max_tiles_x - 2 && b > 1
+                        && b < sim->world.max_tiles_y - 2 && wu_active(w, a, b)
+                        && wu_type(w, a, b) == 254)
+                        n14++;
+            if (n14 < 6) {
+                int rcp = place_pumpkin(sim, i, min_j);
+                if (rcp != TR_TICK_OK)
+                    return rcp;
+            }
+        }
         if (!wu_active(w, i, min_j) && wu_liq(w, i, min_j) == 0) {
             int32_t n17 = -1;
             if (type == 2 && wu_gen(sim, 12, 55061u) == 0) n17 = 3;
@@ -1199,8 +1457,29 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
         return TR_TICK_OK;
     }
     default:
-        return WU_UNIMP(sim, 54840, "GrassGrowth unhandled type %u", (unsigned)type);
+        /* WorldGen.cs 55031-55291: the overground switch has no default;
+         * other types do nothing. */
+        return TR_TICK_OK;
     }
+}
+
+/* WorldGen.OasisPlantWaterCheck(x, y, boost: true). WorldGen.cs 32856-32880. */
+static int oasis_plant_water_check_boost(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num = 45 + 4;
+    int32_t num2 = 20 + 3;
+    int32_t num4 = 0;
+    int32_t i, j;
+    for (i = x - num; i <= x + num; i++) {
+        if (x <= TR_WU_BEACH_DISTANCE || x >= sim->world.max_tiles_x - TR_WU_BEACH_DISTANCE)
+            continue;
+        for (j = y - num2; j <= y + num2; j++) {
+            if (wu_in_world(w, i, j, 0) && !wu_solid_tile(sim, i, j))
+                num4 += wu_liq(w, i, j);
+        }
+    }
+    return num4 / 255 >= 20;
 }
 
 int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
@@ -1227,12 +1506,18 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         for (n = 0; n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
             if (sim->npcs[n].active && sim->npcs[n].type == 262) found = 1;
         }
-        if (!found)
-            return WU_UNIMP(sim, 53163, "Plantera bulb KillTile");
+        if (!found) {
+            /* WorldGen.cs 53163: Plantera's thorns (655) die once no NPC 262 is
+             * alive; KillTile, then the rest reads the new type. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+            type = wu_type(w, i, j);
+        }
     }
-    if (type == 85)
-        return WU_UNIMP(sim, 53170, "TryGrowingAbigailsFlower");
-    if (wu_alch(sim, type)) {
+    if (type == 85) {
+        rc = try_growing_abigails_flower(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
+    } else if (wu_alch(sim, type)) {
         rc = grow_alch(sim, i, j);
         if (rc != TR_TICK_OK) return rc;
     } else if ((double)j < sim->world.world_surface + 10.0
@@ -1280,8 +1565,13 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         }
     }
     if ((type == 596 || type == 616 || type == 595 || type == 615)
-        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23))
-        return WU_UNIMP(sim, 53217, "KillTile gemtree on evil");
+        && (wu_type(w, i, j + 1) == 199 || wu_type(w, i, j + 1) == 23)) {
+        /* WorldGen.cs 53217-53221: sakura and willow trees die on evil
+         * grass; the rest reads the new type. */
+        rc = tr_tick_kill_tile(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
+        type = wu_type(w, i, j);
+    }
     if ((type == 571 || (type == 60 && wu_liq(w, i, j - 1) > 0))
         && wu_gen(sim, 5, 53223u) == 0
         && (!wu_active(w, i, j - 1)
@@ -1297,9 +1587,14 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         if (wu_liq(w, i, j) == 0
             || ((int)wu_liq(w, i, j) / 16 >= 9 && wu_solid_tile(sim, i, j - 1))
             || (wu_liq(w, i, j - 1) > 0 && wu_active(w, i, j - 1)))
-            return WU_UNIMP(sim, 53228, "KillTile lily 518");
-        rc = tr_tick_check_lily_pad(sim, i, j);
-        if (rc != TR_TICK_OK) return rc;
+        {
+            /* WorldGen.cs 53228: KillTile; netMode 0 sends nothing. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+        } else {
+            rc = tr_tick_check_lily_pad(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+        }
     } else if (type == 519) {
         rc = tr_tick_check_cat_tail(sim, i, j);
         if (rc != TR_TICK_OK) return rc;
@@ -1311,9 +1606,12 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         }
     } else if (wu_liq(w, i, j) > 32) {
         if (wu_active(w, i, j)) {
-            if (tr_tile_sets_slowly_dies_in_water((int32_t)type))
-                return WU_UNIMP(sim, 53246, "SlowlyDiesInWater KillTile %u", (unsigned)type);
-            if (type == 60) {
+            if (tr_tile_sets_slowly_dies_in_water((int32_t)type)) {
+                /* KillTile(i, j). WorldGen.cs 53246; netMode 0 sends
+                 * nothing (critters lane, liq-pool-2000). */
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            } else if (type == 60) {
                 tprof_begin(TPROF_GRASS_GROWTH);
                 rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);
                 tprof_end(TPROF_GRASS_GROWTH);
@@ -1402,7 +1700,12 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 530) {
-            return WU_UNIMP(sim, 53314, "oasis plant");
+            /* WorldGen.cs 53313-53318: an oasis plant dies without water
+             * (OasisPlantWaterCheck(boost: true), WorldGen.cs 32856-32880). */
+            if (!oasis_plant_water_check_boost(sim, i, j)) {
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 147 || type == 161 || type == 163 || type == 164 || type == 200) {
             if (wu_main(sim, 10, 53322u) == 0 && !wu_active(w, i, j + 1)
                 && !wu_active(w, i, j + 2)) {
@@ -1428,11 +1731,16 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
         } else if (type == 254) {
-            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0)
-                return WU_UNIMP(sim, 53350, "GrowPumpkin");
+            if (wu_main(sim, (wu_frame_x(w, i, j) + 10) / 10, 53349u) == 0) {
+                rc = grow_pumpkin(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (type == 78 || type == 380 || type == 579) {
-            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0)
-                return WU_UNIMP(sim, 53354, "planter PlaceTile 3");
+            /* Planters grow grass plants. WorldGen.cs 53353-53357. */
+            if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0) {
+                rc = tr_tick_place_tile(sim, i, num3, 3, 1, 0, -1, 0);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (tr_tile_sets_spread_overground((int32_t)type)) {
             tprof_begin(TPROF_GRASS_GROWTH);
             rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);
@@ -1593,8 +1901,13 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         for (n = 0; n < sim->npc_count && n < TR_TICK_SIM_NPC_CAP; n++) {
             if (sim->npcs[n].active && sim->npcs[n].type == 262) found = 1;
         }
-        if (!found)
-            return WU_UNIMP(sim, 54092, "Plantera bulb underground");
+        if (!found) {
+            /* WorldGen.cs 54092: Plantera's thorns (655) die once no NPC 262 is
+             * alive; KillTile, then the rest reads the new type. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+            type = wu_type(w, i, j);
+        }
     }
     if (wu_alch(sim, type)) {
         rc = grow_alch(sim, i, j);
@@ -1726,7 +2039,7 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                     tr_tick_dirty_xy(m, num15 - 1);
                     for (n = num15; n < num15 + 2; n++) {
                         if (wu_active(w, m, n)) {
-                            rc = tr_tick_kill_tile_noitem(sim, m, n);
+                            rc = tr_tick_kill_tile(sim, m, n); /* WorldGen.cs 54333 */
                             if (rc != TR_TICK_OK) return rc;
                         }
                     }
@@ -1805,8 +2118,12 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                             break;
                         }
                     }
-                    if (flag8)
-                        return WU_UNIMP(sim, 54390, "PlaceTile desert fossil 485");
+                    if (flag8) {
+                        /* WorldGen.cs 54390: antlion larva, style genRand.Next(4). */
+                        int32_t style485 = wu_gen(sim, 4, 54390u);
+                        rc = tr_tick_place_tile(sim, i, j - 1, 485, 1, 0, -1, style485);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
                 }
             }
         } else if (type == 69) {

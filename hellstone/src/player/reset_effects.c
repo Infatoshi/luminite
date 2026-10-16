@@ -4,7 +4,13 @@
  * or schema-skipped. ExtraJumpState[] is bound. PlayerLoader hooks are no-ops.
  */
 
+#include "terraria/world/coin_revenge.h"
+#include "terraria/world/pressure_plate.h"
+
+/* world-pressure-plates.mk; links without it skip the reset. */
+__attribute__((weak)) void tr_world_pplate_sim_reset(tr_tick_sim_t *sim);
 #include "terraria/player/player.h"
+#include <string.h>
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -103,7 +109,10 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->forced_gravity > 0)
         p->forced_gravity--;
     p->grav_control2 = 0;
-    /* PlayerLoader.ModifyMaxStats: no ModPlayer hooks. Player.cs:15617 */
+    /* PlayerLoader.ModifyMaxStats Player.cs:15617: ResetMaxStatsToVanilla
+     * (PlayerLoader.cs 108-112), then no ModPlayer hooks (critters lane). */
+    p->stat_life_max = 100 + p->consumed_life_crystals * 20 + p->consumed_life_fruit * 5;
+    p->stat_mana_max = 20 + p->consumed_mana_crystals * 20;
     p->stat_life_max2 = p->stat_life_max;
     p->stat_mana_max2 = p->stat_mana_max;
     p->chloro_ammo_cost80 = 0;
@@ -445,13 +454,14 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->portable_stool_info.visual_y_offset = 0;
     p->portable_stool_info.map_y_offset = 0;
     /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is 0 after stool Reset
-     * unless mount.Active; Mount.HeightBoost reads unbound _data. */
-    if (p->mount.active) {
+     * unless mount.Active, then Mount.HeightBoost (Player.cs:2260). */
+    if (p->mount.active && !tr_mount_supported(p->mount.type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ResizeHitbox mount Active Player.cs:23809");
+                                "UNIMPLEMENTED ResizeHitbox mount type %d Player.cs:23809",
+                                (int)p->mount.type);
     }
     p->position.y += (float)p->height;
-    p->height = 42;
+    p->height = 42 + tr_mount_height_boost(p);
     p->position.y -= (float)p->height;
     p->auto_jump = 0;
     p->just_jumped = 0;
@@ -492,12 +502,31 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
         sim->world.player_tile_range_x = 5;
         sim->world.player_tile_range_y = 4;
     }
-    /* ResetDamageClassData Player.TML.cs:208. damageData is schema-skipped
-     * tmodloader_hook; allocating the array is forbidden in phase execution. */
-    /* Mount.CheckMountBuff Mount.cs:4010. _data.buff is unbound. */
+    /* ResetDamageClassData Player.TML.cs:208. damageData is schema-skipped;
+     * attack speed lives in sim->player_attack_speed. */
+    tr_player_attack_speed_reset(sim, p);
+    /* statDefense = DefenseStat.Default; DefenseEffectiveness Player.cs:15552. */
+    tr_player_defense_reset(sim, p);
+    /* honeyCombItem = null; starCloakItem = null Player.cs:15614, 15914. */
+    sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* 15902 */
+    tr_player_set_item_ref(sim, p, "honeyCombItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem", NULL);
+    {
+        int32_t o;
+        for (o = 0; o < 3; o++)
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][o] = 0;
+    }
+    tr_player_set_item_ref(sim, p, "starCloakItem_manaCloakOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem_starVeilOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem_beeCloakOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "equippedWings", NULL);
+    /* Mount.CheckMountBuff Mount.cs:4010 (mount.c). */
     if (p->mount.type != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckMountBuff mount._data Player.cs:16021");
+        int crc = tr_mount_check_buff(sim, p->who_am_i);
+        if (crc != TR_TICK_OK)
+            return crc;
     }
     /* PlayerLoader.ResetEffects(this); no ModPlayer hooks. */
     /* PlayerLoader.ResetInfoAccessories(this); no ModPlayer hooks. */
@@ -513,4 +542,31 @@ int tr_tick_player_reset_effects(tr_tick_sim_t *sim, int32_t slot)
     if (rc != TR_TICK_OK)
         return rc;
     return reset_effects(sim, p);
+}
+
+void tr_player_sim_reset(tr_tick_sim_t *sim)
+{
+    /* Player-lane state outside the checkpoint, cleared by tr_tick_sim_load
+     * so a reused sim or a second sim in the same process starts like a
+     * fresh one (docs/mutable-statics.tsv). The value pools are per sim
+     * (tr_tick_sim_pool ids 40-48), so two live sims do not share them. */
+    tr_player_biomes_sim_reset(sim);
+    tr_player_chest_sim_reset(sim);
+    tr_player_hurt_sim_reset();
+    tr_player_item_check_sim_reset();
+    tr_player_item_tools_sim_reset(sim);
+    tr_player_melee_hit_sim_reset();
+    tr_player_tile_object_sim_reset(sim);
+    tr_player_lucy_sim_reset(sim);
+    tr_world_revenge_sim_reset(sim);
+    if (tr_world_pplate_sim_reset)
+        tr_world_pplate_sim_reset(sim);
+    if (!sim)
+        return;
+    memset(sim->potion_delay_mult, 0, sizeof(sim->potion_delay_mult));
+    memset(sim->potion_delay_old_mult, 0, sizeof(sim->potion_delay_old_mult));
+    memset(sim->player_knockback, 0, sizeof(sim->player_knockback));
+    memset(sim->player_armor_pen, 0, sizeof(sim->player_armor_pen));
+    memset(sim->mount_drill, 0, sizeof(sim->mount_drill));
+    memset(sim->mount_specific_flag, 0, sizeof(sim->mount_specific_flag));
 }

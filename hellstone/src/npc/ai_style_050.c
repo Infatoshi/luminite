@@ -8,6 +8,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 
 static const int32_t k_style50_types[] = {
     261, 265
@@ -33,12 +34,8 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -72,8 +69,13 @@ int tr_npc_ai_style_050(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* NPC.cs 22523-22530. */
         npc->no_tile_collide = 0;
         if (npc->collide_x || npc->collide_y) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect type 261 NPC.cs 72540");
+            /* Fungi Spore pops on a wall. NPC.cs 22525-22528 (critters lane). */
+            int hrc;
+            npc->life = 0;
+            hrc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 100.0);
+            if (hrc != TR_TICK_OK)
+                return hrc;
+            return tr_npc_check_dead(sim, npc);
         }
     } else {
         /* NPC.cs 22532-22534. Type 265 keeps noTileCollide. */
@@ -133,10 +135,13 @@ int tr_npc_find_frame_style50(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style50_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

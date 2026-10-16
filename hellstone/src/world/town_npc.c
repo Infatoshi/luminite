@@ -8,6 +8,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -169,11 +170,34 @@ static int wall_house(const tr_tick_sim_t *sim, uint16_t wall)
     return sim->world.wall_house[wall] != 0;
 }
 
-static int check_special(tr_tick_sim_t *sim, int32_t type)
+static void housing_tested_bounds(const tr_tick_sim_t *sim, int32_t *sx,
+                                  int32_t *ex, int32_t *sy, int32_t *ey);
+
+static int check_special(const tr_tick_sim_t *sim, int32_t type)
 {
     /* NPCLoader.CheckConditions is a no-op without mods. WorldGen.cs 1377. */
-    if (type == 160)
-        return WU_UNIMP(sim, 1380, "CheckSpecialTownNPCSpawningConditions Truffle");
+    if (type == 160) {
+        /* Truffle, WorldGen.cs 1380-1398: a surface room needs
+         * unlockedTruffleSpawn; then at least SceneMetrics.MushroomTileThreshold
+         * (100, SceneMetrics.cs 24) mushroom tiles in the tested bounds. */
+        int32_t sx, ex, sy, ey, i, j, num = 0;
+        const tr_world_t *w = wu_wc(sim);
+        if (!sim->world.npc_unlocked_truffle_spawn
+            && (double)sim->world.world_gen_room_y2 > sim->world.world_surface)
+            return 0;
+        housing_tested_bounds(sim, &sx, &ex, &sy, &ey);
+        for (i = sx + 1; i < ex; i++) {
+            for (j = sy + 2; j < ey + 2; j++) {
+                uint16_t t;
+                if (!wu_active(w, i, j))
+                    continue;
+                t = wu_type(w, i, j);
+                if (t == 70 || t == 71 || t == 72 || t == 528)
+                    num++;
+            }
+        }
+        return num >= 100;
+    }
     return 1;
 }
 
@@ -412,12 +436,24 @@ static int find_homeless(const tr_tick_sim_t *sim)
     for (i = 0; i < n; i++) {
         const tr_tick_npc_t *npc = &sim->npcs[i];
         if (npc->active && npc->homeless && npc->type == prio) {
-            /* CheckSpecial is true for Guide; Truffle fail-closed later. */
-            if (prio == 160) continue;
+            /* FindAHomelessNPC WorldGen.cs 1736. */
+            if (!check_special(sim, npc->type)) continue;
             return i;
         }
     }
     return -1;
+}
+
+/* TownRoomManager.CanNPCsLiveWithEachOther (TownRoomManager.cs 140-148):
+ * housingCategory differs. Town pets (NPCID.Sets.IsTownPet: 637, 638, 656,
+ * 670, 678-684) set housingCategory 1 (NPC.cs 10928-11284), every other NPC
+ * 0, so the test is "exactly one is a pet". A type with no ContentSamples
+ * entry counts as category 0 here (no vanilla pet is negative). */
+static int can_npcs_live_together(int32_t type1, int32_t type2)
+{
+    int a = type1 > 0 && tr_npc_sets_is_town_pet(type1);
+    int b = type2 > 0 && tr_npc_sets_is_town_pet(type2);
+    return a != b;
 }
 
 static int room_occupied_by_someone(tr_tick_sim_t *sim, int32_t ignore_npc,
@@ -437,19 +473,21 @@ static int room_occupied_by_someone(tr_tick_sim_t *sim, int32_t ignore_npc,
             if (npc->home_tile_x != sim->world.world_gen_room_x[j]
                 || npc->home_tile_y != sim->world.world_gen_room_y[j])
                 continue;
-            for (k = 0; k < nrt; k++) {
-                if (npc->home_tile_x == sim->world.world_gen_room_x[k]
-                    && npc->home_tile_y - 1 == sim->world.world_gen_room_y[k]) {
-                    /* TownManager.CanNPCsLiveWithEachOther: two non-pets
-                     * cannot share. Pets-only sharing is fail-closed. */
-                    if (tr_npc_sets_is_town_pet(npc_type_asking)
-                        || tr_npc_sets_is_town_pet(npc->type)) {
-                        return WU_UNIMP(sim, 1895,
-                                        "CanNPCsLiveWithEachOther pet type %d vs %d",
-                                        npc_type_asking, npc->type);
+            {
+                /* WorldGen.cs 1891-1903. */
+                int flag = 0;
+                for (k = 0; k < nrt; k++) {
+                    if (npc->home_tile_x == sim->world.world_gen_room_x[k]
+                        && npc->home_tile_y - 1 == sim->world.world_gen_room_y[k]) {
+                        if (!can_npcs_live_together(npc_type_asking, npc->type)) {
+                            flag = 1;
+                            break;
+                        }
+                        sim->world.world_gen_shared_room_x = npc->home_tile_x;
                     }
-                    return 1;
                 }
+                if (flag)
+                    return 1;
             }
         }
     }
@@ -635,7 +673,6 @@ static int is_spawnable_prio(tr_tick_sim_t *sim, int32_t x, int32_t y,
     int spec;
     (void)y;
     spec = check_special(sim, prio);
-    if (spec != 1) return spec;
     if (spec && town_any_npcs(sim, prio)) {
         *can_spawn_new = 0;
         return 1;
@@ -648,7 +685,6 @@ static int is_spawnable_prio(tr_tick_sim_t *sim, int32_t x, int32_t y,
         if (num < 0 || num >= TR_TOWN_NPC_COUNT) continue;
         if (!sim->world.town_npc_can_spawn[num]) continue;
         ok = check_special(sim, num);
-        if (ok != 1) return ok;
         if (ok && !town_any_npcs(sim, num)) {
             sim->world.world_gen_prioritized_town_npc_type = num;
             *can_spawn_new = 1;
@@ -691,12 +727,9 @@ static int already_occupied(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y
         const tr_tick_npc_t *npc = &sim->npcs[i];
         if (npc->active && npc->town_npc && !npc->homeless
             && npc->home_tile_x == spawn_x && npc->home_tile_y == spawn_y) {
-            if (tr_npc_sets_is_town_pet(npc_type)
-                || tr_npc_sets_is_town_pet(npc->type))
-                return WU_UNIMP(sim, 1750,
-                                "IsRoomConsideredAlreadyOccupied pet %d vs %d",
-                                npc_type, npc->type);
-            return 1;
+            /* WorldGen.cs 1750. */
+            if (!can_npcs_live_together(npc_type, npc->type))
+                return 1;
         }
     }
     return 0;
@@ -755,9 +788,11 @@ static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
     num = find_homeless(sim);
     type = sim->world.world_gen_prioritized_town_npc_type;
     if (num != -1) type = sim->npcs[num].type;
-    flag = tr_npc_sets_is_town_pet(type);
-    if (flag)
-        return WU_UNIMP(sim, 1578, "SpawnTownNPC town pet type %d", type);
+    /* WorldGen.cs 1578: a town pet ignores stinkbugs when it has a room. */
+    {
+        int32_t prx, pry;
+        flag = tr_npc_sets_is_town_pet(type) && has_room(sim, type, &prx, &pry);
+    }
     if ((sim->world.world_gen_room_has_stinkbug
          || sim->world.world_gen_room_has_echo_stinkbug) && !flag)
         return TR_TICK_OK;
@@ -870,22 +905,18 @@ static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
             npc->direction = -1;
         npc->net_update = 1;
         /* Main.NewText / BroadcastChatMessage are presentation. netMode 0. */
-        if (npc->type != TR_TOWN_GUIDE && npc->type != 0) {
-            switch (npc->type) {
-            case 160:
-            case 17:
-            case 207:
-            case 18:
-            case 19:
-            case 38:
-            case 208:
-            case 663:
-            case 678:
-                return WU_UNIMP(sim, 1693, "SpawnTownNPC unlock type %d",
-                                npc->type);
-            default:
-                break;
-            }
+        /* WorldGen.cs 1686-1718. Achievements and SendData are no-ops. */
+        switch (npc->type) {
+        case 160: sim->world.npc_unlocked_truffle_spawn = 1; break;
+        case 17: sim->world.npc_unlocked_merchant_spawn = 1; break;
+        case 207: sim->world.npc_unlocked_dye_trader_spawn = 1; break;
+        case 18: sim->world.npc_unlocked_nurse_spawn = 1; break;
+        case 19: sim->world.npc_unlocked_arms_dealer_spawn = 1; break;
+        case 38: sim->world.npc_unlocked_demolitionist_spawn = 1; break;
+        case 208: sim->world.npc_unlocked_party_girl_spawn = 1; break;
+        case 663: sim->world.npc_unlocked_princess_spawn = 1; break;
+        case 678: sim->world.npc_unlocked_slime_green_spawn = 1; break;
+        default: break;
         }
         sim->world.world_gen_prioritized_town_npc_type = 0;
     }
@@ -920,19 +951,73 @@ int tr_world_try_spawning_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
 
 static int spawn_allowed_merchant(const tr_tick_sim_t *sim)
 {
-    int32_t i, n;
+    /* NPC.SpawnAllowed_Merchant NPC.cs 1297-1329: 50 silver of coins across
+     * the 58 inventory slots of any active player. num2 is a C# int. */
+    int32_t i, j, n;
+    uint32_t num2 = 0;
     if (sim->world.npc_unlocked_merchant_spawn) return 1;
-    /* Inventory coin scan. Copper loadout has no coins; fail-closed if any
-     * non-default inventory would need to be read. */
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
-    for (i = 0; i < n; i++) {
-        if (sim->players[i].active && sim->world.npc_unlocked_merchant_spawn)
-            return 1;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        if (!pl->active)
+            continue;
+        for (j = 0; j < 58; j++) {
+            const tr_tick_item_t *it = &pl->inventory[j];
+            if (it->stack <= 0)
+                continue;
+            if (it->type == 71)
+                num2 += (uint32_t)it->stack;
+            if (it->type == 72)
+                num2 += (uint32_t)it->stack * 100u;
+            if (it->type == 73)
+                num2 += (uint32_t)it->stack * 10000u;
+            if (it->type == 74)
+                num2 += (uint32_t)it->stack * 1000000u;
+            if ((double)(int32_t)num2 >= 5000.0)
+                return 1;
+        }
     }
     return 0;
 }
 
+/* NPC.SpawnAllowed_Demolitionist / ArmsDealer / DyeTrader NPC.cs 1208-1278:
+ * an inventory scan of the first 58 slots of every active player. */
+static int spawn_allowed_by_inventory(const tr_tick_sim_t *sim, int which)
+{
+    int32_t i, j, n;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        if (!pl->active)
+            continue;
+        for (j = 0; j < 58; j++) {
+            const tr_tick_item_t *it = &pl->inventory[j];
+            if (it->stack <= 0)
+                continue;
+            if (which == 0 && it->type >= 0
+                && tr_item_sets_items_that_count_as_bombs_for_demolitionist_to_spawn(it->type))
+                return 1;
+            if (which == 1 && (it->ammo == 97 || it->use_ammo == 97))
+                return 1;
+            if (which == 2 && (it->dye > 0 || (it->type >= 1107 && it->type <= 1120)
+                               || (it->type >= 3385 && it->type <= 3388)))
+                return 1;
+        }
+        if (which == 2) {
+            for (j = 0; j < 10; j++)
+                if (pl->dye_stack[j] > 0 && pl->dye_dye[j] > 0)
+                    return 1;
+            for (j = 0; j < 5; j++)
+                if (pl->misc_dyes_stack[j] > 0 && pl->misc_dyes_dye[j] > 0)
+                    return 1;
+        }
+    }
+    return 0;
+}
+
+/* NPC.SpawnAllowed_Nurse NPC.cs 1280-1295. */
 static int spawn_allowed_nurse(const tr_tick_sim_t *sim)
 {
     int32_t i, n;
@@ -979,13 +1064,16 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > 200) n = 200;
+    /* Main.UpdateTime_SpawnTownNPCs town NPC count loop Main.cs 56928-57051 */
     for (k = 0; k < n; k++) {
         const tr_tick_npc_t *npc = &sim->npcs[k];
         if (!npc->active || !npc->town_npc) continue;
         if (npc->type != 368 && npc->type != 37 && npc->type != 453
             && !npc->homeless) {
-            return WU_UNIMP(sim, 56926, "QuickFindHome slot %d type %d",
-                            k, npc->type);
+            /* Main.cs 56925-56926. */
+            int qrc = tr_world_quick_find_home(sim, k);
+            if (qrc != TR_TICK_OK)
+                return qrc;
         }
         switch (npc->type) {
         case 37: counts[7]++; break;
@@ -1032,14 +1120,25 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
     }
     if (sim->world.world_gen_prioritized_town_npc_type == 0) {
         flag = spawn_allowed_merchant(sim);
-        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : 0;
+        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : spawn_allowed_by_inventory(sim, 1);
         flag3 = spawn_allowed_nurse(sim);
-        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : 0;
-        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : 0;
+        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : spawn_allowed_by_inventory(sim, 2);
+        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : spawn_allowed_by_inventory(sim, 0);
         /* GetBestiaryProgressReport: fresh world completion is 0. Zoologist
          * needs >= 0.1; leave townNPCCanSpawn[633] false. */
-        if (!sim->world.npc_downed_boss3 && counts[7] == 0)
-            return WU_UNIMP(sim, 57055, "Old Man NewNPC dungeon");
+        /* Main.cs 57054-57058: Old Man at the dungeon entrance. */
+        if (!sim->world.npc_downed_boss3 && counts[7] == 0) {
+            int32_t slot41;
+            int rc41 = tr_npc_new(sim, sim->world.dungeon_x * 16 + 8,
+                                  sim->world.dungeon_y * 16, 37, 0,
+                                  0.0f, 0.0f, 0.0f, 0.0f, 255, &slot41);
+            if (rc41 != TR_TICK_OK) return rc41;
+            if (slot41 < 0 || slot41 >= 200)
+                return WU_UNIMP(sim, 57055, "Old Man NewNPC slot %d", slot41);
+            sim->npcs[slot41].homeless = 0;
+            sim->npcs[slot41].home_tile_x = sim->world.dungeon_x;
+            sim->npcs[slot41].home_tile_y = sim->world.dungeon_y;
+        }
         flag6 = 0;
         if (wu_main(sim, 40, 57062u) == 0)
             flag6 = 1;

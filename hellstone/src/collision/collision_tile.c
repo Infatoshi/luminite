@@ -1,3 +1,4 @@
+#include <string.h>
 #include "terraria/collision_tile.h"
 
 #include "terraria/numeric.h"
@@ -111,6 +112,27 @@ static uint8_t tile_liquid_type(const tr_collision_ctx_t *ctx, int32_t x, int32_
     return (uint8_t)(ctx->world->liquid[tid(ctx->world, x, y)].flags & 3u);
 }
 
+/* Tile (x, y)'s state and type in one read, for a loop body that tests
+ * several of their fields (the accessors above each read again: on the GPU
+ * every read is a lookup in the world's changed-tile table). 0 outside the
+ * world. */
+static int tile_get(const tr_collision_ctx_t *ctx, int32_t x, int32_t y, tr_tile_state_t *st, uint16_t *type)
+{
+    size_t id;
+
+    if (!tile_in(ctx, x, y))
+        return 0;
+    id = tid(ctx->world, x, y);
+    *st = ctx->world->state[id];
+    *type = ctx->world->tile_type[id];
+    return 1;
+}
+
+static uint8_t state_slope(uint32_t bits)
+{
+    return (uint8_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+
 static int tbl_solid(int32_t type)
 {
     return tr_worldgen_tbl_solid(type);
@@ -119,6 +141,45 @@ static int tbl_solid(int32_t type)
 static int tbl_solid_top(int32_t type)
 {
     return tr_worldgen_tbl_solid_top(type);
+}
+
+/* Runtime Main.tileSolid / tileSolidTop copied at tick-sim load. The
+ * worldgen dump differs from them (gemsparks 255-268, 435-439), and
+ * Collision.cs always reads the live tables. */
+/* Process-wide by design: every sim load copies the live tables here
+ * (tr_collision_set_live_tables); sims of one process share the same
+ * game data. */
+static uint8_t s_live_solid[699];
+static uint8_t s_live_solid_top[699];
+static int s_live_set;
+
+void tr_collision_set_live_tables(const uint8_t *solid, const uint8_t *solid_top)
+{
+    if (!solid || !solid_top) {
+        s_live_set = 0;
+        return;
+    }
+    memcpy(s_live_solid, solid, sizeof(s_live_solid));
+    memcpy(s_live_solid_top, solid_top, sizeof(s_live_solid_top));
+    s_live_set = 1;
+}
+
+static int ctx_solid(const tr_collision_ctx_t *ctx, int32_t type)
+{
+    if (ctx->tile_solid && type >= 0 && type < 699)
+        return ctx->tile_solid[type] != 0;
+    if (s_live_set && type >= 0 && type < 699)
+        return s_live_solid[type] != 0;
+    return tbl_solid(type);
+}
+
+static int ctx_solid_top(const tr_collision_ctx_t *ctx, int32_t type)
+{
+    if (ctx->tile_solid_top && type >= 0 && type < 699)
+        return ctx->tile_solid_top[type] != 0;
+    if (s_live_set && type >= 0 && type < 699)
+        return s_live_solid_top[type] != 0;
+    return tbl_solid_top(type);
 }
 
 int tr_collision_tbl_platform(int32_t type)
@@ -216,16 +277,18 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             int flag;
             int flag2;
             uint8_t sl;
+            tr_tile_state_t st;
+            uint16_t tt;
 
-            if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
+            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
                 continue;
-            type = (int32_t)tile_type(ctx, i, j);
-            if (!tbl_solid(type) && (!tbl_solid_top(type) || tile_frame_y(ctx, i, j) != 0))
+            type = (int32_t)tt;
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             num7 = 16;
-            if (tile_half(ctx, i, j)) {
+            if (st.bits & TR_STATE_HALF_BLOCK) {
                 vy += 8.0f;
                 num7 -= 8;
             }
@@ -233,7 +296,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 continue;
             flag = 0;
             flag2 = 0;
-            sl = tile_slope(ctx, i, j);
+            sl = state_slope(st.bits);
             if (sl > 2) {
                 if (sl == 3 && vector3.y + fabsf(vel.x) >= vy && vector3.x >= vx)
                     flag2 = 1;
@@ -250,7 +313,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 continue;
             if (vector3.y + fh <= vy) {
                 ctx->down = 1;
-                if ((!(tbl_solid_top(type) && fall_through) || !(vel.y <= 1.0f || fall2)) && num6 > vy) {
+                if ((!(ctx_solid_top(ctx, type) && fall_through) || !(vel.y <= 1.0f || fall2)) && num6 > vy) {
                     num3 = i;
                     num4 = j;
                     if (num7 < 16)
@@ -260,7 +323,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                         num6 = vy;
                     }
                 }
-            } else if (vector3.x + fw <= vx && !tbl_solid_top(type)) {
+            } else if (vector3.x + fw <= vx && !ctx_solid_top(ctx, type)) {
                 if (i < 1 || (tile_slope(ctx, i - 1, j) != 2 && tile_slope(ctx, i - 1, j) != 4)) {
                     num = i;
                     num2 = j;
@@ -269,7 +332,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                     if (num3 == num)
                         result.y = vector.y;
                 }
-            } else if (vector3.x >= vx + 16.0f && !tbl_solid_top(type)) {
+            } else if (vector3.x >= vx + 16.0f && !ctx_solid_top(ctx, type)) {
                 if (tile_slope(ctx, i + 1, j) != 1 && tile_slope(ctx, i + 1, j) != 3) {
                     num = i;
                     num2 = j;
@@ -278,7 +341,7 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                     if (num3 == num)
                         result.y = vector.y;
                 }
-            } else if (vector3.y >= vy + (float)num7 && !tbl_solid_top(type)) {
+            } else if (vector3.y >= vy + (float)num7 && !ctx_solid_top(ctx, type)) {
                 ctx->up = 1;
                 num3 = i;
                 num4 = j;
@@ -338,7 +401,7 @@ tr_vec2_t tr_collision_no_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos
             if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j))
                 continue;
             type = (int32_t)tile_type(ctx, i, j);
-            if (!tbl_solid(type) && (!tbl_solid_top(type) || tile_frame_y(ctx, i, j) != 0))
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || tile_frame_y(ctx, i, j) != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
@@ -351,7 +414,7 @@ tr_vec2_t tr_collision_no_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos
                 continue;
             if (vector3.y + fh <= vy) {
                 ctx->down = 1;
-                if ((!(tbl_solid_top(type) && fall_through) || !(vel.y <= 1.0f || fall2))
+                if ((!(ctx_solid_top(ctx, type) && fall_through) || !(vel.y <= 1.0f || fall2))
                     && num6 > vy) {
                     num3 = i;
                     num4 = j;
@@ -362,21 +425,21 @@ tr_vec2_t tr_collision_no_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos
                         num6 = vy;
                     }
                 }
-            } else if (vector3.x + fw <= vx && !tbl_solid_top(type)) {
+            } else if (vector3.x + fw <= vx && !ctx_solid_top(ctx, type)) {
                 num = i;
                 num2 = j;
                 if (num2 != num4)
                     result.x = vx - (vector3.x + fw);
                 if (num3 == num)
                     result.y = vector.y;
-            } else if (vector3.x >= vx + 16.0f && !tbl_solid_top(type)) {
+            } else if (vector3.x >= vx + 16.0f && !ctx_solid_top(ctx, type)) {
                 num = i;
                 num2 = j;
                 if (num2 != num4)
                     result.x = vx + 16.0f - vector3.x;
                 if (num3 == num)
                     result.y = vector.y;
-            } else if (vector3.y >= vy + (float)num7 && !tbl_solid_top(type)) {
+            } else if (vector3.y >= vy + (float)num7 && !ctx_solid_top(ctx, type)) {
                 ctx->up = 1;
                 num3 = i;
                 num4 = j;
@@ -443,7 +506,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
             type = (int32_t)tile_type(ctx, i, j);
             if (forced_ignored && forced_ignored(type))
                 continue;
-            if (!tbl_solid(type) && (!tbl_solid_top(type) || tile_frame_y(ctx, i, j) != 0))
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || tile_frame_y(ctx, i, j) != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
@@ -473,7 +536,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
                 continue;
             if (vector3.y + fh <= vy) {
                 ctx->down = 1;
-                if ((!(tbl_solid_top(type) && fall_through) || !(vel.y <= 1.0f || fall2)) && num6 > vy) {
+                if ((!(ctx_solid_top(ctx, type) && fall_through) || !(vel.y <= 1.0f || fall2)) && num6 > vy) {
                     num3 = i;
                     num4 = j;
                     if (num7 < 16)
@@ -483,7 +546,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
                         num6 = vy;
                     }
                 }
-            } else if (vector3.x + fw <= vx && !tbl_solid_top(type)) {
+            } else if (vector3.x + fw <= vx && !ctx_solid_top(ctx, type)) {
                 if (i < 1 || (tile_slope(ctx, i - 1, j) != 2 && tile_slope(ctx, i - 1, j) != 4)) {
                     num = i;
                     num2 = j;
@@ -492,7 +555,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
                     if (num3 == num)
                         result.y = vector.y;
                 }
-            } else if (vector3.x >= vx + 16.0f && !tbl_solid_top(type)) {
+            } else if (vector3.x >= vx + 16.0f && !ctx_solid_top(ctx, type)) {
                 if (tile_slope(ctx, i + 1, j) != 1 && tile_slope(ctx, i + 1, j) != 3) {
                     num = i;
                     num2 = j;
@@ -501,7 +564,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
                     if (num3 == num)
                         result.y = vector.y;
                 }
-            } else if (vector3.y >= vy + (float)num7 && !tbl_solid_top(type)) {
+            } else if (vector3.y >= vy + (float)num7 && !ctx_solid_top(ctx, type)) {
                 ctx->up = 1;
                 num3 = i;
                 num4 = j;
@@ -514,6 +577,7 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
     return result;
 }
 
+/* Collision.SolidCollision(Position, Width, Height). Collision.cs 1840-1869. */
 int tr_collision_solid_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                  int32_t width, int32_t height)
 {
@@ -545,7 +609,7 @@ int tr_collision_solid_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             if (!tile_in(ctx, i, j) || tile_actuated(ctx, i, j) || !tile_active(ctx, i, j))
                 continue;
             type = (int32_t)tile_type(ctx, i, j);
-            if (!tbl_solid(type) || tbl_solid_top(type))
+            if (!ctx_solid(ctx, type) || ctx_solid_top(ctx, type))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
@@ -594,9 +658,9 @@ int tr_collision_solid_collision_top(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
                 continue;
             type = (int32_t)tile_type(ctx, i, j);
-            flag = tbl_solid(type) && !tbl_solid_top(type);
+            flag = ctx_solid(ctx, type) && !ctx_solid_top(ctx, type);
             if (accept_top)
-                flag = flag || (tbl_solid_top(type) && tile_frame_y(ctx, i, j) == 0);
+                flag = flag || (ctx_solid_top(ctx, type) && tile_frame_y(ctx, i, j) == 0);
             if (!flag)
                 continue;
             vx = (float)(i * 16);
@@ -795,16 +859,18 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             int flag2;
             int32_t num3;
             float num4;
+            tr_tile_state_t st;
+            uint16_t tt;
 
-            if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
+            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
                 continue;
-            type = (int32_t)tile_type(ctx, i, j);
-            if (!tbl_solid(type) && (!tbl_solid_top(type) || tile_frame_y(ctx, i, j) != 0))
+            type = (int32_t)tt;
+            if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             num2 = 16;
-            if (tile_half(ctx, i, j)) {
+            if (st.bits & TR_STATE_HALF_BLOCK) {
                 vy += 8.0f;
                 num2 -= 8;
             }
@@ -817,8 +883,8 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 if (pos.y + fh < (float)(j * 16)
                     || pos.y + fh - (1.0f + fabsf(vel.x)) > (float)(j * 16 + 16))
                     flag = 0;
-                if (((tile_slope(ctx, i, j) == 1 && vel.x >= 0.0f)
-                     || (tile_slope(ctx, i, j) == 2 && vel.x <= 0.0f))
+                if (((state_slope(st.bits) == 1 && vel.x >= 0.0f)
+                     || (state_slope(st.bits) == 2 && vel.x <= 0.0f))
                     && (pos.y + fh) / 16.0f - 1.0f == (float)j)
                     flag = 0;
             }
@@ -827,7 +893,7 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             flag2 = 0;
             if (fall && tr_collision_tbl_platform(type))
                 flag2 = 1;
-            num3 = (int32_t)tile_slope(ctx, i, j);
+            num3 = (int32_t)state_slope(st.bits);
             vx = (float)(i * 16);
             vy = (float)(j * 16);
             if (!aabb_overlap(pos.x, pos.y, fw, fh, vx, vy, 16.0f, 16.0f))
@@ -1032,6 +1098,7 @@ int tr_collision_is_clear_spot_test(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     return 1;
 }
 
+/* Collision.AnyCollision. Collision.cs 2020-2098. */
 tr_vec2_t tr_collision_any_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                      tr_vec2_t vel, int32_t width, int32_t height,
                                      int even_actuated)
@@ -1092,21 +1159,21 @@ tr_vec2_t tr_collision_any_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                 num8 = j;
                 if (num7 != num5)
                     result.y = vy - (vector3.y + fh);
-            } else if (vector3.x + fw <= vx && !tbl_solid_top(type)) {
+            } else if (vector3.x + fw <= vx && !ctx_solid_top(ctx, type)) {
                 num5 = i;
                 num6 = j;
                 if (num6 != num8)
                     result.x = vx - (vector3.x + fw);
                 if (num7 == num5)
                     result.y = vector.y;
-            } else if (vector3.x >= vx + 16.0f && !tbl_solid_top(type)) {
+            } else if (vector3.x >= vx + 16.0f && !ctx_solid_top(ctx, type)) {
                 num5 = i;
                 num6 = j;
                 if (num6 != num8)
                     result.x = vx + 16.0f - vector3.x;
                 if (num7 == num5)
                     result.y = vector.y;
-            } else if (vector3.y >= vy + (float)num9 && !tbl_solid_top(type)) {
+            } else if (vector3.y >= vy + (float)num9 && !ctx_solid_top(ctx, type)) {
                 num7 = i;
                 num8 = j;
                 result.y = vy + (float)num9 - vector3.y + 0.01f;
@@ -1118,6 +1185,8 @@ tr_vec2_t tr_collision_any_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     return result;
 }
 
+/* Collision.SwitchTiles (the entity-less overload at Collision.cs 2236-2237
+ * forwards here). */
 int tr_collision_switch_tiles(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                               int32_t width, int32_t height, tr_vec2_t old_pos,
                               int32_t obj_type)

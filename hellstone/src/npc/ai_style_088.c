@@ -1,7 +1,7 @@
 /* Exact port of the inline aiStyle 88 body (Mothron).
  * Oracle: NPC.cs 29271-29717. Census ai_styles.json style=88 type 477.
- * Egg spawn NewNPC type 478 at NPC.cs 29690 stays fail-closed unless a
- * fixture reaches that timer. Unknown types fail closed. */
+ * Egg spawn NewNPC type 478 at NPC.cs 29690 is ported over tr_npc_new.
+ * Unknown types fail closed. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -32,12 +32,8 @@ int tr_npc_style88_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -270,10 +266,10 @@ int tr_npc_ai_style_088(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=88 NPC.cs 29271",
                                 (int)type);
 
-    /* NPC.cs 29273-29277. GameModeInfo is an empty schema layout. */
+    /* NPC.cs 29273-29277. NormalMode KnockbackToEnemiesMultiplier is 1. */
     npc->no_tile_collide = 0;
     npc->no_gravity = 1;
-    npc->knock_back_resist = 0.2f * 0.0f;
+    npc->knock_back_resist = 0.2f * 1.0f;
     npc->damage = npc->def_damage;
 
     if (!sim->world.eclipse && sim->world.net_mode != 1) {
@@ -814,8 +810,20 @@ int tr_npc_ai_style_088(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 num1425 = (int32_t)((double)num1425 * 0.75);
             npc->ai[3] += 1.0f;
             if (npc->ai[3] == (float)num1425) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented NewNPC mothron egg NPC.cs 29690");
+                /* NPC.NewNPC(spawnSource, x, y, 478, whoAmI): Start =
+                 * whoAmI, Target defaults to 255. NPC.cs 29690. */
+                int32_t egg_slot = -1;
+                rc = tr_npc_new(sim, num1421 * 16 + 8, num1422 * 16, 478,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255,
+                                &egg_slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (egg_slot < 0 || egg_slot >= TR_TICK_SIM_NPC_CAP)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_88 NewNPC 478 slot %d NPC.cs 29690",
+                                            (int)egg_slot);
+                /* Main.npc[num1426].netUpdate = true. NPC.cs 29691. */
+                sim->npcs[egg_slot].net_update = 1;
             }
             if (npc->ai[3] == (float)(num1425 * 2)) {
                 npc->ai[0] = 0.0f;
@@ -856,10 +864,12 @@ int tr_npc_find_frame_style88(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style88_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

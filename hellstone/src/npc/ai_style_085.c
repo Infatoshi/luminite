@@ -8,6 +8,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -65,7 +66,7 @@ static float entity_center_y(float pos_y, int32_t height)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length: Sqrt((double)X * (double)X + (double)Y * (double)Y). */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static void vec2_normalize(float x, float y, float *out_x, float *out_y)
@@ -473,9 +474,12 @@ int tr_npc_ai_style_085(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->gfx_off_y = pl->gfx_off_y;
             npc->velocity.x = 0.0f;
             npc->velocity.y = 0.0f;
-            if (!pl->creative_god_mode)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AddBuff 163 NPC.cs 28719");
+            /* Obstructed. NPC.cs 28718-28719 (critters lane). */
+            if (!pl->creative_god_mode) {
+                int brc = tr_player_add_buff(sim, pl, 163, 59, 1);
+                if (brc != TR_TICK_OK)
+                    return brc;
+            }
         }
     }
 
@@ -502,10 +506,12 @@ int tr_npc_find_frame_style85(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type < 0 || type >= 688) {

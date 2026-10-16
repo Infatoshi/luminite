@@ -6,6 +6,12 @@
 
 #include "terraria/checkpoint.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/tick_checkpoint.h"
+#include "terraria/projectile/projectile_ai.h"
+#include "terraria/light.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -147,9 +153,10 @@ static float rect_distance_point(int32_t rx, int32_t ry, int32_t rw, int32_t rh,
 
 static void vec2_normalize(float x, float y, float *ox, float *oy)
 {
-    float len = vec2_length(x, y);
-    *ox = x / len;
-    *oy = y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    float inv = 1.0f / vec2_length(x, y);
+    *ox = x * inv;
+    *oy = y * inv;
 }
 
 static int vec2_is_zero(float x, float y)
@@ -175,86 +182,6 @@ static void vec2_safe_normalize(float x, float y, float defx, float defy,
         return;
     }
     vec2_normalize(x, y, ox, oy);
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale)
-{
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
-
-    /* Dust.NewDust off-screen cull returns 6000 without RNG. Dust.cs 164. */
-    if (!sim->ck) return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= vx_scale;
-        f->u.vec2.y *= vy_scale;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust. Dust.cs 145-165. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
 }
 
 static int butterfly_color_roll(int32_t num16)
@@ -286,6 +213,127 @@ static int butterfly_color_roll(int32_t num16)
     return num9;
 }
 
+/* Utils.GetLerpValue(clamped: true). */
+static float lerp_value01(float from, float to, float v)
+{
+    if (from < to) {
+        if (v < from) return 0.0f;
+        if (v > to) return 1.0f;
+    } else {
+        if (v < to) return 1.0f;
+        if (v > from) return 0.0f;
+    }
+    return (v - from) / (to - from);
+}
+
+/* The Prismatic Lacewing (661) arm of AI_065_Butterflies. NPC.cs 33110-33160. */
+static int lacewing(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    int32_t num3 = 60, num4 = 50;
+    int flag = 0, valid = 0;
+    float a2;
+    tr_light_vec3_t c;
+    int rc;
+
+    tr_light_hsl_to_rgb(fmodf(sim->world.global_time_wrapped_hourly * 0.33f, 1.0f), 1.0f, 0.5f, &c);
+    rc = tr_light_add_pos(sim, cx, cy, c.x * 0.3f + 0.1f, c.y * 0.3f + 0.1f, c.z * 0.3f + 0.1f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* GetTargetData: HasValidTarget, a player target (NPC.cs 795-805, 983-992). */
+    if (tr_npc_sets_uses_new_targetting(npc->type) && npc->target >= 300 && npc->target < 500)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_065 661 NPC target NPC.cs 33117");
+    if (npc->target >= 0 && npc->target < 255 && npc->target < TR_TICK_SIM_PLAYER_CAP) {
+        const tr_tick_player_t *pl = &sim->players[npc->target];
+        if (pl->active && !pl->dead && !pl->ghost) {
+            float tx = pl->position.x + (float)(pl->width / 2) - cx;
+            float ty = pl->position.y + (float)(pl->height / 2) - cy;
+            valid = 1;
+            if ((float)sqrt((double)(tx * tx + ty * ty)) >= 300.0f)
+                flag = 1;
+            /* !remixWorld and the target outside the Hallow (zone1 bit 2). */
+            if (!sim->world.remix_world && (pl->zone1.value & (1u << 2)) == 0) {
+                num4 = num3;
+                flag = 1;
+            }
+        }
+    }
+    if (!valid)
+        flag = 1;
+    a2 = npc->ai[2] + (flag ? 1.0f : -1.0f);
+    npc->ai[2] = a2 < 0.0f ? 0.0f : a2 > (float)num4 ? (float)num4 : a2;
+    if (npc->ai[2] >= (float)num3) {
+        npc->active = 0;
+        return TR_TICK_OK;
+    }
+    {
+        /* Opacity = GetLerpValue(60, num4 / 2f, ai[2]); the setter stores alpha. */
+        float op = lerp_value01((float)num3, (float)num4 / 2.0f, npc->ai[2]);
+        float al = (1.0f - op) * 255.0f;
+        npc->alpha = (int32_t)(al < 0.0f ? 0.0f : al > 255.0f ? 255.0f : al);
+    }
+    if (npc->ai[2] > 0.0f && tr_rng_next_max(&sim->main_rand, 5, 33134u) == 0) {
+        float op = 1.0f - (float)npc->alpha / 255.0f;
+        float num6 = 0.9f + (0.6f - 0.9f) * op;
+        uint8_t r, g, b;
+        int32_t ds = 6000;
+        float rot, ux, uy, f;
+
+        tr_projectile_hsl_full_sat_half_lum(fmodf(sim->world.global_time_wrapped_hourly * 0.3f, 1.0f),
+                                            &r, &g, &b);
+        /* Color * 0.5f truncates each channel (alpha 255 -> 127). */
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             267, 0.0f, 0.0f, 0, (uint8_t)(int32_t)((float)r * 0.5f),
+                             (uint8_t)(int32_t)((float)g * 0.5f),
+                             (uint8_t)(int32_t)((float)b * 0.5f), 127, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* position = Center + NextVector2Circular(width, height). */
+        rot = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 33138u);
+        ux = (float)cos((double)rot);
+        uy = (float)sin((double)rot);
+        f = (float)tr_rng_next_double(&sim->main_rand, 33138u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ux * (float)npc->width * f,
+                                  cy + uy * (float)npc->height * f);
+        if (rc == TR_TICK_OK) {
+            f = (float)tr_rng_next_double(&sim->main_rand, 33139u) * 0.8f;
+            rc = tr_npc_dust_scale_velocity(sim, ds, f, f);
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.6f, npc->velocity.y * 0.6f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                     0.6f + (float)tr_rng_next_double(&sim->main_rand, 33142u)
+                                     * 0.7f * num6);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.35f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ds != 6000) {
+            /* Dust.CloneDust; scale / 2, fadeIn * 0.85, color White * 0.5. */
+            int32_t cl = ds;
+            tr_tick_dust_t *o;
+            rc = tr_npc_dust_clone(sim, ds, &cl);
+            if (rc != TR_TICK_OK)
+                return rc;
+            o = tr_npc_dust_obj(sim, cl);
+            if (o) {
+                o->scale /= 2.0f;
+                o->fade_in *= 0.85f;
+            }
+            rc = tr_npc_dust_set_color(sim, cl, "color", 127, 127, 127, 127);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->dont_take_damage = npc->ai[2] >= (float)(num4 / 2);
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     float num;
@@ -311,9 +359,11 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num2 = npc->ai[1];
 
     /* NPC.cs 33110-33160. Prismatic Lacewing. */
-    if (type == 661)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_065 type 661 NPC.cs 33110");
+    if (type == 661) {
+        rc = lacewing(sim, npc);
+        if (rc != TR_TICK_OK || !npc->active)
+            return rc;
+    }
 
     if (sim->world.net_mode != 1) {
         if (npc->ai[2] == 0.0f && type != 661) {
@@ -482,8 +532,12 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         if (num33 > 0.0f) {
             float len;
-            zx /= num33;
-            zy /= num33;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            {
+                float inv_div = 1.0f / num33;
+                zx *= inv_div;
+                zy *= inv_div;
+            }
             zx *= 2.0f;
             zy *= 2.0f;
             npc->velocity.x += zx;
@@ -501,7 +555,7 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->collide_x) {
-        num = (!(npc->velocity.x < 0.0f)) ? (0.0f - fabsf(num)) : fabsf(num);
+        num = (!(npc->velocity.x < 0.0f)) ? tr_zero_minus_abs_f(num) : fabsf(num);
         npc->velocity.x *= -0.2f;
     }
 
@@ -518,19 +572,23 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 653) {
         float px;
         float py;
-        /* Lighting.AddLight is presentation. NPC.cs 33294. */
+        int lrc;
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
+        /* NPC.cs 33294. */
+        lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.6f, 0.3f, 0.1f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         px = npc->position.x;
         py = npc->position.y;
         if (tr_rng_next_max(&sim->main_rand, 60, 33295u) == 0) {
-            if (!dust_offscreen(sim, px, py)) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_065 Dust.NewDust NPC.cs 33296");
-            }
-            rc = dust_sentinel_write(sim, 0.0f, 0.0f);
+            /* Dust.NewDust(position, w, h, 6, 0, 0, 254); velocity *= 0f. */
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 6, 0.0f, 0.0f, 254, 0, 0,
+                                 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

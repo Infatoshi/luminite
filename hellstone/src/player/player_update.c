@@ -15,7 +15,10 @@
  * named phases player.UpdateDead and player.KillMe.
  */
 
+#include "terraria/checkpoint.h"
+#include "terraria/npc/combat.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
@@ -24,6 +27,123 @@
 #include "terraria/world/pressure_plate.h"
 
 #include <string.h>
+
+enum {
+    TR_PLAYER_HAIR_DYE_SITE = 20225u,
+    TR_PLAYER_STAR_CLOAK_SITE = 20444u
+};
+
+
+/* Item.TurnToAir(fullReset: false). Item.cs:50735. */
+static void purge_turn_to_air(tr_tick_item_t *it)
+{
+    it->type = 0;
+    it->stack = 0;
+    it->prefix = 0;
+    it->net_id = 0;
+    it->dye = 0;
+    it->shoot = 0;
+    it->mount_type = -1;
+    it->active = 0;
+}
+
+static tr_ck_value_t *purge_unwrap(tr_ck_value_t *v)
+{
+    while (v && v->kind == TR_CK_KIND_NULLABLE)
+        v = v->u.inner;
+    return v && v->kind == TR_CK_KIND_OBJECT ? v : NULL;
+}
+
+/* The 40-slot loop over Chest.item, Player.cs:25360-25393. */
+static int purge_container(tr_tick_sim_t *sim, tr_ck_value_t *box)
+{
+    tr_ck_value_t *items = box ? tr_ck_obj_field_fast(box, "item") : NULL;
+    int32_t k;
+    int rc;
+
+    if (!items || items->kind != TR_CK_KIND_ARRAY || items->n < 40)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PurgeDD2EnergyCrystals container Player.cs:25360");
+    for (k = 0; k < 40; k++) {
+        tr_ck_value_t *io = purge_unwrap(&items->u.seq.items[k]);
+        tr_tick_item_t it;
+
+        if (!io)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals chest item Player.cs:25360");
+        rc = tr_tick_sim_load_item_object(sim, io, &it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (it.stack > 0 && it.type == 3822) {
+            purge_turn_to_air(&it);
+            rc = tr_tick_sim_store_item_object(sim, &it, io);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Player.PurgeDD2EnergyCrystals. Player.cs:25343-25395: Etherian Mana
+ * (3822) in the trash, the mouse item, the inventory and the open bank or
+ * chest turns to air. Banks 1-3 read the player's pool object in the
+ * checkpoint tree; world chests go through the typed copy. */
+static int purge_dd2_energy_crystals(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
+{
+    tr_ck_value_t *trash = NULL;
+    int32_t k;
+    int rc;
+
+    if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count) {
+        tr_ck_value_t *ty;
+
+        trash = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], "trashItem"));
+        ty = trash ? tr_ck_obj_field_fast(trash, "type") : NULL;
+        if (!ty || ty->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals trashItem Player.cs:25345");
+        if (ty->u.i32 == 3822) {
+            tr_tick_item_t t;
+
+            rc = tr_tick_sim_load_item_object(sim, trash, &t);
+            if (rc != TR_TICK_OK)
+                return rc;
+            purge_turn_to_air(&t);
+            rc = tr_tick_sim_store_item_object(sim, &t, trash);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (sim->world.my_player == p->who_am_i && sim->world.mouse_item.type == 3822)
+        purge_turn_to_air(&sim->world.mouse_item);
+    for (k = 0; k < 59; k++) {
+        if (p->inventory[k].stack > 0 && p->inventory[k].type == 3822)
+            purge_turn_to_air(&p->inventory[k]);
+    }
+    if (p->chest == -5) {
+        for (k = 0; k < 40; k++) {
+            if (p->bank4_item[k].stack > 0 && p->bank4_item[k].type == 3822)
+                purge_turn_to_air(&p->bank4_item[k]);
+        }
+    } else if (p->chest == -2 || p->chest == -3 || p->chest == -4) {
+        tr_ck_value_t *box = NULL;
+        const char *name = p->chest == -2 ? "bank" : p->chest == -3 ? "bank2" : "bank3";
+
+        if (sim->ck && sim->ck->players.objects && slot >= 0 && slot < sim->player_count)
+            box = purge_unwrap(tr_ck_obj_field_fast(&sim->ck->players.objects[slot], name));
+        rc = purge_container(sim, box);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (p->chest > -1) {
+        /* World chest: the typed copy is the live state (chest lane);
+         * Player.chest selects Chest.item, Player.cs:25360-25393. Fails
+         * closed when the typed slot is missing. */
+        rc = tr_tick_sim_chest_purge_dd2(sim, p->chest);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -57,11 +177,55 @@ static void bits_set(tr_tick_bits_byte_t *b, int bit, int on)
 
 static int update_hair_dye_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.UpdateHairDyeDust Player.cs:20222. Team dye draws Main.rand. */
+    /* Player.UpdateHairDyeDust Player.cs:20222-20239. TeamDyeShaderIndex is
+     * ContentSamples.cs:24 GetShaderIdFromItemId(1984): hair shaders bind in
+     * DyeInitializer.cs:170-380 order and 1984 is the 9th BindShader call
+     * (HairShaderDataSet.cs:25 assigns ++_shaderDataCount), so the match is
+     * hairDye == 9. */
     if (sim->world.net_mode != 2 && !sim->world.game_paused && !p->dead
-        && !p->ghost && !p->stoned && !p->frozen && p->hair_dye > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateHairDyeDust hairDye Player.cs:20224");
+        && !p->ghost && !p->stoned && !p->frozen && p->hair_dye == 9) {
+        int rc;
+        if (tr_rng_next_max(&sim->main_rand, 45, TR_PLAYER_HAIR_DYE_SITE) == 0) {
+            int32_t type = tr_rng_next_range(&sim->main_rand, 139, 143,
+                                             TR_PLAYER_HAIR_DYE_SITE);
+            int32_t dslot = 6000;
+            float fx;
+            float fy;
+            rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, 8,
+                                 type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* Player.cs:20230-20238. */
+            fx = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_scale_velocity(sim, dslot, fx, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            fy = 1.0f + (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                                 TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_scale_velocity(sim, dslot, 1.0f, fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            fx = (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                          TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            fy = (float)tr_rng_next_range(&sim->main_rand, -50, 51,
+                                          TR_PLAYER_HAIR_DYE_SITE) * 0.01f;
+            rc = tr_npc_dust_add_velocity(sim, dslot, fx, fy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_add_velocity(sim, dslot, 0.0f, -1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_scale_mul(sim, dslot, 0.7f
+                + (float)tr_rng_next_range(&sim->main_rand, -30, 31,
+                                           TR_PLAYER_HAIR_DYE_SITE) * 0.01f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_dust_add_velocity(sim, dslot, p->velocity.x * 0.2f,
+                                          p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -131,25 +295,28 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->run_slowdown = 0.2f;
     p->acc_run_speed = p->max_run_speed;
     /* Player.cs:20270. Cart mounts skip clearing onWrongGround. */
-    if (p->mount.active && tr_mount_is_cart(p->mount.type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Cart onWrongGround Player.cs:20270");
-    }
-    p->on_wrong_ground = 0;
+    if (!p->mount.active || !tr_mount_is_cart(p->mount.type))
+        p->on_wrong_ground = 0;
 
     p->held_proj = -1;
     p->instant_movement_accumulated_this_frame.x = 0.0f;
     p->instant_movement_accumulated_this_frame.y = 0.0f;
-    if (p->portal_physics_time > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PortalPhysicsEnabled Player.cs:20275");
-    }
+    /* PortalPhysicsEnabled: _portalPhysicsTime > 0 && !mount.Active.
+     * Player.cs 2825-2831, 20275-20276. */
+    if (p->portal_physics_time > 0 && !p->mount.active)
+        p->max_fall_speed = 35.0f;
 
     if (p->shimmer_wet || p->shimmering) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED shimmer gravity Player.cs:20278");
-    }
-    if (p->wet) {
+        /* Player.cs:20278-20287. */
+        if (p->shimmering) {
+            p->gravity *= 0.9f;
+            p->max_fall_speed *= 0.9f;
+        } else {
+            p->gravity = 0.15f;
+            sim->world.player_jump_height = 23;
+            sim->world.player_jump_speed = 5.51f;
+        }
+    } else if (p->wet) {
         /* Player.cs:20289. Honey / merman / trident / water gravity. */
         if (p->honey_wet) {
             p->gravity = 0.1f;
@@ -158,8 +325,15 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
             p->gravity = 0.3f;
             p->max_fall_speed = 7.0f;
         } else if (p->trident && !p->lava_wet) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED trident wet gravity Player.cs:20298");
+            /* Player.cs:20298-20307. */
+            p->gravity = 0.25f;
+            p->max_fall_speed = 6.0f;
+            sim->world.player_jump_height = 25;
+            sim->world.player_jump_speed = 5.51f;
+            if (p->control_up) {
+                p->gravity = 0.1f;
+                p->max_fall_speed = 2.0f;
+            }
         } else {
             p->gravity = 0.2f;
             p->max_fall_speed = 5.0f;
@@ -173,26 +347,16 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->max_fall_speed += 0.01f;
 
     if (sim->world.my_player == i) {
-        if (sim->world.map_fullscreen) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED GamepadEnableGrappleCooldown Player.cs:20323");
-        }
-        if (p->quick_grapple_cooldown > 0)
+        if (sim->world.map_fullscreen)
+            p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown Player.cs:20130. */
+        else if (p->quick_grapple_cooldown > 0)
             p->quick_grapple_cooldown--;
 
-        /* TileObject.objectPreview.Reset TileObjectPreviewData.cs:138. */
-        sim->world.tile_object_object_preview.active = 0;
-        sim->world.tile_object_object_preview.coordinates.x = 0;
-        sim->world.tile_object_object_preview.coordinates.y = 0;
-        sim->world.tile_object_object_preview.object_start.x = 0;
-        sim->world.tile_object_object_preview.object_start.y = 0;
-        sim->world.tile_object_object_preview.percent_valid = 0.0f;
-        sim->world.tile_object_object_preview.type = 0;
-        sim->world.tile_object_object_preview.style = 0;
-        sim->world.tile_object_object_preview.alternate = -1;
-        sim->world.tile_object_object_preview.random = -1;
-        sim->world.tile_object_object_preview.size.x = 0;
-        sim->world.tile_object_object_preview.size.y = 0;
+        /* TileObject.objectPreview.Reset Player.cs:20327
+         * (TileObjectPreviewData.cs:138), _data included. */
+        rc = tr_player_object_preview_reset(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
 
         if (sim->world.dd2_event_downed_invasion_t1
             || sim->world.dd2_event_downed_invasion_t2
@@ -203,8 +367,22 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (sim->world.npc_free_cake) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NPC.freeCake talkNPC Player.cs:20334");
+        /* Player.cs 20334-20338: a talk with the Party Girl hands out a
+         * Slice of Cake (3750). talkNPC lives in sim->player_talk_npc
+         * (schema-skipped). */
+        int32_t who = p->who_am_i >= 0 && p->who_am_i < TR_TICK_SIM_PLAYER_CAP
+            ? sim->player_talk_npc[p->who_am_i] : -1;
+        if (who >= 0 && who < TR_TICK_SIM_NPC_CAP && sim->npcs[who].type == 208) {
+            int32_t new_slot = 400;
+            sim->world.npc_free_cake = 0;
+            if (sim->world.net_mode != 1) {
+                rc = tr_item_new_item(sim, (int32_t)p->position.x,
+                                      (int32_t)p->position.y, p->width, p->height,
+                                      3750, 1, 0, &new_slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
 
     if (p->emote_time > 0)
@@ -229,19 +407,29 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
 
     /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is mount.HeightBoost
      * when mount.Active (Player.cs:2260). */
-    if (p->portable_stool_info.is_in_use) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ResizeHitbox portable stool Player.cs:23809");
-    }
     if (p->mount.active && !tr_mount_supported(p->mount.type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ResizeHitbox mount type %d Player.cs:23809",
                                 (int)p->mount.type);
     }
     p->position.y += (float)p->height;
-    p->height = 42 + tr_mount_height_boost(p);
+    /* HeightOffsetBoost Player.cs:2260: the mount, else the stool in use. */
+    p->height = 42 + (p->mount.active ? tr_mount_height_boost(p)
+                      : (p->portable_stool_info.is_in_use
+                             ? p->portable_stool_info.height_boost : 0));
     p->position.y -= (float)p->height;
-    /* mount.Type == 0 Lighting.AddLight Player.cs:20365 is presentation. */
+    if (p->mount.active && p->mount.type == 0) {
+        /* Player.cs:20365-20370. */
+        int32_t num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16;
+        int32_t lj = (int32_t)(p->position.y + (float)(p->height / 2) - 14.0f) / 16;
+        int rcl = tr_light_add(sim, num, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl == TR_TICK_OK)
+            rcl = tr_light_add(sim, num + p->direction, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl == TR_TICK_OK)
+            rcl = tr_light_add(sim, num + p->direction * 2, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl != TR_TICK_OK)
+            return rcl;
+    }
 
     p->out_of_range = 0;
     if (p->who_am_i != sim->world.my_player) {
@@ -267,9 +455,17 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (i == sim->world.my_player) {
-        /* HasItem(4131): inventory is unbound. Copper loadout has no void
-         * bag, so IsVoidVaultEnabled stays false. Player.cs:20412. */
-        bits_set(&p->void_vault_info, 0, 0);
+        /* IsVoidVaultEnabled = HasItem(4131) Player.cs:20412; HasItem
+         * Player.cs:46199 scans inventory[0..57]. */
+        int32_t vb;
+        int has = 0;
+        for (vb = 0; vb < 58; vb++) {
+            if (p->inventory[vb].type == 4131 && p->inventory[vb].stack > 0) {
+                has = 1;
+                break;
+            }
+        }
+        bits_set(&p->void_vault_info, 0, has);
     }
 
     if (p->chat_overhead.time_left > 0)
@@ -310,8 +506,42 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         p->titanium_storm_cooldown--;
 
     if (p->star_cloak_cooldown > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED starCloakCooldown Main.rand Player.cs:20444");
+        /* Player.cs:20440-20458. The Next(5) dust gate and the two
+         * NewDustDirect calls (Next(20,26) scale before each NewDust). The
+         * trailing PlaySound(25) is presentation. */
+        p->star_cloak_cooldown--;
+        if (tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_STAR_CLOAK_SITE) == 0) {
+            int k;
+            for (k = 0; k < 2; k++) {
+                float scale = (float)tr_rng_next_range(&sim->main_rand, 20, 26,
+                                                       TR_PLAYER_STAR_CLOAK_SITE) * 0.1f;
+                float vx;
+                float vy;
+                int32_t dslot = 6000;
+                rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width,
+                                     p->height, 45, 0.0f, 0.0f, 255, 0, 0, 0, 0,
+                                     scale, &dslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* NewDustDirect velocity NaN guard never fires. */
+                rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                /* velocity.X = 0f; velocity.Y -= 0.5f. */
+                rc = tr_npc_dust_get_vec2(sim, dslot, "velocity", &vx, &vy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy - 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
 
     p->time_since_last_immune_get++;
@@ -344,11 +574,22 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         return rc;
     p->who_am_i = i;
     if (p->who_am_i == sim->world.my_player) {
-        /* PurgeDD2EnergyCrystals / TryPortalJumping / doorHelper skipped
-         * when those systems are inactive. Player.cs:20489. */
-        if (sim->world.dd2_event_ongoing) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:20490");
+        /* Player.cs:20489-20490. */
+        if (!sim->world.dd2_event_ongoing) {
+            rc = purge_dd2_energy_crystals(sim, p, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* TryPortalJumping Player.cs:20492 (npc-combat lane, portal.c). */
+        rc = tr_projectile_portal_try_player(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* doorHelper.Update Player.cs:20494, in-world ticks only (the
+         * isolated step fixtures carry no door state). */
+        if (sim->in_world_tick) {
+            rc = tr_player_door_helper_update(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 

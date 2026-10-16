@@ -1,5 +1,6 @@
 #include "terraria/tick_driver.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -80,7 +81,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
      TR_TICK_PHASE_BODY, phase_npc_wrap},
     {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
-     TR_TICK_PHASE_BODY, tr_tick_phase_gore},
+     TR_TICK_PHASE_BODY, tr_npc_gore_update},
     {"projectile", "projectile[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PROJECTILES,
      TR_TICK_PHASE_BODY, phase_projectile_wrap},
     {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
@@ -359,6 +360,7 @@ int tr_tick_phase_run(tr_tick_sim_t *sim, const char *name, int32_t slot)
 {
     const tr_tick_phase_info_t *info = NULL;
     int32_t resolved = TR_TICK_SLOT_NONE;
+    int err_before;
     int rc = tr_tick_phase_resolve(name, slot, &info, &resolved);
     if (rc != TR_TICK_OK) {
         if (sim && sim->err[0] == 0) {
@@ -381,5 +383,17 @@ int tr_tick_phase_run(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return TR_TICK_ERR_UNIMPLEMENTED;
     }
     if (!sim) return TR_TICK_ERR_ARG;
-    return info->fn(sim, resolved);
+    err_before = sim->err[0] != 0;
+    rc = info->fn(sim, resolved);
+    /* tr_tick_sim_fail records its message and returns the code; a phase
+     * that comes back OK with a new message set dropped a failure somewhere
+     * below it. Stop rather than carry on from a half-done step. */
+    if (rc == TR_TICK_OK && !err_before && sim->err[0] != 0) {
+        size_t n = strlen(sim->err);
+        static const char k_tag[] = " (failure dropped by a caller)";
+        if (n + sizeof(k_tag) <= sizeof(sim->err))
+            memcpy(sim->err + n, k_tag, sizeof(k_tag));
+        return TR_TICK_ERR_STATE;
+    }
+    return rc;
 }

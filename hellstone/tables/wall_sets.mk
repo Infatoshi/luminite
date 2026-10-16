@@ -33,8 +33,14 @@ tables-wall_sets-gen: $(WALL_SETS_GEN) tools/tables/gen_common.py
 	@mkdir -p src/tables include/terraria/tables
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(WALL_SETS_GEN) --dump $(WALL_SETS_DUMP)
 
-$(WALL_SETS_C) $(WALL_SETS_H) $(WALL_SETS_DUMP_SRC): tables-wall_sets-gen
-	@test -f $@
+# Outputs follow a stamp so a no-op make does not rerun the generator.
+$(OUT)/stamps/tables-wall_sets.gen: $(WALL_SETS_GEN) tools/tables/gen_common.py $(WALL_SETS_DUMP) tools/tables/tablegen.py
+	@mkdir -p src/tables include/terraria/tables
+	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(WALL_SETS_GEN) --dump $(WALL_SETS_DUMP)
+	@mkdir -p $(@D) && touch $@
+
+$(WALL_SETS_C) $(WALL_SETS_H) $(WALL_SETS_DUMP_SRC): $(OUT)/stamps/tables-wall_sets.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-wall_sets.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(WALL_SETS_DUMP_BIN): $(WALL_SETS_DUMP_SRC) $(WALL_SETS_C) $(WALL_SETS_H) $(LIB)
 	@mkdir -p $(OUT)

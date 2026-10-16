@@ -8,6 +8,7 @@
  * PullBobber 42930, HackHoldStyles 43210, fishing cursor 35571.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/player/fishing.h"
 
 #include "terraria/item/item.h"
@@ -541,7 +542,7 @@ static int roll_item_drop(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
     static const int32_t lava_hm[] = { 4819, 4820, 4872, 2331 };
     static const int32_t lava_pre[] = { 4819, 4820, 4872 };
 
-    /* Projectile.FishingCheck_RollItemDrop Projectile.cs 15484. */
+    /* Projectile.FishingCheck_RollItemDrop Projectile.cs 15484-15871. */
     flag = zone_bit(pl->zone1, 1);
     flag2 = zone_bit(pl->zone1, 6);
     flag3 = zone_bit(pl->zone1, 4);
@@ -1386,7 +1387,12 @@ int tr_player_fishing_bobber_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->local_ai[1] = 0.0f;
         if (!proj->lava_wet && !proj->honey_wet) {
             /* AI_061_FishingBobber_DoASplash: Dust + PlaySound. Dust.NewDust
-             * screen-culls before RNG; SoundEngine is skipped under dedServ. */
+             * culls off screen before RNG; on screen fails closed. */
+            int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                    proj->width, proj->height, 128,
+                                                    "AI_061 DoASplash Projectile.cs 38108");
+            if (rc_dc != TR_TICK_OK)
+                return rc_dc;
         }
     }
     if (proj->ai[0] >= 1.0f) {
@@ -1543,7 +1549,7 @@ int tr_player_fishing_bobber_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
+int tr_npc_lady_bug_killed(tr_tick_sim_t *sim, float pos_x, float pos_y, int gold)
 {
     tr_tick_player_t *me;
     float vx;
@@ -1564,10 +1570,8 @@ static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
     me = &sim->players[sim->world.my_player];
     if (!me->active || me->dead)
         return TR_TICK_OK;
-    vx = (p->position.x + (float)p->width * 0.5f)
-        - (me->position.x + (float)me->width * 0.5f);
-    vy = (p->position.y + (float)p->height * 0.5f)
-        - (me->position.y + (float)me->height * 0.5f);
+    vx = pos_x - (me->position.x + (float)(me->width / 2));
+    vy = pos_y - (me->position.y + (float)(me->height / 2));
     len = (float)sqrt((double)(vx * vx + vy * vy));
     if (len < (float)range) {
         if (len < 100.0f) {
@@ -1585,6 +1589,12 @@ static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
         }
     }
     return TR_TICK_OK;
+}
+
+static int lady_bug_killed(tr_tick_sim_t *sim, tr_tick_player_t *p, int gold)
+{
+    return tr_npc_lady_bug_killed(sim, p->position.x + (float)(p->width / 2),
+                                  p->position.y + (float)(p->height / 2), gold);
 }
 
 static int pick_and_consume_bait(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1837,27 +1847,3 @@ int tr_player_fishing_cursor_icon(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-int tr_player_fishing_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                       const tr_tick_item_t *sitem,
-                                       float mount_offset)
-{
-    /* ItemCheck_ApplyHoldStyle_Inner holdStyle 1 under Main.dedServ.
-     * Player.cs 41503-41662. */
-    if (sitem->hold_style != 1 || p->pulley)
-        return TR_TICK_OK;
-    if (!sim->world.ded_serv)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyHoldStyle client Player.cs:41507");
-    p->item_location.x = p->position.x + (float)p->width * 0.5f
-        + 20.0f * (float)p->direction;
-    p->item_location.y = p->position.y + 24.0f + mount_offset;
-    if (sitem->fishing_pole > 0)
-        p->item_location.y += 4.0f;
-    p->item_rotation = 0.0f;
-    if (p->grav_dir == -1.0f) {
-        p->item_rotation = 0.0f - p->item_rotation;
-        p->item_location.y = p->position.y + (float)p->height
-            + (p->position.y - p->item_location.y) + mount_offset;
-    }
-    return TR_TICK_OK;
-}

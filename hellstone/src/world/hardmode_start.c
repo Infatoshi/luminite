@@ -144,6 +144,8 @@ static const struct hm_fb k_wall_fb[] = {
     { 303, 215, 0, 255, 255 }
 };
 
+/* Scratch for one SpreadWall/hardmode shape walk: s_qn, s_sn and s_hused
+ * are reset before each use (lines below), so nothing carries between calls. */
 static int32_t s_qx[HM_QCAP];
 static int32_t s_qy[HM_QCAP];
 static int32_t s_qh;

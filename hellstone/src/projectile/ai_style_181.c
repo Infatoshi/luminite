@@ -13,6 +13,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -25,149 +26,6 @@
 int tr_projectile_style181_supported_type(int32_t type)
 {
     return type == 932;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_pos_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for dummy write Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int require_culled(tr_tick_sim_t *sim, float x, float y, uint32_t site)
-{
-    if (dust_pos_on_screen(sim, x, y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented style 181 Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int dust_set_f32(tr_ck_value_t *slot, const char *name, float s)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 = s;
-    return 0;
-}
-
-static int dust_mul_f32(tr_ck_value_t *slot, const char *name, float s)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, name);
-    if (!v || v->kind != TR_CK_KIND_F32)
-        return -1;
-    v->u.f32 *= s;
-    return 0;
-}
-
-static int dust_set_pos(tr_ck_value_t *slot, float x, float y)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x = x;
-    v->u.vec2.y = y;
-    return 0;
-}
-
-static int dust_mul_vel(tr_ck_value_t *slot, float s)
-{
-    tr_ck_value_t *v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return -1;
-    v->u.vec2.x *= s;
-    v->u.vec2.y *= s;
-    return 0;
-}
-
-static int dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
-                          uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
 }
 
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
@@ -376,13 +234,6 @@ static int fairy_queen_weapons_color(tr_tick_sim_t *sim,
     return TR_TICK_OK;
 }
 
-static int dummy_fail(tr_tick_sim_t *sim, const char *field, uint32_t site)
-{
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                            "Main.dust[6000].%s Projectile.cs %u", field,
-                            (unsigned)site);
-}
-
 int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     float lerp;
@@ -390,7 +241,6 @@ int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float cx;
     float cy;
     int rc;
-    tr_ck_value_t *slot;
     color_t col;
     float lerp_white;
 
@@ -416,32 +266,45 @@ int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     cx = proj->position.x + (float)(proj->width / 2);
     cy = proj->position.y + (float)(proj->height / 2);
-    rc = require_culled(sim, cx, cy, 30515u);
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = dust_dummy(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    /* NewDustPerfect: position = Center. Dust.cs 100-101. */
-    if (dust_set_pos(slot, cx, cy) != 0)
-        return dummy_fail(sim, "position", 30515u);
-    if (dust_set_f32(slot, "fadeIn", 1.0f) != 0)
-        return dummy_fail(sim, "fadeIn", 30516u);
-    if (dust_set_bool(slot, "noGravity", 1) != 0)
-        return dummy_fail(sim, "noGravity", 30517u);
-    if (dust_set_i32(slot, "alpha", 100) != 0)
-        return dummy_fail(sim, "alpha", 30518u);
-    lerp_white = rng_next_float(sim, 30519u) * 0.4f;
-    rc = fairy_queen_weapons_color(sim, proj, 1.0f, lerp_white, &col);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (dust_set_color(slot, col.r, col.g, col.b, col.a) != 0)
-        return dummy_fail(sim, "color", 30519u);
-    if (dust_set_bool(slot, "noLightEmittence", 1) != 0)
-        return dummy_fail(sim, "noLightEmittence", 30520u);
-    if (dust_mul_f32(slot, "scale", 1.5f) != 0)
-        return dummy_fail(sim, "scale", 30521u);
+    {
+        int32_t ds = 6000;
+
+        /* NewDustPerfect(Center, 267). Dust.cs 98-106. */
+        rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 267, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc != TR_TICK_OK)
+            return rc;
+        lerp_white = rng_next_float(sim, 30519u) * 0.4f;
+        rc = fairy_queen_weapons_color(sim, proj, 1.0f, lerp_white, &col);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_color(sim, ds, "color", col.r, col.g, col.b, col.a);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 1.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
+}
+
+static int clone_finish(tr_tick_sim_t *sim, int32_t cl)
+{
+    /* scale /= 2f; fadeIn *= 0.85f; color = white. Projectile.cs 50918-50921. */
+    tr_tick_dust_t *obj = tr_npc_dust_obj(sim, cl);
+
+    if (!obj)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust", (int)cl);
+    obj->scale /= 2.0f;
+    obj->fade_in *= 0.85f;
+    return tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
 }
 
 int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
@@ -451,7 +314,6 @@ int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
     int rc;
     int32_t num21;
     int32_t trail_len;
-    tr_ck_value_t *slot;
     float num24;
 
     if (!sim || !proj)
@@ -466,7 +328,7 @@ int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
     rc = fairy_queen_weapons_color(sim, proj, 1.0f, 0.0f, &col);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)col;
+
     (void)rng_next_float(sim, 50892u);
 
     trail_len = 10;
@@ -488,25 +350,39 @@ int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
             num22 -= 2;
         /* DirectionTo(target).SafeNormalize is discarded. Projectile.cs 50904. */
         for (num24 = 0.0f; num24 < (float)num22; num24 += 1.0f) {
-            rc = require_culled(sim, vx, vy, 50907u);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, vx, vy, proj->width, proj->height, 267, 0.0f, 0.0f, 0,
+                                 col.r, col.g, col.b, col.a, 1.0f, &ds);
+            if (rc == TR_TICK_OK) {
+                float k = rng_next_float(sim, 50909u) * 0.8f;
+
+                rc = tr_npc_dust_scale_velocity(sim, ds, k, k);
+            }
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = dust_dummy(sim, &slot);
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.9f + rng_next_float(sim, 50911u) * 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         rng_next_float(sim, 50912u) * 1.2f * num23);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, num23);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (dust_mul_vel(slot, rng_next_float(sim, 50909u) * 0.8f) != 0)
-                return dummy_fail(sim, "velocity", 50909u);
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", 50910u);
-            if (dust_set_f32(slot, "scale",
-                             0.9f + rng_next_float(sim, 50911u) * 1.2f) != 0)
-                return dummy_fail(sim, "scale", 50911u);
-            if (dust_set_f32(slot, "fadeIn",
-                             rng_next_float(sim, 50912u) * 1.2f * num23) != 0)
-                return dummy_fail(sim, "fadeIn", 50912u);
-            if (dust_mul_f32(slot, "scale", num23) != 0)
-                return dummy_fail(sim, "scale", 50914u);
-            /* num25 == 6000: CloneDust skipped. Projectile.cs 50915. */
+            if (ds != 6000) {
+                /* Dust.CloneDust, then scale /= 2, fadeIn *= 0.85, white.
+                 * Projectile.cs 50915-50922. */
+                int32_t cl = ds;
+
+                rc = tr_npc_dust_clone(sim, ds, &cl);
+                if (rc == TR_TICK_OK)
+                    rc = clone_finish(sim, cl);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     return TR_TICK_OK;

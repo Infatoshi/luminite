@@ -294,8 +294,16 @@ static int style68_fly(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (sim->world.net_mode != 1) {
                 if ((npc->type == 363 || npc->type == 365
                      || npc->type == 603 || npc->type == 609) && !npc->wet) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented Transform type-1 NPC.cs 25151");
+                    /* A flying bird lands: Transform(type - 1). NPC.cs 25151-25157. */
+                    int32_t dir = npc->direction;
+                    int trc = tr_npc_transform(sim, npc, npc->type - 1);
+                    if (trc == TR_TICK_OK)
+                        trc = tr_npc_target_closest(sim, npc, 1);
+                    if (trc != TR_TICK_OK)
+                        return trc;
+                    npc->direction = dir;
+                    npc->ai[0] = 0.0f;
+                    npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 200, 25157u));
                 }
                 npc->net_update = 1;
             }
@@ -417,10 +425,12 @@ int tr_npc_find_frame_style68(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type != 363 && type != 365 && type != 603 && type != 609) {

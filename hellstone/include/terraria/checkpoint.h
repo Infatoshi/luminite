@@ -97,6 +97,7 @@ typedef struct {
     uint8_t *base;
     size_t cap;
     size_t used;
+    size_t high; /* largest used since init: the bytes a reuse must re-zero */
 } tr_ck_arena_t;
 
 typedef struct tr_ck_value tr_ck_value_t;
@@ -267,5 +268,17 @@ int tr_ck_test_decode_value(const uint8_t *data, size_t size,
                             tr_ck_arena_t *arena, int expected_kind,
                             const char *expected_clr, char *err, size_t err_cap);
 #endif
+
+/* Field of a checkpoint object by name: the first field whose name equals
+ * name, or NULL (also for a non-object). Same result as a linear strcmp scan;
+ * a per-thread cache keyed by (object type, name) remembers the index, valid
+ * because objects of one wire type share the schema layout's interned field
+ * names in layout order. name should be a string literal (keyed by pointer;
+ * any other pointer only costs a cache slot). */
+tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name);
+/* Section field by name: the first field named name, or NULL. Same result as
+ * a linear strcmp scan; cached per (section, name) and verified by the name
+ * pointer at the cached index. */
+tr_ck_field_t *tr_ck_section_field_fast(tr_ck_section_t *sec, const char *name);
 
 #endif

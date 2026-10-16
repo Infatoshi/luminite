@@ -28,12 +28,8 @@ int tr_npc_style91_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static void fill_can_hit(tr_tick_sim_t *sim, tr_collision_query_t *cq)
@@ -75,7 +71,7 @@ static float entity_center_y(float pos_y, int32_t height)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length: Sqrt((double)X * (double)X + (double)Y * (double)Y). */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static void vec2_normalize(float x, float y, float *out_x, float *out_y)
@@ -418,10 +414,12 @@ int tr_npc_find_frame_style91(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 483) {
         npc->position.x -= npc->net_offset.x;

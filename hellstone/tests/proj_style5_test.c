@@ -24,9 +24,9 @@ int main(void)
     check(tr_projectile_style5_supported_type(12), "falling star");
     check(!tr_projectile_style5_supported_type(0), "type 0 closed");
     check(!tr_projectile_style5_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style5_supported_type(92), "type 92 closed");
-    check(!tr_projectile_style5_supported_type(503), "type 503 closed");
-    check(!tr_projectile_style5_supported_type(955), "type 955 closed");
+    check(tr_projectile_style5_supported_type(92), "holy arrow star");
+    check(tr_projectile_style5_supported_type(503), "type 503 open");
+    check(tr_projectile_style5_supported_type(955), "type 955 open");
     check(!tr_projectile_style5_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

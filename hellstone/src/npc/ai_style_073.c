@@ -5,7 +5,10 @@
  * Dust.NewDust is culled off-screen under netMode 0 (Dust.cs 144-165);
  * Lighting.AddLight is presentation. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -32,12 +35,8 @@ int tr_npc_style73_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -66,12 +65,12 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
     return npc->type;
 }
 
+/* Item.NPCtoBanner. Item.cs 1897-2640. Full switch lives in loot.c
+ * (tr_item_npc_to_banner): named negative ids, table for vanilla ids,
+ * default 0. */
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner. Item.cs 2274-2275. Type 387 -> 144. */
-    if (id == 387)
-        return 144;
-    return -1;
+    return tr_item_npc_to_banner(id);
 }
 
 static int32_t attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
@@ -101,116 +100,34 @@ static int vec2_has_nans(float x, float y)
     return 0;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t *out_index)
+
+
+static void dust_set_bool(tr_tick_dust_t *slot, const char *name, uint8_t v)
 {
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 25481");
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
+    if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v;
 }
 
-static void dust_set_position(tr_ck_value_t *slot, float x, float y)
+static void dust_set_position(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->position_x = x;
+    slot->position_y = y;
 }
 
-static void dust_set_velocity(tr_ck_value_t *slot, float x, float y)
+static void dust_set_velocity(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->velocity_x = x;
+    slot->velocity_y = y;
 }
 
 static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
@@ -218,20 +135,19 @@ static int write_culled_dust(tr_tick_sim_t *sim, float center_x, float center_y,
 {
     int32_t idx;
     int rc;
-    tr_ck_value_t *slot;
+    tr_tick_dust_t *slot;
 
-    /* NewDust Position is Center. NPC.cs 25481 / 25486. Callers still write
-     * Main.dust[6000] after a culled return. */
-    rc = dust_new_culled(sim, center_x, center_y, &idx);
+    /* NewDust(Center, 0, 0, 226, 0, 0, 100, default, 0.5f). NPC.cs 25481 /
+     * 25486; the writes land on the returned dust (6000 when culled). */
+    idx = 6000;
+    rc = tr_npc_dust_new(sim, center_x, center_y, 0, 0, 226, 0.0f, 0.0f, 100, 0, 0,
+                         0, 0, 0.5f, &idx);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    slot = tr_npc_dust_obj(sim, idx);
     dust_set_bool(slot, "noGravity", 1u);
     dust_set_position(slot, pos_x, pos_y);
     dust_set_velocity(slot, 0.0f, 0.0f);
-    (void)idx;
     return TR_TICK_OK;
 }
 
@@ -407,14 +323,19 @@ int tr_npc_ai_style_073(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             rc = spawn_in_dust(sim, npc, num1071);
             if (rc != TR_TICK_OK)
                 return rc;
-            /* Lighting.AddLight is presentation. NPC.cs 25492. */
-            return TR_TICK_OK;
+            /* NPC.cs 25492. */
+            return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + - 10.0f) / 16, 0.1f * num1071, 0.5f * num1071, 0.7f * num1071);
         }
         if (npc->ai[1] == num1068) {
             npc->ai[1] += 1.0f;
             npc->net_update = 1;
         }
-        /* Lighting.AddLight is presentation. NPC.cs 25501. */
+        {
+            /* NPC.cs 25501. */
+            int lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + - 10.0f) / 16, 0.1f, 0.5f, 0.7f);
+            if (lrc != TR_TICK_OK)
+                return lrc;
+        }
         npc->dont_take_damage = 0;
     }
 
@@ -445,10 +366,12 @@ int tr_npc_find_frame_style73(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 387) {
         npc->position.x -= npc->net_offset.x;

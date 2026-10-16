@@ -5,6 +5,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
 
 #include <math.h>
 
@@ -48,9 +49,22 @@ int tr_npc_ai_style_023(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=23 NPC.cs 17255",
                                 (int)type);
 
-    /* NPC.cs 17256-17257. Lighting.AddLight is presentation. NPC.cs 17258-17263. */
+    /* NPC.cs 17256-17263. */
     npc->no_gravity = 1;
     npc->no_tile_collide = 1;
+    {
+        int32_t lx = (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f);
+        int32_t ly = (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f);
+        int lrc;
+        if (type == 83)
+            lrc = tr_light_add(sim, lx, ly, 0.2f, 0.05f, 0.3f);
+        else if (type == 179)
+            lrc = tr_light_add(sim, lx, ly, 0.3f, 0.15f, 0.05f);
+        else
+            lrc = tr_light_add(sim, lx, ly, 0.05f, 0.2f, 0.3f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     need_target = 0;
     ti = npc->target;
@@ -144,10 +158,12 @@ int tr_npc_find_frame_style23(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style23_supported_type(type)) {

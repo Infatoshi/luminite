@@ -7,6 +7,8 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 
 #include <math.h>
 
@@ -152,8 +154,23 @@ int tr_npc_ai_style_010(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             return TR_TICK_OK;
         }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_010 type 289 projectile NPC.cs 14454");
+        if (npc->ai[2] > 40.0f)
+            npc->ai[3] = 0.0f;
+        if (sim->world.net_mode != 1 && npc->ai[2] == 20.0f) {
+            /* Shadowflame bolt 299. NPC.cs 14457-14465 (critters lane). */
+            int32_t slot = -1;
+            num142 = 6.0f / num142;
+            num140 *= num142;
+            num141 *= num142;
+            rc = tr_projectile_new(sim, vector18_x, vector18_y, num140, num141, 299, 25, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     npc->ai[2] = 0.0f;
     npc->ai[3] = 0.0f;
@@ -170,10 +187,12 @@ int tr_npc_find_frame_style10(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 34) {

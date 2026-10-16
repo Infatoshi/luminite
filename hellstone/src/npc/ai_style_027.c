@@ -2,8 +2,8 @@
  * Oracle: NPC.cs 17557-17902. Census type 113. Unknown types fail closed.
  * FindFrame shares the type 113/114 case at NPC.cs 55820-55836.
  * Eye (114) and Hungry (115) NewNPC on the first tick; leech, expert
- * Hungry, getGoodWorld Fire Imp, and dead-player despawn stay fail-closed
- * until a fixture reaches them. */
+ * Hungry, and dead-player despawn stay fail-closed until a fixture
+ * reaches them. */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -31,12 +31,8 @@ int tr_npc_style27_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -44,6 +40,34 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
         return NULL;
     return &sim->players[i];
+}
+
+static float npc_center_x(const tr_tick_npc_t *npc)
+{
+    /* Entity.Center. Entity.cs 75-77. width/2 is integer division. */
+    return npc->position.x + (float)(npc->width / 2);
+}
+
+static float npc_center_y(const tr_tick_npc_t *npc)
+{
+    /* Entity.Center. Entity.cs 75-77. */
+    return npc->position.y + (float)(npc->height / 2);
+}
+
+static int32_t count_npcs_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.CountNPCS. NPC.cs 58955-58965. */
+    int32_t n = 0;
+    int32_t i;
+    int32_t cap = sim->npc_count;
+
+    if (cap > 200)
+        cap = 200;
+    for (i = 0; i < 200 && i < cap && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            n++;
+    }
+    return n;
 }
 
 static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
@@ -309,9 +333,46 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         sim->world.wof_draw_area_top = -1;
     }
 
-    if (sim->world.get_good_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented getGoodWorld Fire Imp spawn NPC.cs 17568");
+    /* NPC.cs 17568-17594. For-the-worthy Fire Imp spawn while the Wall
+     * walks. Main.rand gates before the CountNPCS check (short-circuit). */
+    if (sim->world.get_good_world && sim->world.net_mode != 1
+        && tr_rng_next_max(&sim->main_rand, 180, 17568u) == 0
+        && count_npcs_type(sim, 24) < 4) {
+        int32_t num350;
+        for (num350 = 0; num350 < 1; num350++) {
+            int32_t num352;
+            for (num352 = 0; num352 < 1000; num352++) {
+                int32_t num353 = tr_f32_to_i32(npc_center_x(npc) / 16.0f);
+                int32_t num354 = tr_f32_to_i32(npc_center_y(npc) / 16.0f);
+                if (npc->target >= 0) {
+                    tr_tick_player_t *tpl = player_at(sim, npc->target);
+                    if (tpl) {
+                        num353 = tr_f32_to_i32((tpl->position.x
+                                                + (float)(tpl->width / 2)) / 16.0f);
+                        num354 = tr_f32_to_i32((tpl->position.y
+                                                + (float)(tpl->height / 2)) / 16.0f);
+                    }
+                }
+
+                num353 += tr_rng_next_range(&sim->main_rand, -50, 51, 17580u);
+                num354 += tr_rng_next_range(&sim->main_rand, -50, 51, 17581u);
+                while (num354 < max_y - 10
+                       && !worldgen_solid_tile(sim, num353, num354))
+                    num354++;
+
+                num354--;
+                if (!worldgen_solid_tile(sim, num353, num354)) {
+                    int32_t num355 = -1;
+                    int rc2 = tr_npc_new(sim, num353 * 16 + 8, num354 * 16, 24, 0,
+                                         0.0f, 0.0f, 0.0f, 0.0f, 255, &num355);
+                    if (rc2 != TR_TICK_OK)
+                        return rc2;
+                    (void)num355; /* netMode 2 has no send in the tick sim. */
+                    break;
+                }
+            }
+        }
+    }
 
     npc->ai[1] += 1.0f;
     if (npc->ai[2] == 0.0f) {
@@ -323,9 +384,31 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[2] = 1.0f;
     }
 
-    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 leech spawn NPC.cs 17609");
+    if (npc->ai[2] > 0.0f && npc->ai[1] > 60.0f) {
+        /* Leech burst. NPC.cs 17608-17622: up to 3 (4 under 30% life)
+         * leeches while fewer than 10 are alive. */
+        int32_t num357 = 3, k, cnt = 0, slot = -1;
+
+        if ((double)npc->life < (double)npc->life_max * 0.3)
+            num357++;
+        npc->ai[2] += 1.0f;
+        npc->ai[1] = 0.0f;
+        if (npc->ai[2] > (float)num357)
+            npc->ai[2] = 0.0f;
+        for (k = 0; k < 200 && k < sim->npc_count; k++)
+            if (sim->npcs[k].active && sim->npcs[k].type == 117)
+                cnt++;
+        if (sim->world.net_mode != 1 && cnt < 10) {
+            int lrc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                 tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) + 20.0f),
+                                 117, 1, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+
+            if (lrc != TR_TICK_OK)
+                return lrc;
+            if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP && slot < sim->npc_count)
+                sim->npcs[slot].velocity.x = (float)(npc->direction * 8);
+        }
+    }
 
     /* NPC.cs 17625-17629. Next(1000) is always drawn; PlaySound is presentation. */
     npc->local_ai[3] += 1.0f;
@@ -462,9 +545,17 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         pl = player_at(sim, npc->target);
         if (!pl)
             pl = player_at(sim, 0);
-        if (pl && pl->dead)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_027 dead-player direction NPC.cs 17773");
+        if (pl && pl->dead) {
+            /* NPC.cs 17773-17786. The loop reads Main.player[target] each
+             * pass, so it reduces to that one player when active. */
+            int32_t num371 = 0;
+            if (pl->active) {
+                float ncx = npc->position.x + (float)(npc->width / 2);
+                float pcx = pl->position.x + (float)(pl->width / 2);
+                num371 = (ncx < pcx) ? 1 : -1;
+            }
+            npc->direction = num371;
+        }
         npc->velocity.x = (float)npc->direction;
     }
 
@@ -494,11 +585,16 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                     "AI_027 missing player after WOF NPC.cs 17802");
     }
 
-    if (pl->dead)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 dead-player despawn NPC.cs 17805");
-    /* NPC.cs 17818. Alive: decay the despawn timer. */
-    {
+    if (pl->dead) {
+        /* NPC.cs 17805-17815. Sound is presentation. */
+        npc->local_ai[1] += 1.0f / 180.0f;
+        if (npc->local_ai[1] >= 1.0f) {
+            npc->life = 0;
+            npc->active = 0;
+            return TR_TICK_OK;
+        }
+    } else {
+        /* NPC.cs 17818. Alive: decay the despawn timer. */
         float clamped = npc->local_ai[1] - 1.0f / 30.0f;
         if (clamped < 0.0f)
             clamped = 0.0f;
@@ -532,9 +628,58 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = 0.0f;
     }
 
-    if (expert_mode(sim) && sim->world.net_mode != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 expert Hungry spawn NPC.cs 17842");
+    if (expert_mode(sim) && sim->world.net_mode != 1) {
+        /* Expert extra Hungry 115. NPC.cs 17842-17887. */
+        int32_t num378 = (int32_t)(1.0f + (float)npc->life / (float)npc->life_max * 10.0f);
+
+        num378 *= num378;
+        if (num378 < 400)
+            num378 = (num378 * 19 + 400) / 20;
+        if (num378 < 60)
+            num378 = (num378 * 3 + 60) / 4;
+        if (num378 < 20)
+            num378 = (num378 + 20) / 2;
+        num378 = (int32_t)((double)num378 * 0.7);
+        if (tr_rng_next_max(&sim->main_rand, num378, 17856u) == 0) {
+            float arr[10];
+            int32_t num379 = 0, k, max_value;
+
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                if (num379 < 10 && sim->npcs[k].active && sim->npcs[k].type == 115)
+                    arr[num379++] = sim->npcs[k].ai[0];
+            }
+            max_value = 1 + num379 * 2;
+            if (num379 < 10 && tr_rng_next_max(&sim->main_rand, max_value, 17866u) <= 1) {
+                int32_t num381 = -1, it;
+
+                for (it = 0; it < 1000; it++) {
+                    int32_t num383 = tr_rng_next_max(&sim->main_rand, 10, 17869u);
+                    float num384 = (float)num383 * 0.1f - 0.05f;
+                    int ok = 1, q;
+
+                    for (q = 0; q < num379; q++) {
+                        if (num384 == arr[q]) {
+                            ok = 0;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        num381 = num383;
+                        break;
+                    }
+                }
+                if (num381 >= 0) {
+                    int32_t hslot = -1;
+
+                    rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x), tr_f32_to_i32(num368),
+                                    115, npc->who_am_i, (float)num381 * 0.1f - 0.05f, 0.0f, 0.0f,
+                                    0.0f, 255, &hslot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    }
 
     if (sim->world.net_mode != 1 && npc->local_ai[0] == 1.0f) {
         rc = spawn_first_tick(sim, npc, num368);
@@ -555,10 +700,12 @@ int tr_npc_find_frame_style27(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style27_supported_type(type)) {

@@ -4,11 +4,17 @@
  * Fixtures reach type 24 (Fire Imp) and type 32 (Dark Caster). Other
  * registered types fail closed at the first unreached branch. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
+#include "terraria/world/game_mode.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -96,126 +102,117 @@ static int any_npcs(const tr_tick_sim_t *sim, int32_t type)
     return 0;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+
+
+
+
+
+static int desert_spirit_orb(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
+    /* Curse orb 596 near the target. NPC.cs 13997-14031. */
+    const tr_world_t *w = &sim->ck->world;
+    const tr_tick_player_t *pl;
+    int32_t ti = npc->target;
+    float ncx, ncy, pcx, pcy, dx, dy;
+    int32_t p1x, p1y, p2x, p2y, tries = 0;
+    const int32_t num88 = 6, num89 = 6, num90 = 0, num91 = 2;
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_slot_6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    pl = &sim->players[ti];
+    ncx = npc->position.x + (float)(npc->width / 2);
+    ncy = npc->position.y + (float)(npc->height / 2);
+    pcx = pl->position.x + (float)(pl->width / 2);
+    pcy = pl->position.y + (float)(pl->height / 2);
+    p1x = (int32_t)(ncx / 16.0f);
+    p1y = (int32_t)(ncy / 16.0f);
+    p2x = (int32_t)(pcx / 16.0f);
+    p2y = (int32_t)(pcy / 16.0f);
+    dx = pcx - ncx;
+    dy = pcy - ncy;
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > 2000.0f)
         return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t *out_index)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, and the
-     * screen rectangle return 6000 with no RNG. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 13814");
-}
-
-static int dust_mutate(tr_ck_value_t *slot, float vx_scale, float vy_scale,
-                       int no_gravity, float add_vy)
-{
-    tr_ck_value_t *f;
-
-    if (!slot)
-        return TR_TICK_OK;
-    if (no_gravity) {
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
-    }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= vx_scale;
-        f->u.vec2.y *= vy_scale;
-        f->u.vec2.y += add_vy;
+    while (tries < 50) {
+        int32_t x, y;
+        tries++;
+        x = tr_rng_next_range(&sim->main_rand, p2x - num88, p2x + num88 + 1, 14012u);
+        y = tr_rng_next_range(&sim->main_rand, p2y - num88, p2y + num88 + 1, 14013u);
+        if (!tile_in(w, x, y))
+            return fail_line(sim, 14014);
+        if ((y < p2y - num90 || y > p2y + num90 || x < p2x - num90 || x > p2x + num90)
+            && (y < p1y - num89 || y > p1y + num89 || x < p1x - num89 || x > p1x + num89)
+            && !tile_nactive(w, x, y)) {
+            int ok = !tile_lava(w, x, y);
+            if (ok) {
+                tr_collision_query_t cq;
+                int solid = 0;
+                tr_collision_query_init(&cq, w);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                if (tr_collision_solid_tiles(&cq, x - num91, x + num91, y - num91, y + num91,
+                                             &solid) != TR_CQ_OK)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "SolidTiles curse orb NPC.cs 14020");
+                ok = !solid;
+            }
+            if (ok) {
+                int32_t slot = -1;
+                int rc = tr_projectile_new(sim, (float)(x * 16 + 8), (float)(y * 16 + 8), 0.0f,
+                                           0.0f, 596, 0, 1.0f, sim->world.my_player,
+                                           (float)npc->target, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                return tr_npc_projectile_from_npc(sim, npc, slot);
+            }
+        }
     }
     return TR_TICK_OK;
 }
 
-static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                       uint32_t scale_site)
 {
+    /* Teleport dust. NPC.cs 13815-13865 and 13876-13926. Types 29/45 draw
+     * the scale Next(1, 3) as an argument, before NewDust. */
     int i;
     int rc;
-    int32_t idx;
-    tr_ck_value_t *slot;
+    int32_t t = npc->type;
 
-    /* Teleport dust. NPC.cs 13815-13865 and 13876-13926. Scale/type args
-     * are unused when NewDust is culled. */
     for (i = 0; i < 50; i++) {
-        rc = dust_new_culled(sim, npc->position.x, npc->position.y, &idx);
+        int32_t ds = 6000;
+
+        if (t == 29 || t == 45) {
+            float sc = (float)tr_rng_next_range(&sim->main_rand, 1, 3, scale_site);
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 27, 0.0f, 0.0f, 100, 0, 0, 0, 0, sc, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            /* NPC.cs 13820: the dust's own scale after NewDust's jitter. */
+            if (rc == TR_TICK_OK && tr_npc_dust_get_scale(sim, ds) > 1.0f)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        } else if (t == 283 || t == 284) {
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 173, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.4f);
+        } else {
+            int32_t dt = t == 32 ? 172 : (t == 285 || t == 286) ? 174
+                : (t == 281 || t == 282) ? 175 : t == 172 ? 106 : t == 533 ? 27 : 6;
+            float sc = (t == 32 || (t >= 281 && t <= 282) || t == 285 || t == 286)
+                ? 1.5f : 2.5f;
+
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, sc, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        }
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_slot_6000(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_mutate(slot, 3.0f, 3.0f, 1, 0.0f);
-        if (rc != TR_TICK_OK)
-            return rc;
-        (void)idx;
     }
     return TR_TICK_OK;
 }
@@ -230,19 +227,22 @@ static void rect_union(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                        int32_t bx, int32_t by, int32_t bw, int32_t bh,
                        int32_t *ox, int32_t *oy, int32_t *ow, int32_t *oh)
 {
-    int32_t x1 = ax < bx ? ax : bx;
-    int32_t y1 = ay < by ? ay : by;
-    int32_t x2 = (ax + aw) > (bx + bw) ? (ax + aw) : (bx + bw);
-    int32_t y2 = (ay + ah) > (by + bh) ? (ay + ah) : (by + bh);
-    *ox = x1;
-    *oy = y1;
-    *ow = x2 - x1;
-    *oh = y2 - y1;
+    /* Rectangle.Union(ref value2, ref value, out value2) (NPC.cs 12382):
+     * FNA writes result.X / result.Y before reading value1.Right / Bottom
+     * (FNA Rectangle.cs 437-443), and result aliases value1, so the width
+     * and height use the already-moved X and Y. */
+    ax = ax < bx ? ax : bx;
+    ay = ay < by ? ay : by;
+    *ox = ax;
+    *oy = ay;
+    *ow = ((ax + aw) > (bx + bw) ? (ax + aw) : (bx + bw)) - ax;
+    *oh = ((ay + ah) > (by + bh) ? (ay + ah) : (by + bh)) - ay;
 }
 
-static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                                 int32_t target_tile_x, int32_t target_tile_y,
-                                 float *out_x, float *out_y, int *found)
+static int attempt_teleport_spot_ex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                    int32_t target_tile_x, int32_t target_tile_y,
+                                    int32_t range, int32_t telefrag,
+                                    float *out_x, float *out_y, int *found)
 {
     const tr_world_t *w;
     int32_t num;
@@ -250,9 +250,7 @@ static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t num3 = 0;
     int flag = 0;
     float num4 = 20.0f;
-    int32_t range = 20;
     int32_t fluff = 1;
-    int32_t telefrag = 5;
 
     /* NPC.AI_AttemptToFindTeleportSpot defaults. NPC.cs 12340-12400. */
     w = &sim->ck->world;
@@ -382,6 +380,100 @@ static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 int32_t target_tile_x, int32_t target_tile_y,
+                                 float *out_x, float *out_y, int *found)
+{
+    return attempt_teleport_spot_ex(sim, npc, target_tile_x, target_tile_y, 20, 5,
+                                    out_x, out_y, found);
+}
+
+/* AI_AttemptToFindTeleportSpot with range / telefrag arguments (fluff 1,
+ * not centred, not in air). Chaos Elemental uses (20, 9). */
+int tr_npc_attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 int32_t target_tile_x, int32_t target_tile_y,
+                                 int32_t range, int32_t telefrag,
+                                 float *out_x, float *out_y, int *found)
+{
+    return attempt_teleport_spot_ex(sim, npc, target_tile_x, target_tile_y, range,
+                                    telefrag, out_x, out_y, found);
+}
+
+static int cast_projectile(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Dungeon casters 281-286 (NPC.cs 14034-14079) and the Rune Wizard
+     * 172 (14095-14109) shoot instead of spawning a spell NPC. */
+    int32_t t = npc->type, ti = npc->target, slot = -1;
+    const tr_tick_player_t *pl;
+    float sx, sy, dx, dy, speed, len;
+    int32_t dmg, ptype;
+    int rc;
+
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        return fail_line(sim, 14043);
+    pl = &sim->players[ti];
+    if (t == 172) {
+        speed = 10.0f;
+        sx = npc->position.x + (float)npc->width * 0.5f;
+        sy = npc->position.y + (float)npc->height * 0.5f;
+        dx = pl->position.x + (float)pl->width * 0.5f - sx
+            + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 14099u);
+        dy = pl->position.y + (float)pl->height * 0.5f - sy
+            + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 14100u);
+        dmg = 40;
+        ptype = 129;
+    } else {
+        speed = (t == 285 || t == 286) ? 8.0f : (t == 281 || t == 282) ? 4.0f : 6.0f;
+        sx = npc->position.x + (float)npc->width * 0.5f;
+        sy = npc->position.y;
+        dx = pl->position.x + (float)pl->width * 0.5f - sx;
+        dy = pl->position.y + (float)pl->height * 0.5f - sy;
+        if (t == 283 || t == 284) {
+            dx += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 14045u);
+            dy += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 14046u);
+            dx -= pl->velocity.x * 10.0f;
+            dy -= pl->velocity.y * 10.0f;
+        }
+        dmg = 30;
+        ptype = 290;
+        if (t == 285 || t == 286) {
+            ptype = 291;
+            dmg = 40;
+        }
+        if (t == 281 || t == 282) {
+            ptype = 293;
+            dmg = 40;
+        }
+        /* GetAttackDamage_ForProjectiles(dmg, dmg * 0.8f), NPC.cs 1188-1195. */
+        dmg = (int32_t)((float)dmg + ((float)dmg * 0.8f - (float)dmg)
+                        * (tr_main_expert_mode(sim) ? 1.0f : 0.0f));
+    }
+    len = (float)sqrt((double)(dx * dx + dy * dy));
+    len = speed / len;
+    dx *= len;
+    dy *= len;
+    rc = tr_projectile_new(sim, sx, sy, dx, dy, ptype, dmg, 0.0f, sim->world.my_player, 0.0f,
+                           0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+        /* GetSpawnSource_ForProjectile: ApplyStatsFromSource and
+         * FindBannerToAssociateTo for an NPC parent (Projectile.TML.cs
+         * 119-123, Projectile.cs 9381-9388). */
+        sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+        sim->projectiles[slot].banner_id_to_respond_to =
+            tr_item_npc_to_banner(npc->net_id >= -10 ? npc->net_id : npc->type);
+        sim->projectiles[slot].time_left = 300;
+        if (ptype == 291) {
+            sim->projectiles[slot].ai[0] = pl->position.x + (float)(pl->width / 2);
+            sim->projectiles[slot].ai[1] = pl->position.y + (float)(pl->height / 2);
+            sim->projectiles[slot].net_update = 1;
+        }
+    }
+    npc->local_ai[0] = 0.0f;
+    return TR_TICK_OK;
+}
+
 static int do_cast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t nx;
@@ -391,20 +483,15 @@ static int do_cast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int rc;
 
     /* NPC.cs 14081-14113. Types 24 and 32 spawn spell NPCs, not projectiles. */
-    if (npc->type >= 281 && npc->type <= 286)
-        return fail_line(sim, 14034);
-    if (npc->type == 172)
-        return fail_line(sim, 14095);
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
-    if (npc->type == 29)
-        return fail_line(sim, 14086);
-    if (npc->type == 45)
-        return fail_line(sim, 14089);
-    if (npc->type == 32) {
+    if ((npc->type >= 281 && npc->type <= 286) || npc->type == 172)
+        return cast_projectile(sim, npc);
+    if (npc->type == 29 || npc->type == 45 || npc->type == 32) {
         nx = tr_f32_to_i32(npc->position.x) + npc->width / 2;
         ny = tr_f32_to_i32(npc->position.y) - 8;
-        spawn_type = 33;
+        /* NPC.cs 14086-14092: Chaos Ball 30, Shadowflame 665, Water Sphere 33. */
+        spawn_type = npc->type == 29 ? 30 : npc->type == 45 ? 665 : 33;
     } else {
         nx = tr_f32_to_i32(npc->position.x) + npc->width / 2
             + npc->direction * 8;
@@ -421,52 +508,120 @@ static int do_cast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int rc;
-    int32_t idx;
-    tr_ck_value_t *slot;
-
     /* NPC.cs 14119-14185. Sound and lighting are presentation. */
-    if (npc->type == 29 || npc->type == 45)
-        return fail_line(sim, 14119);
+    int rc = TR_TICK_OK;
+    int32_t ds = 6000;
+    float px = npc->position.x, py = npc->position.y + 2.0f;
+    float svx = npc->velocity.x * 0.2f, svy = npc->velocity.y * 0.2f;
+
+    if (npc->type == 29 || npc->type == 45) {
+        if (tr_rng_next_max(&sim->main_rand, 5, 14120u) == 0) {
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 27, svx, svy,
+                                 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 1.0f);
+            if (rc == TR_TICK_OK) {
+                /* velocity.Y = -2f, a plain store. */
+                tr_tick_dust_t *d = tr_npc_dust_obj(sim, ds);
+
+                if (d)
+                    d->velocity_y = -2.0f;
+            }
+        }
+        return rc;
+    }
     if (npc->type == 32) {
         if (tr_rng_next_max(&sim->main_rand, 3, 14128u) != 0) {
-            rc = dust_new_culled(sim, npc->position.x, npc->position.y + 2.0f,
-                                 &idx);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_slot_6000(sim, &slot);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_mutate(slot, 0.3f, 0.2f, 1, -1.0f);
-            if (rc != TR_TICK_OK)
-                return rc;
-            (void)idx;
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 172, svx, svy,
+                                 100, 0, 0, 0, 0, 0.9f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
         }
-        return TR_TICK_OK;
+        return rc;
     }
-    if (npc->type == 172)
-        return fail_line(sim, 14136);
-    if (npc->type == 283 || npc->type == 284)
-        return fail_line(sim, 14152);
-    if (npc->type == 285 || npc->type == 286)
-        return fail_line(sim, 14159);
-    if (npc->type == 281 || npc->type == 282)
-        return fail_line(sim, 14168);
-    if (npc->type == 533)
-        return fail_line(sim, 14177);
+    if (npc->type == 172) {
+        /* NPC.cs 14136-14150. */
+        int32_t n = npc->alpha == 255 ? 2 : 1, k;
+        for (k = 0; k < n; k++) {
+            if (tr_rng_next_max(&sim->main_rand, 255, 14141u) > 255 - npc->alpha) {
+                float f;
+                rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 106, svx, svy,
+                                     100, 0, 0, 0, 0, 1.2f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK) {
+                    f = 0.1f + (float)tr_rng_next_max(&sim->main_rand, 30, 14144u) * 0.01f;
+                    rc = tr_npc_dust_scale_velocity(sim, ds, f, 1.0f);
+                }
+                if (rc == TR_TICK_OK) {
+                    f = 0.1f + (float)tr_rng_next_max(&sim->main_rand, 30, 14145u) * 0.01f;
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, f);
+                }
+                if (rc == TR_TICK_OK) {
+                    f = 1.0f + (float)tr_rng_next_max(&sim->main_rand, 6, 14147u) * 0.1f;
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * f);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return rc;
+    }
+    if (npc->type == 283 || npc->type == 284) {
+        /* NPC.cs 14152-14157. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 14153u) == 0) {
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 173, 0.0f, 0.0f,
+                                 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        }
+        return rc;
+    }
+    if (npc->type == 285 || npc->type == 286) {
+        /* NPC.cs 14159-14166. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 14160u) == 0) {
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 174, svx, svy,
+                                 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.4f, 0.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.7f);
+        }
+        return rc;
+    }
+    if (npc->type == 281 || npc->type == 282) {
+        /* NPC.cs 14168-14175. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 14169u) == 0) {
+            rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 175, svx, svy,
+                                 100, 0, 0, 0, 0, 0.1f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.2f);
+        }
+        return rc;
+    }
+    if (npc->type == 533) /* AddLight(Top). NPC.cs 14177-14178 */
+        return tr_light_add_pos(sim, npc->position.x + npc->net_offset.x
+                                         + (float)(npc->width / 2),
+                                npc->position.y + npc->net_offset.y, 0.6f, 0.6f, 0.3f);
     if (tr_rng_next_max(&sim->main_rand, 2, 14180u) == 0) {
-        rc = dust_new_culled(sim, npc->position.x, npc->position.y + 2.0f, &idx);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_slot_6000(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_mutate(slot, 1.0f, 1.0f, 1, 0.0f);
-        if (rc != TR_TICK_OK)
-            return rc;
-        (void)idx;
+        rc = tr_npc_dust_new(sim, px, py, npc->width, npc->height, 6, svx, svy, 100,
+                             0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
     }
-    return TR_TICK_OK;
+    return rc;
 }
 
 int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -479,7 +634,8 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_008 has no sim");
     type = npc->type;
-    if (type != 24 && type != 32)
+    if (type != 24 && type != 32 && type != 29 && type != 45 && type != 172
+        && !(type >= 281 && type <= 286) && type != 533)
         return fail_line(sim, 13791);
 
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -493,15 +649,20 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->ai[0] == 0.0f)
         npc->ai[0] = 500.0f;
 
-    if (type == 172)
-        return fail_line(sim, 13801);
+    if (type == 172) {
+        /* Rune Wizard fades in. NPC.cs 13801-13807. */
+        if (npc->alpha < 255)
+            npc->alpha++;
+        if (npc->just_hit)
+            npc->alpha = 0;
+    }
 
     if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f) {
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
-        if (type == 29 || type == 45)
-            return fail_line(sim, 13816);
-        rc = dust_loop50(sim, npc);
+        if (type == 172)
+            npc->alpha = 255; /* NPC.cs 13811-13812 */
+        rc = dust_loop50(sim, npc, 13817u);
         if (rc != TR_TICK_OK)
             return rc;
         npc->position.x -= npc->net_offset.x;
@@ -514,31 +675,62 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.y = 0.0f;
         npc->ai[2] = 0.0f;
         npc->ai[3] = 0.0f;
-        rc = dust_loop50(sim, npc);
+        rc = dust_loop50(sim, npc, 13878u);
         if (rc != TR_TICK_OK)
             return rc;
     }
 
     npc->ai[0] += 1.0f;
-    if (type == 283 || type == 284)
-        return fail_line(sim, 13930);
-    if (type == 172)
-        return fail_line(sim, 13939);
-    if (type == 533)
-        return fail_line(sim, 13945);
-    if (type == 281 || type == 282)
-        return fail_line(sim, 13951);
-    if (sim->world.get_good_world && type == 24)
-        return fail_line(sim, 13961);
-    if (npc->ai[0] == 100.0f || npc->ai[0] == 200.0f || npc->ai[0] == 300.0f) {
-        npc->ai[1] = 30.0f;
-        npc->net_update = 1;
+    if (type == 533) {
+        /* NPC.cs 13945-13950. */
+        if (npc->ai[0] == 180.0f) {
+            npc->ai[1] = 181.0f;
+            npc->net_update = 1;
+        }
+    } else if (type == 283 || type == 284) {
+        /* NPC.cs 13930-13937. */
+        float a = npc->ai[0];
+        if (a == 100.0f || a == 150.0f || a == 200.0f || a == 250.0f || a == 300.0f) {
+            npc->ai[1] = 30.0f;
+            npc->net_update = 1;
+        }
+        if (npc->ai[0] >= 450.0f)
+            npc->ai[0] = 700.0f;
+    } else if (type == 172) {
+        /* NPC.cs 13939-13944. */
+        float a = npc->ai[0];
+        if (a == 75.0f || a == 150.0f || a == 225.0f || a == 300.0f || a == 375.0f
+            || a == 450.0f) {
+            npc->ai[1] = 30.0f;
+            npc->net_update = 1;
+        }
+    } else if (type == 281 || type == 282) {
+        /* NPC.cs 13951-13959. */
+        float a = npc->ai[0];
+        if (a == 100.0f || a == 120.0f || a == 140.0f || a == 200.0f || a == 220.0f
+            || a == 240.0f || a == 300.0f || a == 320.0f || a == 340.0f) {
+            npc->ai[1] = 30.0f;
+            npc->net_update = 1;
+        }
+        if (npc->ai[0] >= 540.0f)
+            npc->ai[0] = 700.0f;
+    } else {
+        /* NPC.cs 13961-13965. For-the-worthy imp enrage while WoF lives. */
+        if (sim->world.get_good_world && type == 24 && any_npcs(sim, 113)) {
+            npc->ai[0] += 1.0f;
+            if (fmodf(npc->ai[0], 2.0f) == 1.0f)
+                npc->ai[0] -= 1.0f;
+        }
+        if (npc->ai[0] == 100.0f || npc->ai[0] == 200.0f || npc->ai[0] == 300.0f) {
+            npc->ai[1] = 30.0f;
+            npc->net_update = 1;
+        }
     }
 
     if ((type == 285 || type == 286) && npc->ai[0] > 400.0f)
-        return fail_line(sim, 13973);
+        npc->ai[0] = 650.0f; /* NPC.cs 13973-13974 */
     if (type == 533 && npc->ai[0] >= 360.0f)
-        return fail_line(sim, 13976);
+        npc->ai[0] = 650.0f; /* NPC.cs 13976-13977 */
 
     if (npc->ai[0] >= 650.0f && sim->world.net_mode != 1) {
         float chosen_x;
@@ -567,9 +759,14 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (npc->ai[1] > 0.0f) {
         npc->ai[1] -= 1.0f;
-        if (type == 533)
-            return fail_line(sim, 13995);
-        if (npc->ai[1] == 25.0f) {
+        if (type == 533) {
+            if (fmodf(npc->ai[1], 30.0f) == 0.0f && npc->ai[1] / 30.0f < 5.0f
+                && sim->world.net_mode != 1) {
+                rc = desert_spirit_orb(sim, npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (npc->ai[1] == 25.0f) {
             rc = do_cast(sim, npc);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -595,10 +792,12 @@ int tr_npc_find_frame_style8(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 24) {
@@ -644,7 +843,21 @@ int tr_npc_find_frame_style8(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
     }
-    if (type == 29 || type == 32 || type == 45) {
+    if (type == 533) {
+        /* Desert Spirit. NPC.cs 53184-53192. */
+        if (npc->velocity.y == 0.0f && npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 48.0)
+            npc->frame_counter = 0.0;
+        npc->frame.y = (int32_t)(npc->frame_counter / 6.0) * num;
+        if (npc->ai[1] > 0.0f)
+            npc->frame.y += num * 8;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    if (type == 29 || type == 32 || type == 45 || type == 172 || (type >= 281 && type <= 286)) {
         if (npc->velocity.y == 0.0f) {
             if (npc->direction == 1)
                 npc->sprite_direction = 1;

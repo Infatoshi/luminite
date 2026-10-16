@@ -33,8 +33,14 @@ tables-item_sets-gen: $(ITEM_SETS_GEN) tools/tables/gen_common.py
 	@mkdir -p src/tables include/terraria/tables
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(ITEM_SETS_GEN) --dump $(ITEM_SETS_DUMP)
 
-$(ITEM_SETS_C) $(ITEM_SETS_H) $(ITEM_SETS_DUMP_SRC): tables-item_sets-gen
-	@test -f $@
+# Outputs follow a stamp so a no-op make does not rerun the generator.
+$(OUT)/stamps/tables-item_sets.gen: $(ITEM_SETS_GEN) tools/tables/gen_common.py $(ITEM_SETS_DUMP) tools/tables/tablegen.py
+	@mkdir -p src/tables include/terraria/tables
+	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(ITEM_SETS_GEN) --dump $(ITEM_SETS_DUMP)
+	@mkdir -p $(@D) && touch $@
+
+$(ITEM_SETS_C) $(ITEM_SETS_H) $(ITEM_SETS_DUMP_SRC): $(OUT)/stamps/tables-item_sets.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-item_sets.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(ITEM_SETS_DUMP_BIN): $(ITEM_SETS_DUMP_SRC) $(ITEM_SETS_C) $(ITEM_SETS_H) $(LIB)
 	@mkdir -p $(OUT)

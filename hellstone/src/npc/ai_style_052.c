@@ -10,6 +10,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -31,12 +32,8 @@ int tr_npc_style52_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -166,9 +163,12 @@ int tr_npc_ai_style_052(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 22885-22891. */
     flag42 = 0;
     flag43 = 0;
-    if (sim->world.npc_plant_boss < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_052 plantBoss<0 StrikeNPCNoInteraction NPC.cs 22887");
+    if (sim->world.npc_plant_boss < 0) {
+        /* NPC.cs 22887-22891 (critters lane). */
+        int rcs = tr_npc_strike_no_interaction_kill(sim, npc);
+        npc->net_update = 1;
+        return rcs;
+    }
 
     plant_i = sim->world.npc_plant_boss;
     if (plant_i < 0 || plant_i >= TR_TICK_SIM_NPC_CAP)
@@ -326,9 +326,16 @@ int tr_npc_ai_style_052(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num823 = (float)sqrt((double)(num821 * num821 + num822 * num822));
     if (num823 < 12.0f + num820) {
         if (sim->world.net_mode != 1 && sim->world.get_good_world
-            && npc->local_ai[3] == 1.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented SpawnPlanteraThorns NPC.cs 23005");
+            && npc->local_ai[3] == 1.0f) {
+            /* WorldGen.SpawnPlanteraThorns. WorldGen.cs 56190. */
+            int rc;
+
+            npc->local_ai[3] = 0.0f;
+            rc = tr_tick_spawn_plantera_thorns(sim, npc_center_x(npc),
+                                               npc_center_y(npc));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         npc->velocity.x = num821;
         npc->velocity.y = num822;
     } else {
@@ -357,10 +364,12 @@ int tr_npc_find_frame_style52(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style52_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

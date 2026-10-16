@@ -9,6 +9,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 
 #include <math.h>
@@ -88,26 +89,11 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *pl
                                   tr_tick_vec2_t pos, tr_tick_vec2_t *out)
 {
     /* Player.RotatedRelativePoint(pos, reverseRotation: false,
-     * addGfxOffY: false). Player.cs 2941-2964. fullRotation 0 makes
-     * RotatedBy a no-op and the mount offset pair cancel. */
-    if (pl->full_rotation != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint fullRotation Projectile.cs 34151");
-    }
-    if (pl->sleeping.is_sleeping) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sleeping Projectile.cs 34151");
-    }
-    if (pl->sitting.is_sitting) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint sitting Projectile.cs 34151");
-    }
-    if (pl->portable_stool_info.is_in_use) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RotatedRelativePoint stool Projectile.cs 34151");
-    }
+     * addGfxOffY: false). Player.cs 2941-2965, shared port in
+     * tr_player_rotated_relative_point: fullRotation rotation, mount
+     * PlayerOffset pair, sleeping and sitting offset info. */
     *out = pos;
-    return TR_TICK_OK;
+    return tr_player_rotated_relative_point(sim, pl, &out->x, &out->y, 0);
 }
 
 int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

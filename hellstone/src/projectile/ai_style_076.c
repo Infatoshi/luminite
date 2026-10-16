@@ -10,6 +10,9 @@
  * spawned from UseAbility when the owner stops channeling.
  */
 
+#include "terraria/light.h"
+#include "terraria/player/player.h"
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"
@@ -69,6 +72,10 @@ static void clamp_to_dead_zone(const tr_tick_player_t *pl, int32_t mount_type,
     if (mount_type == 9) {
         num = 54;
         num2 = 45;
+    } else if (mount_type == 46) {
+        /* santankTextureSize (23, 2) Mount.cs 1758. */
+        num = 2;
+        num2 = 23;
     } else if (mount_type == 8) {
         num = 80;
         num2 = 80;
@@ -101,7 +108,7 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     int32_t mount_type;
 
     /* Mount.AimAbility. Mount.cs 4069-4201. MountLoader is a no-op without
-     * mods. Lighting.AddLight is presentation. */
+     * mods. */
     mount_type = pl->mount.type;
     pl->mount.aiming = 1;
     if (mount_type == 9) {
@@ -151,13 +158,105 @@ static int aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         } else if ((double)num3 > -112.5) {
             pl->mount.frame_extra = 6;
         }
-        /* AbilityCharge > 0 only lights. Presentation. Mount.cs 4115-4131. */
+        {
+            /* AbilityCharge > 0: two eye lights. Mount.cs 4115-4131. */
+            static const float eye[10][2] = {
+                { 60.0f, 2.0f }, { 70.0f, 6.0f }, { 68.0f, 6.0f }, { 76.0f, 12.0f },
+                { 80.0f, 10.0f }, { 84.0f, 18.0f }, { 74.0f, 20.0f }, { 76.0f, 24.0f },
+                { 70.0f, 34.0f }, { 76.0f, 34.0f }
+            };
+            float charge = tr_mount_ability_charge(pl);
+            if (charge > 0.0f) {
+                float vx = pl->position.x + (float)(pl->width / 2);
+                float vy = pl->position.y + (float)pl->height;
+                int32_t num4 = (pl->mount.frame_extra - 6) * 2;
+                int32_t i;
+                for (i = 0; i < 2; i++) {
+                    float x2, y2;
+                    int lrc;
+                    if (num4 + i < 0 || num4 + i >= 10)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "scutlixEyePositions index %d Mount.cs:4122",
+                                                (int)(num4 + i));
+                    y2 = vy + eye[num4 + i][1];
+                    if (pl->direction == -1)
+                        x2 = vx - eye[num4 + i][0] - (float)tr_mount_x_offset(9);
+                    else
+                        x2 = vx + eye[num4 + i][0] + (float)tr_mount_x_offset(9);
+                    lrc = tr_light_add(sim, (int32_t)(x2 / 16.0f), (int32_t)(y2 / 16.0f),
+                                       1.0f * charge, 0.0f, 0.0f);
+                    if (lrc != TR_TICK_OK)
+                        return lrc;
+                }
+            }
+        }
         (void)frame_extra;
         (void)direction;
         return TR_TICK_OK;
     }
+    if (mount_type == 46) {
+        /* Mount.cs 4140-4171. */
+        float num3;
+        tr_tick_vec2_t clamped = mouse;
+        float cx = pl->position.x + (float)(pl->width / 2);
+        float cy = pl->position.y + (float)(pl->height / 2);
+        clamp_to_dead_zone(pl, 46, &clamped);
+        num3 = (float)((double)(float)atan2((double)(clamped.y - cy), (double)(clamped.x - cx))
+                       * 57.295779513082320876798154814105);
+        if (num3 > 90.0f)
+            pl->direction = -1;
+        else if (num3 < -90.0f)
+            pl->direction = -1;
+        else
+            pl->direction = 1;
+        if ((pl->direction > 0 && pl->velocity.x < 0.0f)
+            || (pl->direction < 0 && pl->velocity.x > 0.0f))
+            pl->mount.flip_draw = 1;
+        else
+            pl->mount.flip_draw = 0;
+        if (tr_mount_ability_charge(pl) > 0.0f) {
+            /* Mount.cs 4160-4168: two lights at (Center.X + width *
+             * direction, Bottom.Y - 12). */
+            float vx = pl->position.x + (float)(pl->width / 2) + (float)(pl->width * pl->direction);
+            float vy = pl->position.y + (float)pl->height - 12.0f;
+            int32_t j;
+            for (j = 0; j < 2; j++) {
+                int lrc = tr_light_add(sim, (int32_t)(vx / 16.0f), (int32_t)(vy / 16.0f), 0.7f,
+                                       0.4f, 0.4f); /* Mount.cs 4166 */
+                if (lrc != TR_TICK_OK)
+                    return lrc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (mount_type == 8) {
-        /* Mount.cs 4175-4197. DrillMountData is schema-skipped. */
+        /* Mount.cs 4175-4197 on DrillMountData (sim->mount_drill). */
+        tr_tick_vec2_t clamped = mouse;
+        float cx = pl->position.x + (float)(pl->width / 2);
+        float cy = pl->position.y + (float)(pl->height / 2);
+        float num;
+        float num2;
+        const float two_pi = 3.14159274f * 2.0f;
+        int32_t w = pl->who_am_i;
+        if (w < 0 || w >= TR_TICK_SIM_PLAYER_CAP || !sim->mount_drill[w].has)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AimAbility drill null _mountSpecificData Mount.cs:4177");
+        clamp_to_dead_zone(pl, 8, &clamped);
+        num = (float)atan2((double)(clamped.y - cy), (double)(clamped.x - cx));
+        if (num < 0.0f)
+            num += two_pi;
+        sim->mount_drill[w].diode_rotation_target = num;
+        num2 = fmodf(sim->mount_drill[w].diode_rotation, two_pi);
+        if (num2 < 0.0f)
+            num2 += two_pi;
+        if (num2 < num) {
+            if (num - num2 > 3.14159274f)
+                num2 += two_pi;
+        } else if (num2 - num > 3.14159274f) {
+            num2 -= two_pi;
+        }
+        sim->mount_drill[w].diode_rotation = num2;
+        sim->mount_drill[w].crosshair = mouse;
         return TR_TICK_OK;
     }
     /* default: return false, unused by VanillaAI. */
@@ -222,8 +321,65 @@ static int use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                    &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, pl);
             (void)slot;
         }
+        return TR_TICK_OK;
+    }
+    if (mount_type == 46) {
+        /* Mount.cs 2546-2574. Sounds are presentation. */
+        int32_t slot;
+        int rc;
+        float cx = pl->position.x + (float)(pl->width / 2);
+        float cy = pl->position.y + (float)(pl->height / 2);
+        tr_tick_vec2_t clamped;
+        float v3x, v3y, v4x, v4y, vx, vy, len;
+        if (sim->world.my_player != who)
+            return TR_TICK_OK;
+        if (pl->mount.ability_cooldown <= 10) {
+            /* new Vector2(0, -4).RotatedByRandom(0.1f) Utils.cs 966, 988. */
+            tr_tick_vec2_t rr = tr_rotated_by_random(sim, 0.0f, -4.0f, (double)0.1f, 2552u);
+            float rx = rr.x, ry = rr.y;
+            rc = tr_projectile_new(sim, cx + (float)(pl->width * -pl->direction), cy + 26.0f,
+                                   rx, ry, 930, 120, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_projectile_apply_player_source_stats(sim, slot, pl);
+        }
+        clamped = mouse;
+        clamp_to_dead_zone(pl, 46, &clamped);
+        v3x = pl->position.x + (float)(pl->width / 2);
+        v3y = pl->position.y + (float)pl->height;
+        v4x = v3x + (float)(pl->width * pl->direction);
+        v4y = v3y - 12.0f;
+        vx = clamped.x - v4x;
+        vy = clamped.y - v4y;
+        /* SafeNormalize(Vector2.Zero) Utils.cs 1046-1052. */
+        if ((vx == 0.0f && vy == 0.0f) || vx != vx || vy != vy) {
+            vx = 0.0f;
+            vy = 0.0f;
+        } else {
+            len = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx *= len;
+            vy *= len;
+        }
+        vx *= 12.0f;
+        vy *= 12.0f;
+        {
+            double a = tr_rng_next_double(&sim->main_rand, 2567u) * (double)0.2f;
+            double b = tr_rng_next_double(&sim->main_rand, 2567u) * (double)0.2f;
+            float c = (float)cos(a - b), sn = (float)sin(a - b);
+            float rx = vx * c - vy * sn;
+            float ry = vx * sn + vy * c;
+            vx = rx;
+            vy = ry;
+        }
+        rc = tr_projectile_new(sim, v4x, v4y, vx, vy, 14, 100, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        tr_projectile_apply_player_source_stats(sim, slot, pl);
         return TR_TICK_OK;
     }
     if (mount_type == 8) {
@@ -256,9 +412,13 @@ static int stop_ability_charge(tr_tick_sim_t *sim, tr_tick_player_t *pl)
         pl->mount.ability_duration = 0;
         return TR_TICK_OK;
     }
-    if (mount_type == 46)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StopAbilityCharge mount 46 Mount.cs 2280");
+    if (mount_type == 46) {
+        pl->mount.ability_charging = 0;
+        /* Mount.cs 1725-1726. */
+        pl->mount.ability_cooldown = 40;
+        pl->mount.ability_duration = 0;
+        return TR_TICK_OK;
+    }
     (void)sim;
     return TR_TICK_OK;
 }
@@ -351,4 +511,27 @@ int tr_projectile_ai_style_076(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented aiStyle 76 owner!=myPlayer Projectile.cs 23399");
+}
+
+/* Exported for Mount.UpdateEffects (src/player/mount.c). */
+int tr_mount_aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, float my)
+{
+    tr_tick_vec2_t m;
+    m.x = mx;
+    m.y = my;
+    return aim_ability(sim, pl, m);
+}
+
+int tr_mount_use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, float my,
+                         int toggle_on)
+{
+    tr_tick_vec2_t m;
+    m.x = mx;
+    m.y = my;
+    return use_ability(sim, pl, m, toggle_on);
+}
+
+int tr_mount_stop_ability_charge(tr_tick_sim_t *sim, tr_tick_player_t *pl)
+{
+    return stop_ability_charge(sim, pl);
 }

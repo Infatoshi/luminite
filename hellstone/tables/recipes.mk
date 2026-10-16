@@ -22,8 +22,8 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-RECIPES_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/recipes.jsonl
-RECIPES_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json
+RECIPES_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/recipes.jsonl
+RECIPES_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/manifest.json
 RECIPES_GEN := tools/tables/gen_recipes.py
 RECIPES_CHECK := tools/tables/check_recipes.py
 RECIPES_HDR := include/terraria/tables/recipes.h
@@ -40,12 +40,18 @@ tables-recipes-gen:
 		--header $(RECIPES_HDR) \
 		--source $(RECIPES_SRC)
 
-$(RECIPES_HDR) $(RECIPES_SRC): $(RECIPES_GEN) $(RECIPES_DUMP) $(RECIPES_MANIFEST)
+$(OUT)/stamps/tables-recipes.gen: $(RECIPES_GEN) $(RECIPES_DUMP) $(RECIPES_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(RECIPES_GEN) \
 		--dump $(RECIPES_DUMP) \
 		--manifest $(RECIPES_MANIFEST) \
 		--header $(RECIPES_HDR) \
 		--source $(RECIPES_SRC)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(RECIPES_HDR) $(RECIPES_SRC): $(OUT)/stamps/tables-recipes.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-recipes.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(TABLES_RECIPES_DUMP): tests/tables_recipes_dump.c $(RECIPES_SRC) $(RECIPES_HDR) $(LIB)
 	@mkdir -p $(OUT)

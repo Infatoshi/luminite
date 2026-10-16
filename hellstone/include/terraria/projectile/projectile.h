@@ -89,6 +89,13 @@ int tr_projectile_style34_supported_type(int32_t type);
 int tr_projectile_style35_supported_type(int32_t type);
 
 int tr_projectile_style36_supported_type(int32_t type);
+int tr_projectile_style39_supported_type(int32_t type);
+int tr_projectile_style122_supported_type(int32_t type);
+int tr_projectile_style140_supported_type(int32_t type);
+int tr_projectile_style114_supported_type(int32_t type);
+int tr_projectile_style142_supported_type(int32_t type);
+int tr_projectile_style123_supported_type(int32_t type);
+int tr_projectile_style126_supported_type(int32_t type);
 
 int tr_projectile_style40_supported_type(int32_t type);
 
@@ -109,6 +116,13 @@ int tr_projectile_style48_supported_type(int32_t type);
 int tr_projectile_style49_supported_type(int32_t type);
 
 int tr_projectile_style50_supported_type(int32_t type);
+
+int tr_projectile_style150_supported_type(int32_t type);
+int tr_projectile_style90_supported_type(int32_t type);
+
+int tr_projectile_style101_supported_type(int32_t type);
+
+int tr_projectile_style47_supported_type(int32_t type);
 
 int tr_projectile_style51_supported_type(int32_t type);
 
@@ -136,6 +150,8 @@ int tr_projectile_style64_supported_type(int32_t type);
 
 int tr_projectile_style65_supported_type(int32_t type);
 
+int tr_projectile_style089_supported_type(int32_t type);
+
 int tr_projectile_style67_supported_type(int32_t type);
 
 int tr_projectile_style68_supported_type(int32_t type);
@@ -149,6 +165,15 @@ int tr_projectile_style72_supported_type(int32_t type);
 int tr_projectile_style75_supported_type(int32_t type);
 
 int tr_projectile_style76_supported_type(int32_t type);
+/* Mount.AimAbility / UseAbility / StopAbilityCharge (Mount.cs 4069, 2513,
+ * 2277) for mounts 8, 9 and 46. */
+int tr_mount_aim_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, float my);
+int tr_mount_use_ability(tr_tick_sim_t *sim, tr_tick_player_t *pl, float mx, float my,
+                         int toggle_on);
+int tr_mount_stop_ability_charge(tr_tick_sim_t *sim, tr_tick_player_t *pl);
+/* ApplyStatsFromSource for a player source with no item (EntitySource_Mount). */
+void tr_projectile_apply_player_source_stats(tr_tick_sim_t *sim, int32_t slot,
+                                             const tr_tick_player_t *pl);
 
 int tr_projectile_style76_kill_mount(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
@@ -168,6 +193,7 @@ int tr_projectile_style91_supported_type(int32_t type);
 
 int tr_projectile_style93_supported_type(int32_t type);
 
+int tr_projectile_style94_supported_type(int32_t type);
 int tr_projectile_style95_supported_type(int32_t type);
 
 int tr_projectile_style96_supported_type(int32_t type);
@@ -191,6 +217,12 @@ int tr_projectile_style130_supported_type(int32_t type);
 int tr_projectile_style131_supported_type(int32_t type);
 
 int tr_projectile_style134_supported_type(int32_t type);
+/* Projectile.oldRot[j], unbound tail included; -1 past oldRot.Length. */
+int tr_projectile_old_rot_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
+                             float *out);
+/* Projectile.oldPos[j], unbound tail included; -1 past oldPos.Length. */
+int tr_projectile_old_pos_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
+                             tr_tick_vec2_t *out);
 
 int tr_projectile_style139_supported_type(int32_t type);
 int tr_projectile_style156_supported_type(int32_t type);
@@ -224,7 +256,14 @@ int tr_projectile_style187_supported_type(int32_t type);
 int tr_projectile_style189_supported_type(int32_t type);
 int tr_projectile_style190_supported_type(int32_t type);
 int tr_projectile_style194_supported_type(int32_t type);
+int tr_projectile_style151_supported_type(int32_t type);
 int tr_projectile_style152_supported_type(int32_t type);
+int tr_projectile_style37_supported_type(int32_t type);
+int tr_projectile_style38_supported_type(int32_t type);
+int tr_projectile_style74_supported_type(int32_t type);
+int tr_projectile_style104_supported_type(int32_t type);
+int tr_projectile_style116_supported_type(int32_t type);
+int tr_projectile_style089_supported_type(int32_t type);
 int tr_projectile_style167_supported_type(int32_t type);
 int tr_projectile_style175_supported_type(int32_t type);
 int tr_projectile_style178_supported_type(int32_t type);
@@ -263,6 +302,7 @@ int tr_projectile_style144_supported_type(int32_t type);
 int tr_projectile_style066_supported_type(int32_t type);
 int tr_projectile_style088_supported_type(int32_t type);
 int tr_projectile_style102_supported_type(int32_t type);
+int tr_projectile_style105_supported_type(int32_t type);
 int tr_projectile_style106_supported_type(int32_t type);
 int tr_projectile_style108_supported_type(int32_t type);
 int tr_projectile_style112_supported_type(int32_t type);
@@ -270,6 +310,19 @@ int tr_projectile_style112_supported_type(int32_t type);
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);
 
 int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* Projectile.AI_158_GetHomeLocation (Projectile.cs 34849-34887). */
+int tr_projectile_ai158_home_location(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                      int32_t stacked_index, tr_tick_vec2_t *out);
+
+/* Oracle strip 0125: DoDraw's spike-ball rotation, baby-bird and Stardust
+ * Dragon draw-cache writes, and DrawProj's itemRotation
+ * (src/projectile/draw_writes.c). No-op unless sim->draw_writes_0125. */
+int tr_tick_draw_writes(tr_tick_sim_t *sim);
+
+/* Player.FindClosest (Player.cs 3342-3363). */
+int32_t tr_projectile_find_closest_player(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
+                                          int32_t width, int32_t height);
 
 /* Projectile.CutTiles / CutTilesAt / HandleMovement KillTile of cuttable
  * tiles. Projectile.cs 12057-12128 and 14131-14186. Cracked dungeon bricks
@@ -288,12 +341,17 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
 int tr_projectile_find_oldest(const tr_tick_sim_t *sim);
 
+int tr_projectile_status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
+                                const tr_tick_projectile_t *proj);
 int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                         tr_tick_projectile_t *proj);
 int tr_projectile_damage_hostile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
+/* Projectile.GetScarabBombDigDirectionSnap8. Projectile.cs 50622-50633. */
+void tr_projectile_scarab_dig_snap8(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                    int32_t *sx, int32_t *sy);
 
 int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 

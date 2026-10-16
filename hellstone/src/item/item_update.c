@@ -7,15 +7,21 @@
  */
 
 #include "terraria/item/item.h"
+#include "terraria/dust_cull.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/coin_revenge.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/recipes.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
+#include "terraria/player/player.h"
+#include "terraria/npc/npc.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -33,13 +39,9 @@
 
 static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
                            int32_t x2, int32_t y2, int32_t w2, int32_t h2);
-static int money_ping_dummy(tr_tick_sim_t *sim);
+static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
-static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site);
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
 static int aabb_v_line2(float ax, float ay, float aw, float ah,
                         float x0, float y0, float x1, float y1);
@@ -54,21 +56,20 @@ static int item_type_ok(int32_t type)
     return type >= 0 && type < TR_ITEM_DEFAULTS_COUNT;
 }
 
-static int visual_uses_rand(int32_t type)
-{
-    /* Item.cs 50051-50123, 50370-50387. Type 183 only calls Lighting.AddLight
-     * (presentation; no rand). */
-    if (type == 5043 || type == 3191 || type == 520 || type == 3454
-        || type == 521 || type == 3455 || type == 547 || type == 3453
-        || type == 548 || type == 575 || type == 549 || type == 58
-        || type == 1734 || type == 1867 || type == 184 || type == 1735
-        || type == 1868 || type == 4143 || type == 522 || type == 1332
-        || type == 501 || type == 75)
-        return 1;
-    if (tr_item_sets_boss_bag(type))
-        return 1;
-    return 0;
-}
+#define LV_CX (it->position.x + (float)(it->width / 2))
+#define LV_CY (it->position.y + (float)(it->height / 2))
+#define LV_I_HALF ((int32_t)((it->position.x + (float)(it->width / 2)) / 16.0f))
+#define LV_J_HALF ((int32_t)((it->position.y + (float)(it->height / 2)) / 16.0f))
+#define LV_I_WIDTH ((int32_t)((it->position.x + (float)it->width) / 16.0f))
+#define LV_ADD(i, j, r, g, b) do { rc = tr_light_add(sim, (i), (j), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
+#define LV_ADD_POS(r, g, b) do { rc = tr_light_add_pos(sim, LV_CX, LV_CY, (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
+/* Lighting.AddLight(Vector2, int torchID) Lighting.cs:156-160: (int)X / 16. */
+#define LV_ADD_TORCH_POS(t) do { float lr_, lg_, lb_; tr_light_torch_color(sim, (t), &lr_, &lg_, &lb_); \
+        rc = tr_light_add(sim, (int32_t)LV_CX / 16, (int32_t)LV_CY / 16, lr_, lg_, lb_); if (rc != TR_TICK_OK) return rc; } while (0)
+#define LV_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
+static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
+static int pixie_dust_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
+#include "item_visual.inc"
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
@@ -293,12 +294,19 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
     tr_tick_item_t *it = &sim->items[i];
     int k;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
 
     /* Item.cs 49475-49521. NewDust culls off-screen. Gore.NewGore runs. */
     if (it->type == 75 && sim->world.day_time && !sim->world.remix_world
         && !it->shimmered && !it->being_grabbed) {
+        /* Dust.NewDust(position, w, h, 15, velocity, 150, default, 1.2f)
+         * x10, Item.cs 49477-49479 (live on screen in full mode). */
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width, it->height, 15,
+                                 it->velocity.x, it->velocity.y, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         for (k = 0; k < 3; k++) {
             int32_t gtype = tr_rng_next_range(&sim->main_rand, 16, 18, 49483u);
             rc = gore_new(sim, it->position.x, it->position.y,
@@ -311,6 +319,10 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         it->stack = 0;
     }
     if (it->type == 4143 && it->time_since_item_spawned > 300) {
+        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                         it->width, it->height, 64, "Item.cs:49495");
+        if (rc != TR_TICK_OK)
+            return rc;
         for (k = 0; k < 20; k++) {
             /* Color.Lerp argument is evaluated before the culled NewDust. */
             (void)tr_rng_next_double(&sim->main_rand, 49495u);
@@ -323,34 +335,83 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         int32_t num = tr_rng_next_range(&sim->main_rand, 18, 24, 49506u);
         float cx = it->position.x + (float)(it->width / 2);
         float cy = it->position.y + (float)(it->height / 2);
-        slot = dust_dummy(sim);
-        if (!slot)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49508");
+        /* Defender Medals vanish once the Old One's Army is over. Item.cs
+         * 49505-49522: real Dust.NewDust (culled writes land on dust[6000])
+         * (critters lane). */
         for (k = 0; k < num; k++) {
-            f = ck_obj_field(slot, "velocity");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.x *= 8.0f;
-                f->u.vec2.y *= 8.0f;
-                f->u.vec2.y -= 1.0f;
-            }
-            f = ck_obj_field(slot, "position");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.x = (f->u.vec2.x + cx) * 0.5f;
-                f->u.vec2.y = (f->u.vec2.y + cy) * 0.5f;
-            }
-            f = ck_obj_field(slot, "noGravity");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
-            f = ck_obj_field(slot, "noLight");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
+            int32_t ds = 6000;
+            float px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f;
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 61, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.7f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 8.0f, vy * 8.0f - 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         it->active = 0;
         it->type = 0;
         it->stack = 0;
     }
     return TR_TICK_OK;
+}
+
+/* Item.UpdateItem_VisualEffects type 75 (Fallen Star). Item.cs 50373-50381.
+ * Lighting is presentation. Every 12 ticks NewDustPerfect: three
+ * Main.rand.NextFloat draws, then Dust.NewDust (on-screen dust is live in
+ * client-faithful full mode; off screen the writes land on dust[6000]). */
+static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    float nf, ang, ex, ey, k, px, py, vy;
+
+    if (it->time_since_item_spawned % 12 != 0)
+        return TR_TICK_OK;
+    nf = (float)tr_rng_next_double(&sim->main_rand, 50376u);
+    ang = 0.0f + 6.28318548f * nf; /* NextVector2Unit, Utils.cs 762 */
+    ex = (float)cos((double)ang) * (float)it->width;
+    ey = (float)sin((double)ang) * ((float)it->height * 0.6f);
+    k = 0.3f + (float)tr_rng_next_double(&sim->main_rand, 50376u) * 0.5f;
+    px = it->position.x + (float)(it->width / 2) + 0.0f + ex * k;
+    py = it->position.y + (float)(it->height / 2) + (float)it->height * 0.2f + ey * k;
+    vy = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 50376u)) * 0.3f - 1.5f;
+    /* Dust.NewDustPerfect(pos, 228, vel, 127) Dust.cs 98-105: NewDust
+     * (culls to Main.dust[6000] off screen), then position and velocity;
+     * the caller sets scale, fadeIn, noGravity, noLight (Item.cs 50377-50380). */
+    {
+        int32_t dslot = 6000;
+        int rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                 &dslot);
+        if (rc != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "position", px, py)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "scale", 0.5f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "fadeIn", 1.1f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1)) != TR_TICK_OK) return rc;
+        return tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+    }
+}
+
+/* Pixie Dust dropped-item dust. Item.cs 50125-50127 (critters lane). */
+static int pixie_dust_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int32_t dslot = 6000;
+    int rc = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width, it->height, 55,
+                             0.0f, 0.0f, 200, it->color.r, it->color.g, it->color.b,
+                             it->color.a, 1.0f, &dslot);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, dslot, 0.3f, 0.3f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, dslot, 0.5f);
+    return rc;
 }
 
 static int monsters_special(tr_tick_sim_t *sim, int32_t i)
@@ -384,8 +445,22 @@ static int monsters_special(tr_tick_sim_t *sim, int32_t i)
                             tr_f32_to_i32(npc->position.x),
                             tr_f32_to_i32(npc->position.y),
                             npc->width, npc->height)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPC.TransformCopperSlime Item.cs:49890");
+            /* Item.cs 49889-49901: TransformCopperSlime, then the helmet
+             * resets (SetDefaults) and goes inactive. */
+            int rc = tr_npc_transform_copper_slime(sim, j);
+            if (rc != TR_TICK_OK)
+                return rc;
+            {
+                /* Item.SetDefaults() keeps the Entity size (Item.cs 48324). */
+                int32_t wd = it->width, ht = it->height;
+                rc = tr_item_set_defaults_in_place(it, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                it->width = wd;
+                it->height = ht;
+            }
+            it->active = 0;
+            return TR_TICK_OK;
         }
     }
     return TR_TICK_OK;
@@ -398,6 +473,8 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
     int32_t n;
     int32_t ix, iy, iw, ih;
 
+    /* Item.GetPickedUpByMonsters_Money Item.cs 49902-49971. NetMessage
+     * 92 and 21 are netMode 1 and 2 only. */
     ix = tr_f32_to_i32(it->position.x);
     iy = tr_f32_to_i32(it->position.y);
     iw = it->width;
@@ -458,7 +535,7 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
         num7 = (int32_t)((float)num6 * num2);
         npc->extra_value += num7;
         if (sim->world.net_mode == 0) {
-            rc = money_ping_dummy(sim);
+            rc = money_ping(sim, npc, it->position.x, it->position.y);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -473,7 +550,9 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
 
 enum { TR_ITEM_EDGE_CAP = 64 };
 
-static tr_ck_value_t g_edge_pts[TR_ITEM_EDGE_CAP];
+/* Collision._cacheForConveyorBelts backing storage: per-sim pool id 1
+ * (tr_tick_sim_pool; the list value points into it after the call). */
+enum { TR_ITEM_POOL_EDGE_PTS = 1 };
 
 static int32_t s_conveyor_hint = -1;
 
@@ -497,123 +576,6 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
         }
     }
     return NULL;
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_I32)
-        return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
-                        uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
-
-static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *dusts;
-
-    if (!sim->ck)
-        return NULL;
-    dusts = ck_named(&sim->ck->bin_section[3], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        || dusts->n < 6001 || !dusts->u.seq.items)
-        return NULL;
-    return &dusts->u.seq.items[6000];
-}
-
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site)
-{
-    int32_t pick;
-
-    pick = tr_rng_next_max(&sim->main_rand, 6, site);
-    switch (pick) {
-    case 0:
-        return ck_set_color(slot, 255, 255, 210, 255);
-    case 1:
-        return ck_set_color(slot, 190, 245, 255, 255);
-    case 2:
-        return ck_set_color(slot, 255, 150, 255, 255);
-    default:
-        return ck_set_color(slot, 190, 175, 255, 255);
-    }
 }
 
 static int i32_sign(int32_t v)
@@ -692,119 +654,357 @@ static int set_defaults_keep_pose(tr_tick_sim_t *sim, tr_tick_item_t *it,
     return TR_TICK_OK;
 }
 
-static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
+static int recipe_row(int32_t idx)
 {
-    int32_t eq;
+    /* The recipe dump is one row per Main.recipe index, in order. */
+    if (idx < 0 || idx >= tr_recipes_count() || tr_recipes_index(idx) != idx)
+        return -1;
+    return idx;
+}
 
-    eq = shimmer_equiv_type(it->type);
-    /* ShimmerTransforms.IsItemTransformLocked Item.cs 48953. PostSkeletron
-     * / PostGolem recipe sets are unbound; a decraft recipe is fail-closed. */
-    if (tr_item_sets_crafting_recipe_indices_count(eq) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer IsItemTransformLocked Item.cs:48953");
+static int decraft_available(const tr_tick_sim_t *sim, int row)
+{
+    /* RecipeLoader.DecraftAvailable. RecipeLoader.cs 168-171. The only
+     * DecraftConditions in the dump are the world-evil ones (Recipe.cs
+     * 16013-16014). */
+    int k, n = tr_recipes_decraft_condition_names_count(row);
+    if (tr_recipes_not_decraftable(row))
+        return 0;
+    for (k = 0; k < n; k++) {
+        const char *c = tr_recipes_decraft_condition_names_at(row, k);
+        if (strcmp(c, "Conditions.WorldCrimson") == 0) {
+            if (!sim->world.world_gen_crimson)
+                return 0;
+        } else if (strcmp(c, "Conditions.WorldCorrupt") == 0) {
+            if (sim->world.world_gen_crimson)
+                return 0;
+        } else {
+            return -1;
+        }
     }
-    if ((it->type == 1326 || it->type == 779 || it->type == 3031
-         || it->type == 5364) && sim->world.npc_downed_moonlord) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer moonlord Item.cs:48957");
+    return 1;
+}
+
+static int decraft_index(tr_tick_sim_t *sim, int32_t eq, int32_t *out)
+{
+    /* ShimmerTransforms.GetDecraftingRecipeIndex. ShimmerTransforms.cs
+     * 14-35 (critters lane). */
+    int32_t k, n = tr_item_sets_crafting_recipe_indices_count(eq);
+    *out = -1;
+    for (k = 0; k < n; k++) {
+        int32_t idx = tr_item_sets_crafting_recipe_indices_at(eq, k);
+        int row = recipe_row(idx), ok;
+        if (row < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "recipe %d not in the recipe table ShimmerTransforms.cs:30",
+                                    (int)idx);
+        ok = decraft_available(sim, row);
+        if (ok < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DecraftCondition %s RecipeLoader.cs:170",
+                                    tr_recipes_decraft_condition_names_at(row, 0));
+        if (ok) {
+            *out = idx;
+            return TR_TICK_OK;
+        }
     }
-    if (it->type == 4986 && !sim->world.npc_unlocked_slime_rainbow_spawn) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer type 4986 Item.cs:48960");
-    }
-    if (it->type == 3461 || it->create_tile == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer music box Item.cs:48963");
-    }
-    if (tr_item_sets_shimmer_transform_to_item(eq) > 0)
-        return 1;
-    if (tr_item_sets_coin_luck_value(it->type) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer coin luck Item.cs:48966");
-    }
-    if (it->make_npc > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CanShimmer makeNPC Item.cs:48967");
+    return TR_TICK_OK;
+}
+
+static int recipe_contains(int row, int32_t type)
+{
+    /* Recipe.ContainsIngredient over requiredItemQuickLookup (Recipe.cs
+     * 16063, 14670-14691). A required item in an accepted group becomes the
+     * group's fake id there; groups never hold 154 or 1101, so a plain type
+     * match is enough. */
+    int k, n = tr_recipes_required_item_count(row);
+    for (k = 0; k < n; k++) {
+        int32_t t = tr_recipes_required_item_type(row, k);
+        if (t == 0)
+            break;
+        if (t == type)
+            return 1;
     }
     return 0;
 }
 
-static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+static int transform_locked(tr_tick_sim_t *sim, int32_t eq, int32_t *idx_out)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int i;
+    /* ShimmerTransforms.IsItemTransformLocked. ShimmerTransforms.cs 37-53.
+     * Returns 1 locked, 0 not, <0 on a sim failure. */
+    int32_t idx;
+    int rc = decraft_index(sim, eq, &idx), row;
+    if (rc != TR_TICK_OK)
+        return -rc;
+    *idx_out = idx;
+    if (idx < 0)
+        return 0;
+    row = recipe_row(idx);
+    if (!sim->world.npc_downed_boss3 && recipe_contains(row, 154))
+        return 1;
+    if (!sim->world.npc_downed_golem_boss && recipe_contains(row, 1101))
+        return 1;
+    return decraft_available(sim, row) ? 0 : 1;
+}
 
-    /* Item.ShimmerEffect Item.cs 49263. PlaySound skipped under dedServ.
-     * NewDust culls off-screen; dummy slot 6000 still takes scale and color. */
-    (void)cx;
-    (void)cy;
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for ShimmerEffect Item.cs 49267");
+static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
+{
+    /* Item.CanShimmer. Item.cs 48950-48970 (critters lane). */
+    int32_t eq = shimmer_equiv_type(it->type), idx = -1;
+    int flag = 0, locked;
+
+    locked = transform_locked(sim, eq, &idx);
+    if (locked < 0)
+        return locked; /* negative: the sim already failed with -locked */
+    if (locked)
+        return 0;
+    if ((it->type == 1326 || it->type == 779 || it->type == 3031 || it->type == 5364)
+        && sim->world.npc_downed_moonlord)
+        flag = 1;
+    if (it->type == 4986 && !sim->world.npc_unlocked_slime_rainbow_spawn)
+        flag = 1;
+    if (it->type == 3461 || it->create_tile == 139)
+        flag = 1;
+    /* FindDecraftAmount. Item.cs 48999-49006. */
+    if (!flag && tr_item_sets_shimmer_transform_to_item(eq) <= 0
+        && !(idx >= 0 && it->stack / tr_recipes_create_item_stack(recipe_row(idx)) > 0)
+        && tr_item_sets_coin_luck_value(it->type) <= 0)
+        return it->make_npc > 0;
+    return 1;
+}
+
+int tr_item_shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+{
+    /* Item.ShimmerEffect. Item.cs 49263-49284 (real dust, critters lane).
+     * The sound is presentation. */
+    static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                       { 255, 150, 255 }, { 190, 175, 255 } };
+    int i, rc;
     for (i = 0; i < 20; i++) {
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32)
-            f->u.f32 *= 1.2f;
-        if (shimmer_dust_color(sim, slot, 49269u) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].color missing Item.cs 49269");
+        int32_t ds = 6000, k;
+        rc = tr_npc_dust_new(sim, cx, cy, 1, 1, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 1.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        k = tr_rng_next_max(&sim->main_rand, 6, 49269u);
+        if (k > 3)
+            k = 3;
+        rc = tr_npc_dust_set_color(sim, ds, "color", col[k][0], col[k][1], col[k][2], 255);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int shimmer_spawn_rest(tr_tick_sim_t *sim, const tr_tick_item_t *it, int32_t stack_size)
+{
+    /* Item.cs 49120-49136: the overflow stacks. */
+    while (stack_size > 0) {
+        int32_t slot = -1;
+        tr_tick_item_t *n;
+        int rc = tr_item_new_item(sim, (int32_t)it->position.x, (int32_t)it->position.y, it->width,
+                                  it->height, it->type, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "GetShimmered NewItem Item.cs:49123");
+        n = &sim->items[slot];
+        n->stack = stack_size;
+        if (n->stack > it->max_stack)
+            n->stack = it->max_stack;
+        stack_size -= n->stack;
+        n->shimmer_time = 1.0f;
+        n->shimmered = 1;
+        n->shimmer_wet = 1;
+        n->wet = 1;
+        n->velocity.x *= 0.1f;
+        n->velocity.y *= 0.1f;
+        n->player_index_the_item_is_reserved_for = sim->world.my_player;
+    }
+    return TR_TICK_OK;
+}
+
+static int shimmer_decraft(tr_tick_sim_t *sim, tr_tick_item_t *it, int row)
+{
+    /* Decrafting. Item.cs 49179-49235 (critters lane). Net messages are
+     * presentation; num14 is never incremented, so every spread item's
+     * velocity.X is negated. */
+    int32_t num13 = it->stack / tr_recipes_create_item_stack(row);
+    int custom = tr_recipes_custom_shimmer_results_count(row) > 0;
+    int32_t n = custom ? tr_recipes_custom_shimmer_results_count(row)
+                       : tr_recipes_required_item_count(row);
+    int flag = tr_recipes_required_item_count(row) > 1;
+    int32_t num15 = 0, k;
+    for (k = 0; k < n; k++) {
+        int32_t type = custom ? tr_recipes_custom_shimmer_results_type(row, k)
+                              : tr_recipes_required_item_type(row, k);
+        int32_t st = custom ? tr_recipes_custom_shimmer_results_stack(row, k)
+                            : tr_recipes_required_item_stack(row, k);
+        int32_t num16, mx;
+        if (type <= 0)
+            break;
+        num15++;
+        num16 = num13 * st;
+        if (tr_recipes_alchemy(row)) {
+            /* IngredientQuantityRules.Alchemy with isDecrafting. Recipe.TML.cs 32-39. */
+            int32_t q;
+            for (q = num16; q > 0; q--)
+                if (tr_rng_next_max(&sim->main_rand, 3, 36u) == 0)
+                    num16--;
+        }
+        mx = tr_item_defaults_max_stack((uint32_t)type);
+        while (num16 > 0) {
+            int32_t num18 = num16 > mx ? mx : num16, slot = -1;
+            tr_tick_item_t *ni;
+            int rc;
+            num16 -= num18;
+            rc = tr_item_new_item(sim, (int32_t)it->position.x, (int32_t)it->position.y, it->width,
+                                  it->height, type, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "decraft NewItem Item.cs:49210");
+            ni = &sim->items[slot];
+            ni->stack = num18;
+            ni->shimmer_time = 1.0f;
+            ni->shimmered = 1;
+            ni->shimmer_wet = 1;
+            ni->wet = 1;
+            ni->velocity.x *= 0.1f;
+            ni->velocity.y *= 0.1f;
+            ni->player_index_the_item_is_reserved_for = sim->world.my_player;
+            if (flag) {
+                ni->velocity.x = 1.0f * (float)num15;
+                ni->velocity.x *= 1.0f + (float)num15 * 0.05f;
+                ni->velocity.x *= -1.0f;
+            }
+        }
+    }
+    it->stack -= num13 * tr_recipes_create_item_stack(row);
+    if (it->stack <= 0) {
+        it->stack = 0;
+        it->type = 0;
     }
     return TR_TICK_OK;
 }
 
 static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
-    int32_t eq;
-    int32_t dest;
-    int32_t stack_size;
+    /* Item.GetShimmered. Item.cs 49017-49261 (critters lane). Net messages
+     * and achievements are presentation. */
+    int32_t eq = shimmer_equiv_type(it->type), dest, stack_size, didx = -1;
     int rc;
 
-    eq = shimmer_equiv_type(it->type);
-    if (tr_item_sets_coin_luck_value(eq) > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered coin luck Item.cs:49021");
-    }
-    if ((eq == 1326 || eq == 779 || eq == 3031 || eq == 5364)
-        && sim->world.npc_downed_moonlord) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered moonlord Item.cs:49045");
-    }
-    if (eq == 3461) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered type 3461 Item.cs:49069");
-    }
-    if (it->create_tile == 139) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered music box Item.cs:49103");
-    }
-    dest = tr_item_sets_shimmer_transform_to_item(eq);
-    if (dest <= 0) {
-        if (it->type == 4986) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.GetShimmered type 4986 Item.cs:49139");
-        }
-        if (it->make_npc > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.GetShimmered makeNPC Item.cs:49159");
-        }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered decraft Item.cs:49179");
-    }
-    /* Item.cs 49109-49137. Fixture types 12 and 67 stay in one stack. */
-    stack_size = it->stack;
-    rc = set_defaults_keep_pose(sim, it, (uint32_t)dest);
+    rc = decraft_index(sim, eq, &didx);
     if (rc != TR_TICK_OK)
         return rc;
-    it->stack = stack_size;
-    if (it->stack > it->max_stack)
-        it->stack = it->max_stack;
-    stack_size -= it->stack;
-    it->shimmered = 1;
-    if (stack_size > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetShimmered extra NewItem Item.cs:49120");
+    dest = tr_item_sets_shimmer_transform_to_item(eq);
+    if (tr_item_sets_coin_luck_value(eq) > 0) {
+        /* Player.AddCoinLuck. Player.cs 15435-15444. */
+        tr_tick_player_t *pl = &sim->players[sim->world.my_player];
+        float cx = it->position.x + (float)(it->width / 2);
+        float cy = it->position.y + (float)(it->height / 2);
+        float dx = cx - (pl->position.x + (float)(pl->width / 2));
+        float dy = cy - (pl->position.y + (float)(pl->height / 2));
+        it->stack *= tr_item_sets_coin_luck_value(eq);
+        if (!pl->dead && (float)sqrt((double)(dx * dx + dy * dy)) < 1000.0f) {
+            pl->coin_luck += (float)it->stack;
+            if (pl->coin_luck > 1000000.0f)
+                pl->coin_luck = 1000000.0f;
+            pl->luck_needs_sync = 1;
+        }
+        it->type = 0;
+        it->stack = 0;
+    } else if ((eq == 1326 || eq == 779 || eq == 3031 || eq == 5364)
+               && sim->world.npc_downed_moonlord) {
+        int32_t to = eq == 1326 ? 5335 : (eq == 779 ? 5134 : (eq == 3031 ? 5364 : 3031));
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)to);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (eq == 3461) {
+        static const int32_t by_phase[8] = { 5408, 5401, 5403, 5402, 5406, 5407, 5405, 5404 };
+        int32_t ph = sim->world.moon_phase;
+        int32_t to = ph >= 0 && ph < 8 ? by_phase[ph] : 5406;
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)to);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (it->create_tile == 139) {
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, 576u);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        it->shimmered = 1;
+    } else if (dest > 0) {
+        stack_size = it->stack;
+        rc = set_defaults_keep_pose(sim, it, (uint32_t)dest);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack = stack_size;
+        if (it->stack > it->max_stack)
+            it->stack = it->max_stack;
+        stack_size -= it->stack;
+        it->shimmered = 1;
+        rc = shimmer_spawn_rest(sim, it, stack_size);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (it->type == 4986) {
+        int32_t slot = -1;
+        if (sim->world.npc_unlocked_slime_rainbow_spawn)
+            return TR_TICK_OK;
+        sim->world.npc_unlocked_slime_rainbow_spawn = 1;
+        rc = tr_npc_new(sim, (int32_t)(it->position.x + (float)(it->width / 2)) + 4,
+                        (int32_t)(it->position.y + (float)(it->height / 2)), 681, 0, 0.0f, 0.0f,
+                        0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < 200) {
+            sim->npcs[slot].velocity = it->velocity;
+            sim->npcs[slot].net_update = 1;
+            sim->npcs[slot].shimmer_transparency = 1.0f;
+        }
+        it->stack--;
+        if (it->stack <= 0)
+            it->type = 0;
+    } else if (it->make_npc > 0) {
+        int32_t num10 = 50, num11 = 0, k;
+        for (k = 0; k < 200 && k < TR_TICK_SIM_NPC_CAP; k++) {
+            if (!sim->npcs[k].active && ++num11 >= it->stack)
+                break;
+        }
+        if (it->stack <= 0)
+            num11 = 0;
+        else if (num11 > it->stack)
+            num11 = it->stack;
+        while (num10 > 0 && num11 > 0 && it->stack > 0) {
+            int32_t slot = -1, to = tr_npc_sets_shimmer_transform_to_npc(it->make_npc);
+            tr_tick_player_t *pl = &sim->players[sim->world.my_player];
+            int32_t bx = (int32_t)(it->position.x + (float)(it->width / 2));
+            int32_t by = (int32_t)(it->position.y + (float)it->height);
+            num10--;
+            num11--;
+            it->stack--;
+            rc = to < 0 ? tr_player_release_npc(sim, pl, bx, by, it->make_npc, it->place_style, &slot)
+                        : tr_player_release_npc(sim, pl, bx, by, to, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < 200)
+                sim->npcs[slot].shimmer_transparency = 1.0f;
+        }
+        it->shimmered = 1;
+        if (it->stack <= 0)
+            it->type = 0;
+    } else if (didx >= 0) {
+        rc = shimmer_decraft(sim, it, recipe_row(didx));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (it->stack > 0)
         it->shimmer_time = 1.0f;
@@ -815,7 +1015,7 @@ static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
     it->velocity.x *= 0.1f;
     it->velocity.y *= 0.1f;
     if (sim->world.net_mode == 0) {
-        rc = shimmer_effect(sim, it->position.x + (float)(it->width / 2),
+        rc = tr_item_shimmer_effect(sim, it->position.x + (float)(it->width / 2),
                             it->position.y + (float)(it->height / 2));
         if (rc != TR_TICK_OK)
             return rc;
@@ -835,7 +1035,7 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
 
     can = can_shimmer(sim, it);
     if (can < 0)
-        return can;
+        return -can;
     if (can) {
         tx = tr_f32_to_i32((it->position.x + (float)(it->width / 2)) / 16.0f);
         ty = tr_f32_to_i32(it->position.y / 16.0f - 1.0f);
@@ -864,24 +1064,33 @@ static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
     return TR_TICK_OK;
 }
 
-static int money_ping_dummy(tr_tick_sim_t *sim)
+int tr_npc_money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int i;
+    return money_ping(sim, npc, px, py);
+}
 
-    /* NPC.moneyPing NPC.cs 73505. Sound skipped under dedServ. NewDust
-     * culls; dummy velocity writes still land. */
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for moneyPing NPC.cs 73517");
+static int money_ping(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float px, float py)
+{
+    /* NPC.moneyPing NPC.cs 73505-73520. Sound skipped; real Dust.NewDust
+     * (off-screen the dummy 6000 takes the writes). */
+    int32_t num = 244;
+    int i, rc;
+
+    if (npc->extra_value >= 1000000)
+        num = 247;
+    else if (npc->extra_value >= 10000)
+        num = 246;
+    else if (npc->extra_value >= 100)
+        num = 245;
     for (i = 0; i < 20; i++) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.x *= 0.2f;
-            f->u.vec2.y *= 0.2f;
-        }
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, px - 1.0f, py - 2.0f, 10, 14, num, 0.0f, 0.0f, 254, 0, 0, 0,
+                             0, 0.25f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -889,9 +1098,7 @@ static int money_ping_dummy(tr_tick_sim_t *sim)
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
@@ -899,67 +1106,60 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
     /* Gore.NewGore Gore.cs 1092-1163. netMode 0 runs the body.
      * ChildSafety.Disabled is true. Types 16/17 from Fallen Star. */
+    if (tr_tick_cosmetic_server(sim)) /* Gore.cs 1094; abort tapes, oracle 0123 */
+        return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "gore has no checkpoint");
-    arr = ck_named(&sim->ck->bin_section[3], "Main.gore");
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Item.cs 49483");
     num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
     }
     if (num == 600)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
+    g = &sim->gores[num];
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", 1.0f);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = 1.0f;
     if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
         || type == 13 || type == 16 || type == 17 || type == 61
         || type == 62 || type == 63 || type == 99 || type == 220
         || type == 221 || type == 222 || type == 435 || type == 436
         || type == 437 || (type >= 861 && type <= 862)) {
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     } else if (type >= 375 && type <= 377) {
-        ck_set_bool(obj, "sticky", 0);
-        ck_set_i32(obj, "alpha", 100);
+        g->sticky = 0;
+        g->alpha = 100;
     } else {
-        ck_set_bool(obj, "sticky", 1);
-        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        g->sticky = 1;
+        g->time_left = sim->world.gore_gore_time;
     }
     if (type == 16 || type == 17) {
-        ck_set_i32(obj, "alpha", 100);
-        ck_set_f32(obj, "scale", 0.7f);
-        ck_set_f32(obj, "light", 1.0f);
+        g->alpha = 100;
+        g->scale = 0.7f;
+        g->light = 1.0f;
     }
     return TR_TICK_OK;
 }
@@ -1027,8 +1227,8 @@ static void vec_rotated_by(float x, float y, float radians, float *ox, float *oy
 {
     float c = (float)cos((double)radians);
     float s = (float)sin((double)radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int aabb_line_width(float ox, float oy, float ow, float oh,
@@ -1153,6 +1353,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
     int32_t num, num2, num3, num4, num5, num6, i, n;
     tr_ck_value_t *list;
     tr_world_t *w;
+    tr_ck_value_t *edge_pts;
 
     num = tr_f32_to_i32(it->position.x);
     num2 = tr_f32_to_i32(it->position.y);
@@ -1171,20 +1372,24 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
     num /= 16;
     num2 /= 16;
     n = 0;
+    edge_pts = (tr_ck_value_t *)tr_tick_sim_pool(sim, TR_ITEM_POOL_EDGE_PTS,
+                                                   sizeof(tr_ck_value_t) * TR_ITEM_EDGE_CAP);
+    if (!edge_pts)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "conveyor edge pool");
     for (i = num; i <= num + num5; i++) {
         if (n + 2 > TR_ITEM_EDGE_CAP) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Collision.GetEntityEdgeTiles overflow Collision.cs:2782");
         }
-        g_edge_pts[n].kind = TR_CK_KIND_POINT;
-        g_edge_pts[n].n = 0;
-        g_edge_pts[n].u.point.x = i;
-        g_edge_pts[n].u.point.y = num2;
+        edge_pts[n].kind = TR_CK_KIND_POINT;
+        edge_pts[n].n = 0;
+        edge_pts[n].u.point.x = i;
+        edge_pts[n].u.point.y = num2;
         n++;
-        g_edge_pts[n].kind = TR_CK_KIND_POINT;
-        g_edge_pts[n].n = 0;
-        g_edge_pts[n].u.point.x = i;
-        g_edge_pts[n].u.point.y = num2 + num6;
+        edge_pts[n].kind = TR_CK_KIND_POINT;
+        edge_pts[n].n = 0;
+        edge_pts[n].u.point.x = i;
+        edge_pts[n].u.point.y = num2 + num6;
         n++;
     }
     list = conveyor_list(sim);
@@ -1193,7 +1398,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                 "missing Collision._cacheForConveyorBelts");
     }
     list->n = n;
-    list->u.seq.items = g_edge_pts;
+    list->u.seq.items = edge_pts;
     sim->world.collision_cache_for_conveyor_belts = n;
 
     w = &sim->ck->world;
@@ -1204,8 +1409,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
         float grav_dir = 1.0f;
         float vx = 0.0001f;
         for (i = 0; i < n; i++) {
-            int32_t tx = g_edge_pts[i].u.point.x;
-            int32_t ty = g_edge_pts[i].u.point.y;
+            int32_t tx = edge_pts[i].u.point.x;
+            int32_t ty = edge_pts[i].u.point.y;
             size_t id;
             uint16_t type;
             int32_t dir;
@@ -1296,6 +1501,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
             init_collision_ctx(sim, &ctx);
             pos.x = it->position.x;
             pos.y = it->position.y;
@@ -1305,6 +1512,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
         }
     }
     return TR_TICK_OK;
@@ -1407,6 +1616,13 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     vel.y = it->velocity.y;
     slope = tr_collision_slope_collision(&ctx, pos, vel, it->width, it->height,
                                          gravity, 0);
+    /* Collision.SlopeCollision statics (Collision.cs:1324-1491); its inner
+     * TileCollision rewrites up/down. */
+    sim->world.collision_up = ctx.up ? 1u : 0u;
+    sim->world.collision_down = ctx.down ? 1u : 0u;
+    sim->world.collision_stair = ctx.stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx.stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx.sloping ? 1u : 0u;
     it->position.x = slope.x;
     it->position.y = slope.y;
     it->velocity.x = slope.z;
@@ -1484,35 +1700,36 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
 
     if (!it->being_grabbed) {
         if (it->shimmered) {
-            tr_ck_value_t *slot;
-            tr_ck_value_t *f;
             int32_t pick;
             /* Item.cs 49367-49415. Lighting.AddLight skipped under TerraRL. */
             pick = tr_rng_next_max(&sim->main_rand, 30, 49368u);
             if (pick == 0) {
-                int32_t dx, dy;
-                slot = dust_dummy(sim);
-                if (!slot)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000] missing Item.cs 49369");
+                /* Real dust (critters lane). */
+                static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                                   { 255, 150, 255 }, { 190, 175, 255 } };
+                int32_t ds = 6000, dx, dy, c;
+                float px, py;
+                int src = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width,
+                                          it->height, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (src != TR_TICK_OK)
+                    return src;
                 dx = tr_rng_next_range(&sim->main_rand, -8, 5, 49370u);
                 dy = tr_rng_next_range(&sim->main_rand, -8, 5, 49371u);
-                f = ck_obj_field(slot, "position");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x += (float)dx;
-                    f->u.vec2.y += (float)dy;
-                }
-                f = ck_obj_field(slot, "scale");
-                if (f && f->kind == TR_CK_KIND_F32)
-                    f->u.f32 *= 1.1f;
-                f = ck_obj_field(slot, "velocity");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x *= 0.3f;
-                    f->u.vec2.y *= 0.3f;
-                }
-                if (shimmer_dust_color(sim, slot, 49374u) != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000].color missing Item.cs 49374");
+                src = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_set_vec2(sim, ds, "position", px + (float)dx, py + (float)dy);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_mul(sim, ds, 1.1f);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (src != TR_TICK_OK)
+                    return src;
+                c = tr_rng_next_max(&sim->main_rand, 6, 49374u);
+                if (c > 3)
+                    c = 3;
+                src = tr_npc_dust_set_color(sim, ds, "color", col[c][0], col[c][1], col[c][2], 255);
+                if (src != TR_TICK_OK)
+                    return src;
             }
             gravity = 0.0f;
             if (it->shimmer_wet) {
@@ -1583,13 +1800,11 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         it->being_grabbed = 0;
     }
 
-    if (visual_uses_rand(it->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
-    }
-    /* Item.cs 50370 type 183 calls Lighting.AddLight. Presentation; no rand.
-     * LuminiteTickTape.BootAndFreeze now calls Lighting.Initialize the same
-     * way LuminiteTickStep does, so AddLight does not throw. */
+    /* Item.UpdateItem_VisualEffects Item.cs:50049-50390: the per-frame
+     * lights of glowing drops (light.c) and the draws they make. */
+    rc = item_visual_effects(sim, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->time_since_item_spawned < 2147483547) {
         int32_t decay = tr_item_sets_item_spawn_decay_speed(it->type);
         it->time_since_item_spawned += decay;

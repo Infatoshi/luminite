@@ -318,11 +318,25 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
                                      max_j);
     }
     if (proj->type == 28 || proj->type == 29 || proj->type == 37
-        || proj->type == 108 || proj->type == 716 || proj->type == 718) {
+        || proj->type == 108 || proj->type == 470 || proj->type == 516
+        || proj->type == 519 || proj->type == 637 || proj->type == 716
+        || proj->type == 718 || (proj->type >= 136 && proj->type <= 138)
+        || (proj->type >= 142 && proj->type <= 144) || proj->type == 339
+        || proj->type == 341 || proj->type == 780 || proj->type == 781 || proj->type == 782
+        || proj->type == 804 || proj->type == 783 || proj->type == 863 || proj->type == 796
+        || proj->type == 797 || proj->type == 798 || proj->type == 809
+        || (proj->type == 102 && sim->world.get_good_world
+            && !sim->world.remix_world) /* Projectile.cs 57089 */) {
         radius = 3;
-        if (proj->type == 28 || proj->type == 37)
+        if (proj->type == 102) /* getGoodWorld FTW arm. Projectile.cs 57090-57091. */
             radius = 4;
-        if (proj->type == 29)
+        if ((proj->type >= 142 && proj->type <= 144) || proj->type == 341)
+            radius = 5;
+        if (proj->type == 28 || proj->type == 37 || proj->type == 516
+            || proj->type == 519)
+            radius = 4;
+        if (proj->type == 29 || proj->type == 470 || proj->type == 637 || proj->type == 796
+            || proj->type == 797 || proj->type == 798 || proj->type == 809)
             radius = 7;
         if (proj->type == 108)
             radius = 10;
@@ -330,8 +344,13 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
             radius = 3;
         if (proj->type == 718)
             radius = 5;
+        /* center3 = position, or Center for 716 / 718. Projectile.cs 57119-57121. */
         cx = proj->position.x;
         cy = proj->position.y;
+        if (proj->type == 716 || proj->type == 718) {
+            cx = proj->position.x + (float)(proj->width / 2);
+            cy = proj->position.y + (float)(proj->height / 2);
+        }
         min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
         max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
         min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);
@@ -344,6 +363,44 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
         if (rc != TR_TICK_OK)
             return rc;
         return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_projectile_scarab_explode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sx,
+                                 int32_t sy)
+{
+    /* Scarab Bomb dig. Projectile.cs 56719-56741 (owner only). */
+    int32_t px, py, num947, k;
+    float wx, wy;
+    int wall = 0;
+    int rc;
+
+    px = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) >> 4;
+    py = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) >> 4;
+    wx = (float)(px * 16 + 8);
+    wy = (float)(py * 16 + 8);
+    num947 = 15;
+    if (sx == 0 || sy == 0)
+        num947 = (int32_t)(15.0 * sqrt(2.0));
+    for (k = 0; k < num947; k++) {
+        int32_t qx = tr_f32_to_i32(wx + (float)sx * 16.0f * (float)k * 1.0f) >> 4;
+        int32_t qy = tr_f32_to_i32(wy + (float)sy * 16.0f * (float)k * 1.0f) >> 4;
+
+        if (should_wall_explode(sim, (float)(qx * 16 + 8), (float)(qy * 16 + 8), 9999,
+                                qx - 1, qx + 1, qy - 1, qy + 1)) {
+            wall = 1;
+            break;
+        }
+    }
+    for (k = 0; k < num947; k++) {
+        int32_t qx = tr_f32_to_i32(wx + (float)sx * 16.0f * (float)k * 1.0f) >> 4;
+        int32_t qy = tr_f32_to_i32(wy + (float)sy * 16.0f * (float)k * 1.0f) >> 4;
+
+        rc = explode_tiles(sim, (float)(qx * 16 + 8), (float)(qy * 16 + 8), 9999, qx - 1,
+                           qx + 1, qy - 1, qy + 1, wall);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

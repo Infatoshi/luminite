@@ -28,12 +28,8 @@ int tr_npc_style53_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 int tr_npc_ai_style_053(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -72,9 +68,12 @@ int tr_npc_ai_style_053(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 23033-23037. */
-    if (sim->world.npc_plant_boss < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_053 plantBoss<0 StrikeNPCNoInteraction NPC.cs 23033");
+    if (sim->world.npc_plant_boss < 0) {
+        /* NPC.cs 23033-23037 (critters lane). */
+        int rcs = tr_npc_strike_no_interaction_kill(sim, npc);
+        npc->net_update = 1;
+        return rcs;
+    }
 
     /* NPC.cs 23039-23041. */
     num826 = sim->world.npc_plant_boss;
@@ -190,10 +189,12 @@ int tr_npc_find_frame_style53(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style53_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

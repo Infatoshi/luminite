@@ -13,6 +13,8 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -32,73 +34,6 @@ int tr_projectile_style184_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    /* Culled NewDust returns 6000; caller writes still land on the dummy. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
 static float vel_len(tr_tick_vec2_t v)
 {
     /* Vector2.Length. FNA Math.Sqrt of X*X+Y*Y. */
@@ -108,35 +43,15 @@ static float vel_len(tr_tick_vec2_t v)
 static int style184_one_dust(tr_tick_sim_t *sim, tr_tick_vec2_t dust_pos,
                              float vel_mul, int32_t dust_type, uint32_t site)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int32_t r;
-    int rc;
-
-    if (dust_on_screen(sim, dust_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    /* Dust.cs 145-165. netMode is 0 so the dedicated-server early return is
-     * skipped; off-screen culls before NewDust RNG. Next(3) is after. */
-    r = tr_rng_next_max(&sim->main_rand, 3, site);
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (r != 0) {
-        v = ck_obj_field(slot, "noGravity");
-        if (!v || v->kind != TR_CK_KIND_BOOL)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity");
-        v->b = 1;
-    }
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000].velocity");
-    v->u.vec2.x *= vel_mul;
-    v->u.vec2.y *= vel_mul;
+    /* Dust.NewDust(pos, 4, 4, type, 0, 0, 100) (culled to the dummy slot
+     * 6000 by tr_npc_dust_new), then Main.rand.Next(3) != 0 sets noGravity
+     * and velocity *= vel_mul. */
+    int32_t slot = 6000;
+    TR_TRY(tr_npc_dust_new(sim, dust_pos.x, dust_pos.y, 4, 4, dust_type, 0.0f, 0.0f, 100,
+                           0, 0, 0, 0, 1.0f, &slot));
+    if (tr_rng_next_max(&sim->main_rand, 3, site) != 0)
+        TR_TRY(tr_npc_dust_set_bool(sim, slot, "noGravity", 1));
+    TR_TRY(tr_npc_dust_scale_velocity(sim, slot, vel_mul, vel_mul));
     if (dust_type == 66) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_184 rainbow dust 66 Projectile.cs %u",

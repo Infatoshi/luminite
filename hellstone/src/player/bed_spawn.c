@@ -310,7 +310,8 @@ static int check_spawn_internal(tr_tick_sim_t *sim, int32_t x, int32_t y)
 }
 
 /* Player.CheckSpawn Player.cs:44964. */
-static int check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
+/* Player.CheckSpawn Player.cs:44964. Shared with death.c / recall.c Spawn. */
+int tr_player_check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     uint8_t flag;
     int result;
@@ -405,7 +406,7 @@ static void remove_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
     }
 }
 
-/* Player.ChangeSpawn Player.cs:45044. */
+/* Player.ChangeSpawn Player.cs 45051-45085. */
 static void change_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
                          int32_t y)
 {
@@ -560,9 +561,10 @@ static int bed_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
     if (!hovering_bottom_side(w, my_x, my_y)) {
         if (within_snapping(p, my_x, my_y, 96)) {
             *flag2 = 1;
-            /* GamepadEnableGrappleCooldown Player.cs:26411. Sleeping arm. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED sleeping.StartSleeping Player.cs:26412");
+            /* GamepadEnableGrappleCooldown, sleeping.StartSleeping
+             * Player.cs 26411-26412. */
+            p->quick_grapple_cooldown = 3;
+            return tr_player_start_sleeping(sim, p, my_x, my_y);
         }
         return TR_TICK_OK;
     }
@@ -570,7 +572,7 @@ static int bed_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
     if (p->spawn_x == num30 && p->spawn_y == num31) {
         remove_spawn(sim, p, slot);
         /* Main.NewText SpawnPointRemoved Player.cs:26419. dedServ no-op. */
-    } else if (check_spawn(sim, num30, num31)) {
+    } else if (tr_player_check_spawn(sim, num30, num31)) {
         change_spawn(sim, p, num30, num31);
         /* Main.NewText SpawnPointSet Player.cs:26423. dedServ no-op. */
     }

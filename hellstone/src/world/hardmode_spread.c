@@ -263,6 +263,78 @@ static int hard_chlorophyte_jungle(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+static int hard_chlorophyte_ore(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* Chlorophyte ore / brick growth and purification. WorldGen.cs:51494-51592.
+     * TileLoader.Convert / OnTileConverted are vanilla no-ops (no mods). */
+    tr_world_t *w = wu_w(sim);
+    int32_t num8 = i;
+    int32_t num9 = j;
+    int flag;
+    int rc;
+
+    if (wu_gen(sim, 3, 51497u) != 0) {
+        int32_t num10 = wu_gen(sim, 4, 51498u);
+        if (num10 == 0)
+            num8++;
+        if (num10 == 1)
+            num8--;
+        if (num10 == 2)
+            num9++;
+        if (num10 == 3)
+            num9--;
+        if (wu_in_world(w, num8, num9, 2) && wu_active(w, num8, num9)
+            && (wu_type(w, num8, num9) == 59 || wu_type(w, num8, num9) == 60)
+            && chlorophyte_ok(sim, num8, num9)) {
+            wu_set_type(w, num8, num9, TR_WU_TILE_CHLOROPHYTE);
+            rc = tr_tick_square_tile_frame(sim, num8, num9);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+
+    flag = 1;
+    while (flag) {
+        uint16_t t;
+        uint16_t to = 0;
+
+        flag = 0;
+        num8 = i + wu_main_range(sim, -6, 7, 51522u);
+        num9 = j + wu_main_range(sim, -6, 7, 51523u);
+        w = wu_w(sim);
+        if (!wu_in_world(w, num8, num9, 2) || !wu_active(w, num8, num9))
+            continue;
+        t = wu_type(w, num8, num9);
+        if (t == 661 || t == 662 || t == 23 || t == 199 || t == 2 || t == 477
+            || t == 492 || t == 109)
+            to = 60;
+        else if (t == 0)
+            to = 59;
+        else if (t == 25 || t == 203)
+            to = 1;
+        else if (t == 112 || t == 234)
+            to = 53;
+        else if (t == 398 || t == 399)
+            to = 397;
+        else if (t == 400 || t == 401)
+            to = 396;
+        if (to != 0) {
+            wu_set_type(w, num8, num9, to);
+            rc = tr_tick_square_tile_frame(sim, num8, num9);
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag = 1;
+        } else if (t == 24 || t == 201 || t == 32 || t == 352 || t == 636
+                   || t == 205) {
+            rc = tr_tick_kill_tile(sim, num8, num9);
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_world_hard_update_world(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     const tr_world_t *w;
@@ -290,10 +362,11 @@ int tr_world_hard_update_world(tr_tick_sim_t *sim, int32_t i, int32_t j)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (type == TR_WU_TILE_CHLOROPHYTE || type == TR_WU_TILE_CHLOROPHYTE_BRICK)
-            return WU_UNIMP(sim, 51494,
-                            "hardUpdateWorld chlorophyte ore type %u at %d,%d",
-                            (unsigned)type, i, j);
+        if (type == TR_WU_TILE_CHLOROPHYTE || type == TR_WU_TILE_CHLOROPHYTE_BRICK) {
+            rc = hard_chlorophyte_ore(sim, i, j);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     /* WorldGen.cs:51609. TileID.CorruptPlants is 24. */

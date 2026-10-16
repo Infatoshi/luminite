@@ -7,6 +7,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 
 #include <math.h>
@@ -27,12 +28,8 @@ int tr_npc_style12_supported_type(int32_t type)
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are game_mode 0. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode. Main.cs 2661-2673 (override, getGoodWorld, game mode). */
+    return tr_npc_expert_mode(sim);
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
@@ -84,38 +81,73 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 14759-14766. Missing head kills the hand through HitEffect. */
     if (!parent->active || parent->ai_style != 11) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_012 parent-dead HitEffect NPC.cs 14762");
+        /* NPC.cs 14760-14766. ai[2] += 10 leaves no state branch below. */
+        npc->ai[2] += 10.0f;
+        if (npc->ai[2] > 50.0f || sim->world.net_mode != 2) {
+            npc->life = -1;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+        }
     }
 
     if (npc->ai[2] == 0.0f || npc->ai[2] == 3.0f) {
         /* NPC.cs 14769-14770. */
-        if (parent->ai[1] == 3.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 EncourageDespawn NPC.cs 14770");
+        if (parent->ai[1] == 3.0f) /* NPC.cs 14769-14770. */
+            tr_npc_encourage_despawn(npc, 10);
 
         if (parent->ai[1] != 0.0f) {
             /* Closer hover while the head spins. NPC.cs 14772-14807. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 spin-hover NPC.cs 14773");
-        }
+            if (npc->position.y > parent->position.y - 100.0f) {
+                if (npc->velocity.y > 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y -= 0.07f;
+                if (npc->velocity.y > 6.0f)
+                    npc->velocity.y = 6.0f;
+            } else if (npc->position.y < parent->position.y - 100.0f) {
+                if (npc->velocity.y < 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y += 0.07f;
+                if (npc->velocity.y < -6.0f)
+                    npc->velocity.y = -6.0f;
+            }
+            parent_mid_x = parent->position.x + (float)(parent->width / 2);
+            hand_mid_x = npc->position.x + (float)(npc->width / 2);
+            if (hand_mid_x > parent_mid_x - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x > 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x -= 0.1f;
+                if (npc->velocity.x > 8.0f)
+                    npc->velocity.x = 8.0f;
+            }
+            /* NPC.cs 14799 re-reads position after the X write above. */
+            hand_mid_x = npc->position.x + (float)(npc->width / 2);
+            if (hand_mid_x < parent_mid_x - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x < 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x += 0.1f;
+                if (npc->velocity.x < -8.0f)
+                    npc->velocity.x = -8.0f;
+            }
+        } else {
 
         /* NPC.cs 14809-14817. Classic timer; expert +0.5 stays closed. */
         npc->ai[3] += 1.0f;
         if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert timer NPC.cs 14810");
+            npc->ai[3] += 0.5f; /* NPC.cs 14810-14811. */
         if (npc->ai[3] >= 300.0f) {
             npc->ai[2] += 1.0f;
             npc->ai[3] = 0.0f;
             npc->net_update = 1;
         }
 
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert hover NPC.cs 14819");
+        /* NPC.cs 14819-14889. Hover 230 below the head, 200 * ai[0] aside;
+         * expert runs the same hover twice (14819-14853, then 14856-14889). */
+        {
+        int hpass;
 
-        /* NPC.cs 14856-14889. Hover 230 below the head, 200 * ai[0] aside. */
+        for (hpass = expert_mode(sim) ? 0 : 1; hpass < 2; hpass++) {
         if (npc->position.y > parent->position.y + 230.0f) {
             if (npc->velocity.y > 0.0f)
                 npc->velocity.y *= 0.96f;
@@ -146,6 +178,10 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->velocity.x < -8.0f)
                 npc->velocity.x = -8.0f;
         }
+        }
+        }
+
+        } /* NPC.cs 14890 end of the timer/hover else */
 
         /* NPC.cs 14892-14896. Sqrt is unused; Atan2 writes rotation. */
         vector_x = npc->position.x + (float)npc->width * 0.5f;
@@ -167,11 +203,14 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num185, (double)num184) + 1.57f;
         npc->velocity.x *= 0.95f;
         npc->velocity.y -= 0.1f;
-        if (expert_mode(sim))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 expert windup NPC.cs 14906");
-        if (npc->velocity.y < -8.0f)
+        if (expert_mode(sim)) {
+            /* NPC.cs 14906-14910. */
+            npc->velocity.y -= 0.06f;
+            if (npc->velocity.y < -13.0f)
+                npc->velocity.y = -13.0f;
+        } else if (npc->velocity.y < -8.0f) {
             npc->velocity.y = -8.0f;
+        }
 
         if (npc->position.y < parent->position.y - 200.0f) {
             rc = tr_npc_target_closest(sim, npc, 1);
@@ -188,10 +227,7 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num184 = pl->position.x + (float)(pl->width / 2) - vector_x;
             num185 = pl->position.y + (float)(pl->height / 2) - vector_y;
             num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
-            if (expert_mode(sim))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_012 expert slam NPC.cs 14922");
-            num186 = 18.0f / num186;
+            num186 = (!expert_mode(sim) ? 18.0f : 21.0f) / num186; /* NPC.cs 14922. */
             npc->velocity.x = num184 * num186;
             npc->velocity.y = num185 * num186;
             npc->net_update = 1;
@@ -206,8 +242,51 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->position.y > pl->position.y || npc->velocity.y < 0.0f)
             npc->ai[2] = 3.0f;
     } else if (npc->ai[2] == 4.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_012 side-swipe windup NPC.cs 14932");
+        /* NPC.cs 14932-14964. Swing out sideways, then lunge at the player. */
+        vector_x = npc->position.x + (float)npc->width * 0.5f;
+        vector_y = npc->position.y + (float)npc->height * 0.5f;
+        num184 = parent->position.x + (float)(parent->width / 2)
+            - 200.0f * npc->ai[0] - vector_x;
+        num185 = parent->position.y + 230.0f - vector_y;
+        num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
+        npc->rotation = (float)atan2((double)num185, (double)num184) + 1.57f;
+        npc->velocity.y *= 0.95f;
+        npc->velocity.x += 0.1f * (0.0f - npc->ai[0]);
+        if (expert_mode(sim)) {
+            /* NPC.cs 14940-14946. */
+            npc->velocity.x += 0.07f * (0.0f - npc->ai[0]);
+            if (npc->velocity.x < -12.0f)
+                npc->velocity.x = -12.0f;
+            else if (npc->velocity.x > 12.0f)
+                npc->velocity.x = 12.0f;
+        } else if (npc->velocity.x < -8.0f) {
+            npc->velocity.x = -8.0f;
+        } else if (npc->velocity.x > 8.0f) {
+            npc->velocity.x = 8.0f;
+        }
+
+        hand_mid_x = npc->position.x + (float)(npc->width / 2);
+        parent_mid_x = parent->position.x + (float)(parent->width / 2);
+        if (hand_mid_x < parent_mid_x - 500.0f || hand_mid_x > parent_mid_x + 500.0f) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->ai[2] = 5.0f;
+            vector_x = npc->position.x + (float)npc->width * 0.5f;
+            vector_y = npc->position.y + (float)npc->height * 0.5f;
+            ti = npc->target;
+            pl = player_at(sim, ti);
+            if (!pl)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_012 missing player NPC.cs 14958");
+            num184 = pl->position.x + (float)(pl->width / 2) - vector_x;
+            num185 = pl->position.y + (float)(pl->height / 2) - vector_y;
+            num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
+            num186 = (!expert_mode(sim) ? 17.0f : 22.0f) / num186; /* NPC.cs 14961. */
+            npc->velocity.x = num184 * num186;
+            npc->velocity.y = num185 * num186;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[2] == 5.0f) {
         ti = npc->target;
         pl = player_at(sim, ti);
@@ -218,8 +297,7 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         player_mid_x = pl->position.x + (float)(pl->width / 2);
         if ((npc->velocity.x > 0.0f && hand_mid_x > player_mid_x)
             || (npc->velocity.x < 0.0f && hand_mid_x < player_mid_x))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 side-swipe end NPC.cs 14967");
+            npc->ai[2] = 0.0f; /* NPC.cs 14968 */
     }
 
     return TR_TICK_OK;
@@ -232,10 +310,13 @@ int tr_npc_find_frame_style12(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style12_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

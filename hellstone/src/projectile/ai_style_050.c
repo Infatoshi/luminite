@@ -12,6 +12,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -43,122 +44,28 @@ static float center_y(const tr_tick_projectile_t *proj)
     return proj->position.y + (float)(proj->height / 2);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    /* Culled NewDust returns 6000; later field writes still land. Dust.cs 164. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim || !sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if ((arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int require_culled_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                               int32_t line)
-{
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %d",
-                                (int)line);
-    }
-    return TR_TICK_OK;
-}
-
 static int bolt_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int times,
                      int32_t line)
 {
-    int i;
-    int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *vel;
+    /* Projectile.cs 21309-21316 and 21322-21329. Real Dust.NewDust
+     * (off-screen the dummy 6000 takes the writes). */
+    int i, rc;
 
-    /* Projectile.cs 21309-21316 and 21322-21329. */
-    rc = require_culled_dust(sim, proj, line);
-    if (rc != TR_TICK_OK)
-        return rc;
+    (void)line;
     for (i = 0; i < times; i++) {
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             174, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.2f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.1f,
+                                          proj->velocity.y * 0.1f);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
-        ng = ck_obj_field(slot, "noGravity");
-        if (!ng || ng->kind != TR_CK_KIND_BOOL)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs %d",
-                                    (int)line);
-        ng->b = 1u;
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs %d",
-                                    (int)line);
-        vel->u.vec2.x *= 0.5f;
-        vel->u.vec2.y *= 0.5f;
-        vel->u.vec2.x += proj->velocity.x * 0.1f;
-        vel->u.vec2.y += proj->velocity.y * 0.1f;
     }
     return TR_TICK_OK;
 }
@@ -167,22 +74,14 @@ static int blast_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float budg
 {
     int32_t n;
     int rc;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *ng;
-    tr_ck_value_t *pos;
-    tr_ck_value_t *vel;
-    float num389;
-    float num390;
-    float num391;
-    float num392;
-    int32_t dx;
-    int32_t dy;
+    float num389, num390, num391, num392;
+    int32_t dx, dy;
 
     /* Projectile.cs 21355-21371. Next draws sit before NewDust. */
-    rc = require_culled_dust(sim, proj, 21363);
-    if (rc != TR_TICK_OK)
-        return rc;
     for (n = 0; (float)n < budget; n++) {
+        int32_t ds = 6000;
+        float px, py;
+
         num389 = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 21356u);
         num390 = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 21357u);
         num391 = (float)tr_rng_next_range(&sim->main_rand, 3, 9, 21358u);
@@ -190,33 +89,21 @@ static int blast_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float budg
         num392 = num391 / num392;
         num389 *= num392;
         num390 *= num392;
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             174, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!slot)
-            continue;
-        ng = ck_obj_field(slot, "noGravity");
-        if (!ng || ng->kind != TR_CK_KIND_BOOL)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].noGravity Projectile.cs 21364");
-        ng->b = 1u;
-        pos = ck_obj_field(slot, "position");
-        if (!pos || pos->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position Projectile.cs 21365");
-        pos->u.vec2.x = center_x(proj);
-        pos->u.vec2.y = center_y(proj);
+        px = center_x(proj);
+        py = center_y(proj);
         dx = tr_rng_next_range(&sim->main_rand, -10, 11, 21367u);
         dy = tr_rng_next_range(&sim->main_rand, -10, 11, 21368u);
-        pos->u.vec2.x += (float)dx;
-        pos->u.vec2.y += (float)dy;
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity Projectile.cs 21369");
-        vel->u.vec2.x = num389;
-        vel->u.vec2.y = num390;
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (float)dx, py + (float)dy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", num389, num390);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

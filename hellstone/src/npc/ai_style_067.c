@@ -3,6 +3,7 @@
  * Types: 359 Snail, 360 Glowing Snail, 655 Magma Snail.
  * FindFrame: NPC.cs 54899-54948. */
 
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -108,10 +109,12 @@ int tr_npc_find_frame_style67(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style67_supported_type(type)) {
@@ -220,7 +223,16 @@ int tr_npc_ai_style_067(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 24853-24856. */
+    {
+        /* NPC.cs 24853-24857. */
+        int lrc = TR_TICK_OK;
+        if (type == 360)
+            lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.1f, 0.2f, 0.7f);
+        if (lrc == TR_TICK_OK && type == 655)
+            lrc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16, (int32_t)(npc->position.y + (float)(npc->height / 2) + 0.0f) / 16, 0.6f, 0.3f, 0.1f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
+    }
 
     num1041 = 0.3f;
     if (type == 360 || type == 655)

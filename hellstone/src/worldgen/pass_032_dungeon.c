@@ -52,7 +52,10 @@ enum {
     SITE_P32_BOOK_STYLE = 30818u
 };
 
+/* worldgen-only: pass 32 tileReframeCount depth (not linked in the tick build). */
 static int g_reframe_count;
+/* Worldgen pass 32 only (not linked into the tick build): tileReframeCount
+ * depth for one dungeon pass run. */
 
 static int32_t cs_add(int32_t a, int32_t b)
 {
@@ -1512,14 +1515,15 @@ static int pass_032_body(tr_worldgen_sim_t *sim,
     rc = tr_worldgen_make_dungeon(sim, dungeon_location, num757, workspace);
     if (rc != TR_WG_OK)
         return rc;
+    /* Old Man spawn already happened inside tr_worldgen_dungeon_ent
+     * (dungeon.c, WorldGen.cs 25774): NewNPC runs once per DungeonEnt, and a
+     * second place_old_man here drew Main.rand.Next(3) twice under
+     * for_the_worthy (NPC.cs 65245). */
     rc = brick_wall_from_cracked(sim->cracked_type, &brick, &wall);
     if (rc != TR_WG_OK)
         return rc;
     room_walls_from_wall(wall, room_wall);
     fill_furniture(sim, furniture, brick, wall, room_wall);
-    rc = tr_worldgen_dungeon_place_old_man(sim, furniture);
-    if (rc != TR_WG_OK)
-        return rc;
     rc = make_dungeon_platforms(sim, wall);
     if (rc != TR_WG_OK)
         return rc;

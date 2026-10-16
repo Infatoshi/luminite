@@ -2,7 +2,12 @@
  * Census: out/cs/tick/census-v1/phases.json name=time, Main.cs 15448,
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
+#include "terraria/world/game_mode.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/npc/npc_ai.h"
+#include "terraria/npc/npc.h"
 #include "terraria/tick_sim.h"
+#include "terraria/player/defense.h"
 #include "terraria/tick_weather.h"
 #include "terraria/world/time_events.h"
 #include "terraria/world/boss_night_spawn.h"
@@ -21,6 +26,7 @@
     if (!(expr)) return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "%s", (msg)); \
 } while (0)
 
+/* Main.IsFastForwardingTime Main.cs 5613-5619. */
 static int is_fast_forward(const tr_tick_sim_t *sim)
 {
     return (sim->world.fast_forward_time_to_dawn || sim->world.fast_forward_time_to_dusk) ? 1 : 0;
@@ -58,7 +64,12 @@ static int any_danger(const tr_tick_sim_t *sim)
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++) {
-        if (sim->npcs[i].active && sim->npcs[i].boss)
+        /* Pillars and Martian Probe count as danger. NPC.cs 64722
+         * (critters lane). */
+        if (sim->npcs[i].active
+            && (sim->npcs[i].boss
+                || (sim->npcs[i].type >= 0
+                    && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
             return 1;
     }
     return 0;
@@ -72,15 +83,16 @@ static int busy_invasion(const tr_tick_sim_t *sim)
     return 1;
 }
 
+/* Main.AnyPlayerReadyToFightKingSlime Main.cs 56519-56530 */
 static int player_ready_king_slime(const tr_tick_sim_t *sim)
 {
     int32_t i;
     int32_t n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
     for (i = 0; i < n; i++) {
-        int32_t def = 0;
+        int32_t def;
         if (!sim->players[i].active) continue;
-        /* statDefense is an empty value-type layout and stays unbound. */
+        def = tr_player_stat_defense(sim, &sim->players[i]); /* src/player/defense.c */
         if (sim->players[i].consumed_life_crystals > 2 && def > 8)
             return 1;
     }
@@ -122,8 +134,16 @@ static int update_time_rate(tr_tick_sim_t *sim)
         sim->world.day_rate = 60.0;
         sim->world.desired_world_tiles_update_rate = 1.0;
         sim->world.desired_world_events_update_rate = 60.0;
+        /* The arena's ModifyTimeRate hook runs after UpdateTimeRate_Inner
+         * on this path too (Main.cs 5653, oracle 0099). */
+        if (sim->tile_updates_frozen)
+            sim->world.desired_world_tiles_update_rate = 0.0;
         return TR_TICK_OK;
     }
+    /* Main.cs 5671-5674: everyone fully asleep speeds time up 5x. */
+    if (!sim->world.game_menu && sim->frame_sleeping_players == sim->frame_active_players
+        && sim->frame_sleeping_players > 0)
+        num *= 5;
     if (sim->world.game_menu) num = 1;
     sim->world.day_rate = (double)num;
     sim->world.desired_world_tiles_update_rate = (double)num;
@@ -133,6 +153,41 @@ static int update_time_rate(tr_tick_sim_t *sim)
     if (sim->world.game_menu)
         sim->world.world_event_updates = 1;
     return TR_TICK_OK;
+}
+
+static int cultist_check_ritual(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    /* CultistRitual.CheckRitual. CultistRitual.cs 55-72 (critters lane). */
+    *ok = 0;
+    if (sim->world.cultist_ritual_delay != 0 || !sim->world.hard_mode
+        || !sim->world.npc_downed_golem_boss || !sim->world.npc_downed_boss3)
+        return TR_TICK_OK;
+    if (y < 7 || wu_solid_tile(sim, x, y - 7))
+        return TR_TICK_OK;
+    if (any_npcs_type(sim, 437))
+        return TR_TICK_OK;
+    return tr_npc_cultist_check_floor_at(sim, (float)(x * 16 + 8),
+                                         (float)(y * 16 - 64 - 8 - 27), ok);
+}
+
+static int cultist_try_spawning(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* CultistRitual.TrySpawning. CultistRitual.cs 47-51 (critters lane). */
+    int ok = 0, rc;
+    int32_t slot = -1;
+    /* PlayerLOS and CheckRitual are side-effect free, so CheckRitual's flag
+     * and existing-cultist early-outs (CultistRitual.cs 57-64) can run first. */
+    if (sim->world.cultist_ritual_delay != 0 || !sim->world.hard_mode
+        || !sim->world.npc_downed_golem_boss || !sim->world.npc_downed_boss3
+        || any_npcs_type(sim, 437))
+        return TR_TICK_OK;
+    if (tr_world_player_los(sim, x - 6, y) || tr_world_player_los(sim, x + 6, y))
+        return TR_TICK_OK;
+    rc = cultist_check_ritual(sim, x, y, &ok);
+    if (rc != TR_TICK_OK || !ok)
+        return rc;
+    return tr_npc_new(sim, x * 16 + 8, (y - 4) * 16 - 8, 437, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255,
+                      &slot);
 }
 
 /* CultistRitual.UpdateTime. CultistRitual.cs 17-36. */
@@ -153,17 +208,13 @@ static int cultist_update_time(tr_tick_sim_t *sim)
     sim->world.cultist_ritual_recheck = recheck;
     if (delay != 0 || recheck != 0) return TR_TICK_OK;
     recheck = 600;
-    if (any_danger(sim)) recheck *= 6;
-    sim->world.cultist_ritual_recheck = recheck;
-    /* CheckRitual returns false unless hardMode && downedGolem && downedBoss3.
-     * PlayerLOS is a query. Skip spawn. */
-    if (sim->world.hard_mode) {
-        if (sim->world.npc_downed_golem_boss && sim->world.npc_downed_boss3) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CultistRitual.TrySpawning");
-        }
+    if (any_danger(sim)) {
+        recheck *= 6;
+        sim->world.cultist_ritual_recheck = recheck;
+        return TR_TICK_OK;
     }
-    return TR_TICK_OK;
+    sim->world.cultist_ritual_recheck = recheck;
+    return cultist_try_spawning(sim, sim->world.dungeon_x, sim->world.dungeon_y);
 }
 
 /* BirthdayParty.UpdateTime. BirthdayParty.cs 151-178. Presentation sky
@@ -223,29 +274,9 @@ static int lantern_update_time(tr_tick_sim_t *sim)
  * tick identity (D2 is dedServ). Ongoing false makes StopInvasion a no-op. */
 static int dd2_update_time(tr_tick_sim_t *sim)
 {
-    int32_t tleft;
     if (!sim->world.dd2_event_ongoing && !sim->world.ded_serv) return TR_TICK_OK;
-    if (sim->world.net_mode != 1 && !any_npcs_type(sim, 548)) {
-        if (sim->world.dd2_event_ongoing) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.StopInvasion");
-        }
-    }
-    tleft = sim->world.dd2_event_time_left_until_spawning_begins;
-    if (sim->world.net_mode == 1) {
-        if (tleft > 0) tleft--;
-        if (tleft < 0) tleft = 0;
-        sim->world.dd2_event_time_left_until_spawning_begins = tleft;
-        return TR_TICK_OK;
-    }
-    if (tleft > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DD2Event spawn timer");
-    }
-    if (tleft < 0) {
-        sim->world.dd2_event_time_left_until_spawning_begins = 0;
-    }
-    return TR_TICK_OK;
+    /* Body in src/npc/ai_style_105.c (npc-combat lane). */
+    return tr_dd2_update_time(sim);
 }
 
 /* CreditsRollEvent.UpdateTime. CreditsRollEvent.cs 29-32. */
@@ -258,14 +289,10 @@ static int credits_update_time(tr_tick_sim_t *sim)
 }
 
 /* MysticLogFairiesEvent.UpdateTime. MysticLogFairiesEvent.cs 38-46.
- * IsAGoodTime is false during day. */
+ * Body in time_events.c. */
 static int mystic_update_time(tr_tick_sim_t *sim)
 {
-    if (sim->world.net_mode == 1) return TR_TICK_OK;
-    if (!sim->world.world_gen_mystic_logs_event.can_spawn_fairies) return TR_TICK_OK;
-    if (sim->world.day_time) return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented MysticLogFairiesEvent night spawn");
+    return tr_tick_time_mystic_update(sim);
 }
 
 /* TeleportPylonsSystem.Update. TeleportPylonsSystem.cs 27-37. */
@@ -313,9 +340,10 @@ static void stop_rain(tr_tick_sim_t *sim)
 static int change_rain(tr_tick_sim_t *sim)
 {
     float num;
-    /* Main.ChangeRain Main.cs:56205. cloudBGActive is schema-skipped
-     * presentation and is treated as 0, matching the time-phase census. */
-    if ((double)sim->world.num_clouds > 150.0) {
+    /* Main.ChangeRain Main.cs:56205. cloudBGActive is outside the schema;
+     * the client frame tracks it (sim->client, 0 unless a client frame
+     * runs updateCloudLayer, as on the dedicated-server oracle). */
+    if (sim->client.cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
         if (tr_rng_next_max(&sim->main_rand, 3, 56207u) != 0)
             num = (float)tr_rng_next_range(&sim->main_rand, 40, 91, 56207u) * 0.01f;
         else
@@ -403,7 +431,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
 
     lantern = lanterns_up(sim);
     if (lantern) {
-        /* Main.cloudBGActive is schema-skipped and not packed. */
+        sim->client.cloud_bg_active = 0.f; /* Main.cs:56277 */
         if (sim->world.num_clouds > 30)
             sim->world.num_clouds = 30;
     }
@@ -457,23 +485,25 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
             if (!sim->world.slime_rain && !lantern && !sim->world.lantern_night_next_night_is_lantern_night) {
                 if (rate != 0.0) {
                     double num2 = 86400.0 / rate;
+                    /* Main.cs:56328-56334, an else-if chain. */
                     if (tr_rng_next_double(&sim->main_rand, 56329u) <= (1.0 / (num2 * 5.75))) {
                         rc = start_rain(sim);
                         if (rc != TR_TICK_OK) return rc;
-                    }
-                    /* Main.cloudBGActive is skipped; the extra StartRain draw is not taken. */
-                    if (lady > 0 && !sim->world.raining) {
-                        if (tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2)) {
-                            rc = start_rain(sim);
-                            if (rc != TR_TICK_OK) return rc;
-                        }
+                    } else if (sim->client.cloud_bg_active >= 1.f
+                               && tr_rng_next_double(&sim->main_rand, 56331u) <= (1.0 / (num2 * 4.25))) {
+                        rc = start_rain(sim);
+                        if (rc != TR_TICK_OK) return rc;
+                    } else if (lady > 0
+                               && tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2)) {
+                        rc = start_rain(sim);
+                        if (rc != TR_TICK_OK) return rc;
                     }
                 }
                 if (!sim->world.raining && !busy_invasion(sim) && sim->world.day_time
                     && sim->world.time < 27000.0 && rate > 0) {
                     double num3 = 450000.00000000006 / rate;
                     int ready;
-                    int expert = 0;
+                    int expert = tr_main_expert_mode(sim); /* Main.cs 56349 */
                     if (!sim->world.npc_downed_slime_king) num3 /= 2.0;
                     if (sim->world.hard_mode) num3 *= 1.5;
                     ready = player_ready_king_slime(sim);
@@ -530,6 +560,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     }
 
     if (sim->world.net_mode != 1) {
+        /* Main.UpdateSlimeRainWarning Main.cs 56819-56840 (inlined body above). */
         rc = update_slime_rain_warning(sim);
         if (rc != TR_TICK_OK) return rc;
     }
@@ -553,6 +584,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
         sim->world.npc_travel_npc = 0;
     }
 
+    /* Main.ShouldNormalEventsBeAbleToStart Main.cs 56549-56555 (inlined above). */
     stop_events = should_stop_events(sim);
     if (!sim->world.day_time) {
         sim->world.eclipse = 0;

@@ -9,9 +9,13 @@
  * NewProjectile child spawns stay fail-closed until a fixture reaches them.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -31,85 +35,6 @@ int tr_projectile_style19_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
-}
-
-static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy,
-                                 int no_gravity)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *ng;
-
-    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
-        return TR_TICK_OK;
-    if (f->value.n < 6001)
-        return TR_TICK_OK;
-    obj = &f->value.u.seq.items[6000];
-    if (no_gravity) {
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-    }
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= sx;
-        vel->u.vec2.y *= sy;
-    }
-    return TR_TICK_OK;
 }
 
 static int type_speeds(int32_t type, float *num4, float *num5, float *num6,
@@ -207,6 +132,7 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                         tr_tick_vec2_t *out)
 {
     tr_tick_vec2_t pos;
+    int rc;
 
     /* Player.MountedCenter. Player.cs 2304-2307. HeightOffsetHitboxCenter
      * is 0 without a mount or portable stool. */
@@ -214,10 +140,13 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
     pos.y = pl->position.y + 21.0f;
 
     /* Player.RotatedRelativePoint. Player.cs 2941-2963. Defaults:
-     * reverseRotation=false, addGfxOffY=true. */
+     * reverseRotation=false, addGfxOffY=true. A rotating mount takes the
+     * general path (item_check.c). */
     if (pl->full_rotation != 0.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_019 RotatedRelativePoint fullRotation Player.cs 2943");
+        rc = tr_player_mounted_center(sim, pl, &pos.x, &pos.y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_player_rotated_relative_point(sim, pl, &pos.x, &pos.y, 1);
     }
     if (pl->sleeping.is_sleeping) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -236,34 +165,34 @@ static int owner_center(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
 
 static int style19_dust_46(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
+    /* Dark Lance dust. Projectile.cs 32953-32961, real Dust.NewDust. */
     int rc;
-    tr_tick_vec2_t back;
+    int32_t ds;
 
-    /* Projectile.cs 32953-32961. Next(5) always runs. Culled NewDust still
-     * receives the later noGravity / velocity writes on slot 6000. */
     if (tr_rng_next_max(&sim->main_rand, 5, 32954u) == 0) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32955");
-        }
+        ds = 6000;
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             14, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32957");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 1);
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height, 27,
+                         proj->velocity.x * 0.2f + (float)(proj->direction * 3),
+                         proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.2f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f); /* velocity /= 2f */
     if (rc != TR_TICK_OK)
         return rc;
-    back.x = proj->position.x - proj->velocity.x * 2.0f;
-    back.y = proj->position.y - proj->velocity.y * 2.0f;
-    if (dust_on_screen(sim, back)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32960");
-    }
-    rc = dust_sentinel_mul_vel(sim, 0.2f, 0.2f, 0);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 2.0f,
+                         proj->position.y - proj->velocity.y * 2.0f, proj->width, proj->height,
+                         27, 0.0f, 0.0f, 150, 0, 0, 0, 0, 1.4f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f / 5.0f, 1.0f / 5.0f); /* velocity /= 5f */
+    return rc;
 }
 
 static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -276,34 +205,106 @@ static int style19_type_extras(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 47:
         if (pl->wet) {
             if (tr_rng_next_max(&sim->main_rand, 2, 32879u) == 0) {
-                if (dust_on_screen(sim, pl->position)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented aiStyle 19 Dust.NewDust on-screen Projectile.cs 32880");
-                }
-                rc = dust_sentinel_mul_vel(sim, 0.1f, 0.1f, 0);
+                /* Projectile.cs 32880-32881. Trident water dust. */
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, pl->position.x, pl->position.y, pl->width, pl->height,
+                                     15, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.8f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
         }
         return TR_TICK_OK;
     case 130:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=130 NewProjectile Projectile.cs 32885");
-    case 730:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=730 NewProjectile Projectile.cs 32890");
-    case 342:
-        if (flag && proj->local_ai[0] == 0.0f
-            && sim->world.my_player == proj->owner) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=342 NewProjectile Projectile.cs 32897");
+    case 730: {
+        /* Projectile.cs 32884-32894: Mushroom Spear 130 drops a spore 131
+         * every 4 ticks to 24; Ghastly Glaive 730 fires 732 once. */
+        float la = proj->local_ai[0];
+        int fire = 0;
+        int32_t ps = -1, pk = (int32_t)(proj - sim->projectiles);
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        if (proj->type == 130) {
+            fire = (la == 0.0f || la == 4.0f || la == 8.0f || la == 12.0f || la == 16.0f
+                    || la == 20.0f || la == 24.0f)
+                && proj->owner == sim->world.my_player;
+            rc = TR_TICK_OK;
+            if (fire)
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x, proj->velocity.y, 131,
+                                       proj->damage / 3, 0.0f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                       &ps);
+        } else {
+            fire = la == 0.0f && sim->world.my_player == proj->owner;
+            rc = TR_TICK_OK;
+            if (fire) {
+                proj->local_ai[0] = 1.0f;
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x * 4.0f,
+                                       proj->velocity.y * 4.0f, 732,
+                                       (int32_t)((double)proj->damage * 1.5),
+                                       proj->knock_back * 0.5f, proj->owner, 0.0f, 0.0f, 0.0f,
+                                       &ps);
+            }
         }
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (fire && ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+            /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+            sim->projectiles[ps].crit += proj->crit;
+            sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+            sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+            sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+        }
+        if (proj->type == 130)
+            proj->local_ai[0] += 1.0f;
         return TR_TICK_OK;
+    }
+    case 342:
     case 222:
         if (flag && proj->local_ai[0] == 0.0f
             && sim->world.my_player == proj->owner) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=222 NewProjectile Projectile.cs 32904");
+            /* Projectile.cs 32895-32907. North Pole 342 fires 343 when the
+             * owner can see the spear; Chlorophyte Partisan 222 fires 228. */
+            int32_t pk = (int32_t)(proj - sim->projectiles);
+            int32_t ps = -1;
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+
+            proj->local_ai[0] = 1.0f;
+            if (proj->type == 342) {
+                tr_collision_query_t cq;
+
+                tr_collision_query_init(&cq, &sim->ck->world);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                cq.tile_solid = sim->world.tile_solid;
+                cq.tile_solid_len = 699;
+                cq.tile_solid_top = sim->world.tile_solid_top;
+                cq.tile_solid_top_len = 699;
+                if (!tr_collision_can_hit(&cq, pl->position.x, pl->position.y, pl->width,
+                                          pl->height, proj->position.x, proj->position.y,
+                                          proj->width, proj->height))
+                    return TR_TICK_OK;
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x * 2.4f,
+                                       proj->velocity.y * 2.4f, 343, proj->damage,
+                                       proj->knock_back * 0.85f, proj->owner, 0.0f, 0.0f,
+                                       0.0f, &ps);
+            } else {
+                rc = tr_projectile_new(sim, cx, cy, proj->velocity.x, proj->velocity.y, 228,
+                                       proj->damage, proj->knock_back, proj->owner, 0.0f,
+                                       0.0f, 0.0f, &ps);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* GetProjectileSource_FromThis (Projectile.TML.cs 143-159). */
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
         }
         return TR_TICK_OK;
     default:
@@ -332,22 +333,97 @@ static int style19_late_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return style19_dust_46(sim, proj);
 
     if (proj->type == 730) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=730 dust Projectile.cs 32964");
-    }
-    if (proj->type == 105) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=105 dust Projectile.cs 32974");
-    }
-    if (proj->type == 153) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=153 dust Projectile.cs 32987");
+        /* Projectile.cs 32963-32971. */
+        int32_t ds;
+        int rc = TR_TICK_OK;
+
+        if (tr_rng_next_max(&sim->main_rand, 5, 32964u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 226, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.7f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 5, 32970u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 226, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 105) {
+        /* Projectile.cs 32973-32985. */
+        int32_t ds;
+        int rc;
+
+        if (tr_rng_next_max(&sim->main_rand, 3, 32974u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 57, proj->velocity.x * 0.2f,
+                                 proj->velocity.y * 0.2f, 200, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                              proj->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 32980u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 43, 0.0f, 0.0f, 254, 0, 0, 0, 0, 0.3f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.5f,
+                                              proj->velocity.y * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 153) {
+        /* Projectile.cs 32987-32992. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 3.0f,
+                                 proj->position.y - proj->velocity.y * 3.0f, proj->width,
+                                 proj->height, 115, proj->velocity.x * 0.4f,
+                                 proj->velocity.y * 0.4f, 140, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (proj->type == 342) {
-        /* Lighting.AddLight is presentation. Dust on even timeLeft. */
+        /* Projectile.cs 32995. Dust on even timeLeft. */
+        int lrc = tr_light_add_center(sim, proj->position.x, proj->position.y, proj->width, proj->height, 0.65f, 0.9f, 1.0f);
+        if (lrc != TR_TICK_OK)
+            return lrc;
         if ((proj->time_left % 2) == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=342 dust Projectile.cs 32996");
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 3.0f - 10.0f,
+                                     proj->position.y - proj->velocity.y * 3.0f - 10.0f,
+                                     proj->width + 20, proj->height + 20, 135,
+                                     proj->velocity.x * 0.4f, proj->velocity.y * 0.4f, 50, 0,
+                                     0, 0, 0, 1.2f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                              proj->velocity.y * 0.25f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
@@ -470,4 +546,51 @@ int tr_projectile_ai_style_019(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     return TR_TICK_OK;
+}
+
+int tr_projectile_spear_extension_hitbox(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                                         int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh)
+{
+    /* Projectile.AI_019_Spears_GetExtensionHitbox. Projectile.cs 33013-33055. */
+    const tr_tick_player_t *pl;
+    int32_t iam, ia, num;
+    float num2, num3 = 10.0f, num4 = 30.0f, num5 = 10.0f, num6 = 10.0f, num7, num8, f, cx, cy, t;
+
+    if (!sim || !proj || proj->owner < 0 || proj->owner >= sim->player_count)
+        return 0;
+    pl = &sim->players[proj->owner];
+    if (pl->item_animation < pl->item_animation_max / 3)
+        return 0;
+    iam = pl->item_animation_max;
+    ia = pl->item_animation;
+    num = pl->item_animation_max / 3;
+    switch (proj->type) {
+    case 105: num4 = 50.0f; num6 = 20.0f; break;
+    case 46: num4 = 50.0f; num6 = 15.0f; break;
+    case 153: num4 = 40.0f; num6 = 10.0f; break;
+    default: return 0;
+    }
+    /* Utils.Remap(ia, iam, num, 0, 1): Lerp(0, 1, GetLerpValue(iam, num, ia, true)). */
+    {
+        float from = (float)iam, to = (float)num, v = (float)ia;
+
+        if (from < to) {
+            t = v < from ? 0.0f : (v > to ? 1.0f : (v - from) / (to - from));
+        } else {
+            t = v < to ? 1.0f : (v > from ? 0.0f : (v - from) / (to - from));
+        }
+        num2 = 0.0f + (1.0f - 0.0f) * t;
+    }
+    num4 *= 1.0f / tr_player_inverse_melee_speed(sim, pl);
+    num7 = num3 + num4 * num2;
+    num8 = num5 + num6 * num2;
+    f = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+    cx = proj->position.x + (float)(proj->width / 2) + (float)cos((double)f) * num7;
+    cy = proj->position.y + (float)(proj->height / 2) + (float)sin((double)f) * num7;
+    /* Utils.CenteredRectangle (Utils.cs 559). */
+    *rx = (int32_t)(cx - num8 / 2.0f);
+    *ry = (int32_t)(cy - num8 / 2.0f);
+    *rw = (int32_t)num8;
+    *rh = (int32_t)num8;
+    return 1;
 }

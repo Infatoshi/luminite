@@ -3,12 +3,13 @@
  * Census types: 13, 32, 73, 74, 165, 230-235, 256, 315, 322, 331, 332, 372,
  * 396, 403, 446, 486-489, 646-649, 652, 753, 865, 935.
  *
- * Lighting.AddLight, PlotTileLine, and SoundEngine are presentation.
+ * SoundEngine is presentation; hook lights (446, 646-649) are ported.
  * WorldGen.KillTile(fail, effectOnly) is dust; Dust.NewDust is culled
  * off-screen before RNG. Furniture and genRand dust types fail closed.
  * ProjectileLoader hook methods are no-ops without mods.
  */
 
+#include "terraria/light.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -17,6 +18,8 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -109,35 +112,6 @@ static int can_latch(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     return vanilla && tile_nactive(w, x, y);
 }
 
-static int kill_tile_latch_fx(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    const tr_world_t *w;
-    uint16_t t;
-
-    /* WorldGen.KillTile fail:true effectOnly:true. WorldGen.cs 46207-46384.
-     * Sounds skipped under dedServ. Dust.NewDust is culled off-screen.
-     * Furniture mutates before the effectOnly return; those types fail closed.
-     * Types that draw genRand before NewDust also fail closed. */
-    w = &sim->ck->world;
-    if (!tile_in(w, x, y))
-        return TR_TICK_OK;
-    if ((w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) == 0)
-        return TR_TICK_OK;
-    t = tile_type_at(w, x, y);
-    if (t == 128 || t == 269 || t == 334 || t == 395 || t == 471 || t == 520
-        || t == 470 || t == 475) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 KillTile type=%d Projectile.cs 37132",
-                                (int)t);
-    }
-    if (t == 34 || t == 42 || t == 171 || t == 314 || t == 370 || t == 583
-        || t == 584 || t == 641) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 KillTile genRand type=%d Projectile.cs 37132",
-                                (int)t);
-    }
-    return TR_TICK_OK;
-}
 
 static int apply_visual_hitbox(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                int32_t x, int32_t y)
@@ -378,11 +352,18 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation = (float)atan2((double)num2, (double)num) + 3.9250002f;
 
     if (proj->type == 446) {
-        /* Lighting.AddLight and PlotTileLine are presentation. Projectile.cs
-         * 36967-36973. */
+        /* Projectile.cs 36966-36973. */
+        rc = tr_light_add_pos(sim, mcx, mcy, 0.0f, 0.4f, 0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
         proj->local_ai[0] += 1.0f;
         if (proj->local_ai[0] >= 28.0f)
             proj->local_ai[0] = 0.0f;
+        rc = tr_cast_light_line(sim, proj->position.x + (float)(proj->width / 2),
+                                proj->position.y + (float)(proj->height / 2), mcx, mcy, 8.0f,
+                                0.0f, 0.4f, 0.3f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (proj->type == 652 && ++proj->frame_counter >= 7) {
@@ -395,8 +376,23 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->frame = 0;
     }
 
-    /* Types 646-649: Lighting.AddLight and PlotTileLine. Projectile.cs
-     * 36982-37003. Presentation. */
+    if (proj->type >= 646 && proj->type <= 649) {
+        /* Lunar hooks. Projectile.cs 36981-37003. */
+        static const float k_lc[4][3] = {
+            { 0.7f, 0.5f, 0.1f }, { 0.0f, 0.6f, 0.7f }, { 0.6f, 0.2f, 0.6f }, { 0.6f, 0.6f, 0.9f }
+        };
+        const float *c = k_lc[proj->type - 646];
+        float pcx = proj->position.x + (float)(proj->width / 2);
+        float pcy = proj->position.y + (float)(proj->height / 2);
+
+        rc = tr_light_add_pos(sim, mcx, mcy, c[0], c[1], c[2]);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_add_pos(sim, pcx, pcy, c[0], c[1], c[2]);
+        if (rc == TR_TICK_OK)
+            rc = tr_cast_light_line(sim, pcx, pcy, mcx, mcy, 8.0f, c[0], c[1], c[2], 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (proj->ai[0] == 0.0f) {
         int32_t skip_x[256];
@@ -480,10 +476,9 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 tile_t = tile_type_at(&sim->ck->world, l, m);
                 if (proj->type == 403 && tile_t != 314)
                     continue;
-                if (pl->black_listed_tile_coords_for_grappling > 0) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_007 IsBlacklistedForGrappling Projectile.cs 37078");
-                }
+                if (pl->black_listed_tile_coords_for_grappling > 0
+                    && tr_player_grapple_blacklisted(sim, owner, l, m))
+                    continue;
 
                 if (pl->grap_count < 10) {
                     pl->grappling[pl->grap_count] = proj->who_am_i;
@@ -503,7 +498,8 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                         return rc;
                 }
 
-                rc = kill_tile_latch_fx(sim, l, m);
+                /* WorldGen.KillTile(l, m, fail: true, effectOnly: true). */
+                rc = tr_tick_kill_tile_effect_only(sim, l, m);
                 if (rc != TR_TICK_OK)
                     return rc;
                 /* SoundEngine.PlaySound skipped under dedServ. Projectile.cs 37133. */

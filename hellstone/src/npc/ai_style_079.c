@@ -9,6 +9,10 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tables/proj_sets.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 
@@ -194,6 +198,170 @@ static int fire_eye(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int head_deathray(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247, float num1248,
+                         int32_t *num1250)
+{
+    /* Phantasmal Deathray. NPC.cs 27595-27660 (critters lane). Sounds are
+     * presentation. */
+    const float pi = k_pi();
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int rc;
+
+    if (num1247 < 180.0f) {
+        npc->local_ai[1] -= 0.05f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        if (num1247 >= 60.0f) {
+            int32_t num1260 = num1247 >= 120.0f ? 1 : 0, k;
+            for (k = 0; k < 1 + num1260; k++) {
+                float sc = k % 2 == 1 ? 1.65f : 0.8f, rx, ry, px, py, nx, ny;
+                float a = (float)tr_rng_next_double(&sim->main_rand, 27613u) * (pi * 2.0f);
+                int32_t ds = 6000;
+                to_rotation_vector2(a, &rx, &ry);
+                /* FNA Vector2 / float multiplies by 1 / divider. */
+                px = cx + rx * 27.0f * (1.0f / 2.0f);
+                py = cy + ry * 59.0f * (1.0f / 2.0f);
+                rc = tr_npc_dust_new(sim, px - 1.0f * 8.0f, py - 1.0f * 8.0f, 16, 16, 229,
+                                     npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                vec2_normalize(cx - px, cy - py, &nx, &ny);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          nx * 3.5f * (10.0f - (float)num1260 * 2.0f) * (1.0f / 10.0f),
+                                          ny * 3.5f * (10.0f - (float)num1260 * 2.0f) * (1.0f / 10.0f));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                tr_world_dust_custom_set_npc(sim, ds, npc->who_am_i);
+            }
+        }
+    } else if (num1247 < num1248 - 15.0f) {
+        float num1266, num1267;
+        if (num1247 == 180.0f && sim->world.net_mode != 1) {
+            const tr_tick_player_t *pl;
+            float sx, sy, num1265, rx, ry;
+            int32_t slot = -1;
+            rc = tr_npc_target_closest(sim, npc, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 target NPC.cs 27624");
+            pl = &sim->players[npc->target];
+            vec2_normalize(entity_center_x(pl->position.x, pl->width) - cx,
+                           entity_center_y(pl->position.y, pl->height) - cy, &sx, &sy);
+            num1265 = sx < 0.0f ? 1.0f : -1.0f;
+            {
+                /* RotatedBy((0f - num1265) * ((float)Math.PI * 2f) / 6f). */
+                double r = (double)((0.0f - num1265) * (pi * 2.0f) / 6.0f);
+                float c = (float)cos(r), s = (float)sin(r);
+                rx = 0.0f + (sx * c - sy * s);
+                ry = 0.0f + (sx * s + sy * c);
+            }
+            rc = tr_projectile_new(sim, cx, cy, rx, ry, 455, 75, 0.0f, sim->world.my_player,
+                                   num1265 * (pi * 2.0f) / 540.0f, (float)npc->who_am_i, 0.0f,
+                                   &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->ai[2] = (vec2_to_rotation(rx, ry) + pi * 3.0f) * num1265;
+            npc->net_update = 1;
+        }
+        npc->local_ai[1] += 0.05f;
+        if (npc->local_ai[1] > 1.0f)
+            npc->local_ai[1] = 1.0f;
+        num1266 = npc->ai[2] >= 0.0f ? 1.0f : -1.0f;
+        num1267 = npc->ai[2];
+        if (num1267 < 0.0f)
+            num1267 *= -1.0f;
+        num1267 += pi * -3.0f;
+        num1267 += num1266 * (pi * 2.0f) / 540.0f;
+        npc->local_ai[0] = num1267;
+        npc->ai[2] = (num1267 + pi * 3.0f) * num1266;
+    } else {
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f) {
+            npc->local_ai[1] = 0.0f;
+            if (sim->world.net_mode != 1 && sim->world.get_good_world && sim->world.remix_world)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_079 remix 1021 shots NPC.cs 27650");
+        }
+        *num1250 = 3;
+    }
+    return TR_TICK_OK;
+}
+
+static int has_buff(const tr_tick_player_t *p, int32_t type)
+{
+    /* Player.FindBuffIndex != -1. */
+    int32_t k;
+    for (k = 0; k < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); k++)
+        if (p->buff_type[k] == type)
+            return 1;
+    return 0;
+}
+
+static int head_leech(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247)
+{
+    /* Moon Leech. NPC.cs 27668-27697 (critters lane). Also ai[0] -2. */
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    float x217 = cx + 0.0f, y217 = cy + 216.0f;
+    int32_t k;
+    int rc;
+    if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 target NPC.cs 27677");
+    if (num1247 == 0.0f && sim->world.net_mode != 1) {
+        const tr_tick_player_t *tp = &sim->players[npc->target];
+        for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+            const tr_tick_player_t *p = &sim->players[k];
+            float dx = p->position.x + (float)(p->width / 2) - x217;
+            float dy = p->position.y + (float)(p->height / 2) - y217;
+            if (p->active && !p->dead && (float)sqrt((double)(dx * dx + dy * dy)) <= 3000.0f) {
+                float vx = tp->position.x + (float)(tp->width / 2) - x217;
+                float vy = tp->position.y + (float)(tp->height / 2) - y217;
+                int32_t slot = -1;
+                if (vx != 0.0f || vy != 0.0f)
+                    vec2_normalize(vx, vy, &vx, &vy);
+                rc = tr_projectile_new(sim, x217, y217, vx, vy, 456, 0, 0.0f,
+                                       sim->world.my_player, (float)(npc->who_am_i + 1),
+                                       (float)k, 0.0f, &slot);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if ((num1247 == 120.0f || num1247 == 180.0f || num1247 == 240.0f) && sim->world.net_mode != 1) {
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            const tr_tick_projectile_t *pr = &sim->projectiles[k];
+            int32_t pi = (int32_t)pr->ai[1];
+            if (pr->active && pr->type == 456 && pi >= 0 && pi < TR_TICK_SIM_PLAYER_CAP
+                && has_buff(&sim->players[pi], 145)) {
+                const tr_tick_player_t *tp = &sim->players[npc->target];
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, (int32_t)(tp->position.x + (float)(tp->width / 2)),
+                                (int32_t)(tp->position.y + (float)(tp->height / 2)), 401, 0, 0.0f,
+                                0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].net_update = 1;
+                    sim->npcs[slot].ai[0] = (float)(npc->who_am_i + 1);
+                    sim->npcs[slot].ai[1] = (float)k;
+                }
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t parent_i;
@@ -228,14 +396,36 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_079 missing core HitEffect NPC.cs 27467");
     parent = &sim->npcs[parent_i];
-    if (!parent->active || parent->type != 398)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 missing core HitEffect NPC.cs 27467");
+    if (!parent->active || parent->type != 398) {
+        /* HitEffect() is (0, 10.0); the AI runs on (critters lane). */
+        int hrc;
+        npc->life = 0;
+        hrc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 10.0);
+        if (hrc != TR_TICK_OK)
+            return hrc;
+        npc->active = 0;
+    }
 
     /* NPC.cs 27472-27473. */
-    if (npc->local_ai[3] == 13.0f && !npc->dont_take_damage)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PopAllAttachedProjectiles NPC.cs 27473");
+    if (npc->local_ai[3] == 13.0f && !npc->dont_take_damage) {
+        /* NPC.PopAllAttachedProjectilesAndTakeDamageForThem. NPC.cs 12330-12338,
+         * Projectile.IsAttachedTo 50654-50660 (critters lane). */
+        int32_t i, n = sim->projectile_count;
+        if (n > 1000)
+            n = 1000;
+        if (n > TR_TICK_SIM_PROJECTILE_CAP)
+            n = TR_TICK_SIM_PROJECTILE_CAP;
+        for (i = 0; i < n; i++) {
+            tr_tick_projectile_t *p = &sim->projectiles[i];
+            if (p->active && p->owner == sim->world.my_player
+                && tr_proj_sets_is_an_npcattached_explosive(p->type) && p->ai_style == 113
+                && p->ai[0] == 1.0f && p->ai[1] == (float)npc->who_am_i) {
+                rc = tr_projectile_kill(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
 
     /* NPC.cs 27475-27477. */
     npc->dont_take_damage = (npc->local_ai[3] >= 15.0f) ? 1u : 0u;
@@ -278,11 +468,41 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == -3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=-3 NPC.cs 27511");
+        /* Empty socket while the core dies. NPC.cs 27511-27524 (critters lane). */
+        npc->damage = 0;
+        npc->dont_take_damage = 1;
+        npc->rotation = math_helper_lerp(npc->rotation, k_pi() / 12.0f, 0.07f);
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 32.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->ai[1] < 0.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->local_ai[2] < 14.0f)
+            npc->local_ai[2] += 1.0f;
     } else if (npc->ai[0] == -2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=-2 NPC.cs 27525");
+        /* Eye gone: keep leeching. NPC.cs 27525-27575 (critters lane). */
+        if (parent->ai[0] == 2.0f) {
+            npc->ai[0] = -3.0f;
+            return TR_TICK_OK;
+        }
+        npc->damage = 80;
+        npc->dont_take_damage = 1;
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 32.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->ai[1] < 0.0f)
+            npc->ai[1] = 0.0f;
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= 555.0f)
+            npc->ai[2] = 0.0f;
+        if (npc->ai[2] >= 120.0f) {
+            num1247 = npc->ai[2] - 120.0f;
+            num1248 = 555.0f;
+            num1249 = 2;
+            rc = head_leech(sim, npc, num1247);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (npc->ai[0] == 0.0f) {
         tr_tick_player_t *pl;
         int32_t ti;
@@ -316,11 +536,15 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == 1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=1 deathray NPC.cs 27595");
+        rc = head_deathray(sim, npc, num1247, num1248, &num1250);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=2 moon leech NPC.cs 27668");
+        num1249 = 2;
+        num1250 = 3;
+        rc = head_leech(sim, npc, num1247);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 3.0f) {
         tr_tick_player_t *pl;
         int32_t ti;
@@ -407,10 +631,13 @@ int tr_npc_find_frame_style79(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style79_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

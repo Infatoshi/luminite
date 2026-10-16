@@ -25,8 +25,9 @@ int main(void)
     check(tr_projectile_style26_supported_type(175), "baby eater");
     check(!tr_projectile_style26_supported_type(0), "type 0 closed");
     check(!tr_projectile_style26_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style26_supported_type(191), "type 191 closed");
-    check(!tr_projectile_style26_supported_type(319), "type 319 closed");
+    check(tr_projectile_style26_supported_type(191), "type 191 pygmy open");
+    check(tr_projectile_style26_supported_type(881), "type 881 king slime pet open");
+    check(!tr_projectile_style26_supported_type(882), "type 882 closed");
     check(!tr_projectile_style26_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

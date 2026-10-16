@@ -9,7 +9,10 @@
  * Tile collide lives in the Update shell (Projectile.cs 14373-14376).
  */
 
+#include "terraria/rotate.h"
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/world/dust_update.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -31,65 +34,9 @@ int tr_projectile_style193_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
@@ -178,19 +125,8 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v)
 static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
                                         double max_radians, uint32_t site)
 {
-    /* Utils.RotatedByRandom. Utils.cs 988 then RotatedBy 966-974. */
-    double rad;
-    float c;
-    float s;
-    tr_tick_vec2_t out;
-
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
-    c = (float)cos(rad);
-    s = (float)sin(rad);
-    out.x = x * c - y * s;
-    out.y = x * s + y * c;
-    return out;
+    /* Utils.RotatedByRandom. Utils.cs 988 (include/terraria/rotate.h). */
+    return tr_rotated_by_random(sim, x, y, max_radians, site);
 }
 
 static tr_tick_vec2_t entity_center(tr_tick_vec2_t pos, int32_t width, int32_t height)
@@ -202,32 +138,34 @@ static tr_tick_vec2_t entity_center(tr_tick_vec2_t pos, int32_t width, int32_t h
     return c;
 }
 
-static void dust_zero_if_nan(tr_ck_value_t *obj)
+static int dust_direct(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type, float sx, float sy,
+                       int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca,
+                       int32_t *ds)
 {
-    /* Dust.NewDustDirect HasNaNs -> Vector2.Zero. Dust.cs 125-126. */
-    tr_ck_value_t *vel;
-    if (!obj)
-        return;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2
-        && (vel->u.vec2.x != vel->u.vec2.x || vel->u.vec2.y != vel->u.vec2.y)) {
-        vel->u.vec2.x = 0.0f;
-        vel->u.vec2.y = 0.0f;
-    }
+    /* Dust.NewDustDirect(pos, 4, 4, ...). Dust.cs 122-128: NaN velocity
+     * becomes zero. A culled dust is Main.dust[6000]. */
+    float vx, vy;
+    int rc;
+
+    *ds = 6000;
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 4, 4, type, sx, sy, alpha, cr, cg, cb, ca, 1.0f, ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, *ds, "velocity", &vx, &vy);
+    if (rc == TR_TICK_OK && (vx != vx || vy != vy))
+        rc = tr_npc_dust_set_vec2(sim, *ds, "velocity", 0.0f, 0.0f);
+    return rc;
 }
 
-static int flame_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float local)
+static int flame_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float local, int flag)
 {
     tr_tick_vec2_t center;
     tr_tick_vec2_t circ;
     tr_tick_vec2_t pos;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *scale;
-    tr_ck_value_t *ng;
+    float vx, vy;
     float remap;
     float factor;
-    int boost;
+    int32_t ds;
+    int rc;
 
     /* Projectile.cs 29203-29220. NextFloat then NextVector2Circular. */
     if (rng_next_float(sim, 29203u) >= 0.25f)
@@ -238,46 +176,37 @@ static int flame_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, float loca
     remap = utils_remap(local, 0.0f, 72.0f, 0.5f, 1.0f);
     pos.x = center.x + circ.x * remap;
     pos.y = center.y + circ.y * remap;
-
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 29205");
+    rc = dust_direct(sim, pos, flag ? 135 : 6, proj->velocity.x * 0.2f,
+                     proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 4, 29206u) == 0) {
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_mul(sim, ds, 3.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+    } else {
+        rc = tr_npc_dust_scale_mul(sim, ds, 1.5f);
     }
-
-    obj = dummy_dust_obj(sim);
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Projectile.cs 29205");
-    }
-    dust_zero_if_nan(obj);
-
-    boost = tr_rng_next_max(&sim->main_rand, 4, 29206u) == 0;
-    vel = ck_obj_field(obj, "velocity");
-    scale = ck_obj_field(obj, "scale");
-    ng = ck_obj_field(obj, "noGravity");
-    if (boost) {
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-        if (scale && scale->kind == TR_CK_KIND_F32)
-            scale->u.f32 *= 3.0f;
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 2.0f;
-            vel->u.vec2.y *= 2.0f;
-        }
-    } else if (scale && scale->kind == TR_CK_KIND_F32) {
-        scale->u.f32 *= 1.5f;
-    }
-    if (scale && scale->kind == TR_CK_KIND_F32)
-        scale->u.f32 *= 1.5f;
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= 1.2f;
-        vel->u.vec2.y *= 1.2f;
-        factor = utils_remap(local, 0.0f, 60.0f * 0.75f, 1.0f, 0.1f)
-            * utils_remap(local, 0.0f, 60.0f * 0.1f, 0.1f, 1.0f);
-        vel->u.vec2.x += proj->velocity.x * factor;
-        vel->u.vec2.y += proj->velocity.y * factor;
-    }
-    return TR_TICK_OK;
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, ds, 1.5f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.2f, 1.2f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* velocity * 1f * Remap(...) * Remap(...): Vector2 * float left to
+     * right, so each Remap multiplies the vector in turn. */
+    factor = utils_remap(local, 0.0f, 60.0f * 0.75f, 1.0f, 0.1f);
+    vx = proj->velocity.x * 1.0f * factor;
+    vy = proj->velocity.y * 1.0f * factor;
+    factor = utils_remap(local, 0.0f, 60.0f * 0.1f, 0.1f, 1.0f);
+    vx *= factor;
+    vy *= factor;
+    rc = tr_npc_dust_add_velocity(sim, ds, vx, vy);
+    /* customData = 1. Projectile.cs 29219. */
+    tr_world_dust_custom_set(sim, ds, TR_DUST_CUSTOM_INT1);
+    return rc;
 }
 
 static int smoke_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -289,11 +218,9 @@ static int smoke_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     tr_tick_vec2_t vector;
     tr_tick_vec2_t circ;
     tr_tick_vec2_t pos;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *scale;
-    tr_ck_value_t *ng;
     int32_t owner;
+    int32_t ds;
+    int rc;
 
     /* Projectile.cs 29222-29230. */
     if (rng_next_float(sim, 29222u) >= 0.5f)
@@ -318,31 +245,17 @@ static int smoke_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     circ = next_vector2_circular(sim, 50.0f, 50.0f, 29226u);
     pos.x = center.x + circ.x - vector.x * 2.0f;
     pos.y = center.y + circ.y - vector.y * 2.0f;
-
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 29226");
-    }
-
-    obj = dummy_dust_obj(sim);
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Projectile.cs 29226");
-    }
-    dust_zero_if_nan(obj);
-    ng = ck_obj_field(obj, "noGravity");
-    if (ng && ng->kind == TR_CK_KIND_BOOL)
-        ng->b = 1u;
-    vel = ck_obj_field(obj, "velocity");
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x = vector.x;
-        vel->u.vec2.y = vector.y;
-    }
-    scale = ck_obj_field(obj, "scale");
-    if (scale && scale->kind == TR_CK_KIND_F32)
-        scale->u.f32 *= 1.1f + rng_next_float(sim, 29229u) * 0.2f;
-    /* customData is schema-skipped (object). NextFloat still runs. */
-    (void)rng_next_float(sim, 29230u);
+    rc = dust_direct(sim, pos, 31, 0.0f, 0.0f, 150, 80, 80, 80, 255, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vector.x, vector.y);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, ds, 1.1f + rng_next_float(sim, 29229u) * 0.2f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* customData = -0.3f - 0.15f * NextFloat(). Projectile.cs 29230. */
+    tr_world_dust_custom_set_float(sim, ds, -0.3f - 0.15f * rng_next_float(sim, 29230u));
     return TR_TICK_OK;
 }
 
@@ -543,7 +456,7 @@ int tr_projectile_ai_style_193(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num5 = num;
     }
     if (proj->local_ai[0] < (float)num5) {
-        rc = flame_dust(sim, proj, proj->local_ai[0]);
+        rc = flame_dust(sim, proj, proj->local_ai[0], flag);
         if (rc != TR_TICK_OK)
             return rc;
     }

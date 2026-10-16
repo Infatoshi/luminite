@@ -8,6 +8,7 @@
  * Main.rand.Next(3) before each culled NewDust.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -30,162 +31,11 @@ int tr_projectile_style27_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
+static int nd(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+              float sx, float sy, int32_t alpha, float scale, int32_t *ds)
 {
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_pos_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    /* Culled NewDust returns 6000; caller writes still land on the dummy. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_nogravity(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_vel_mul(tr_tick_sim_t *sim, float mul)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x *= mul;
-    v->u.vec2.y *= mul;
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_vel_sub(tr_tick_sim_t *sim, float x, float y)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "velocity");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    v->u.vec2.x -= x;
-    v->u.vec2.y -= y;
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_pos_sub(tr_tick_sim_t *sim, float x, float y)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
-
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "position");
-    if (!v || v->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    v->u.vec2.x -= x;
-    v->u.vec2.y -= y;
-    return TR_TICK_OK;
-}
-
-static int newdust_or_dummy(tr_tick_sim_t *sim, float x, float y, uint32_t site)
-{
-    if (dust_pos_on_screen(sim, x, y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    return TR_TICK_OK;
+    *ds = 6000;
+    return tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, ds);
 }
 
 static int style27_dust_115_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -193,22 +43,22 @@ static int style27_dust_115_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
     int num220;
     int rc;
 
-    /* Projectile.cs 19452-19464. localAI[1] = 5 then 20 NewDust writes. */
+    /* Projectile.cs 19452-19464. */
     proj->local_ai[1] = 5.0f;
     for (num220 = 5; num220 < 25; num220++) {
         float num221 = proj->velocity.x * (30.0f / (float)num220);
         float num222 = proj->velocity.y * (30.0f / (float)num220);
+        int32_t ds;
+
         num221 *= 80.0f;
         num222 *= 80.0f;
-        rc = newdust_or_dummy(sim, proj->position.x - num221,
-                              proj->position.y - num222, 19459u);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_dummy_vel_mul(sim, 0.25f);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_dummy_vel_sub(sim, proj->velocity.x * 5.0f,
-                                proj->velocity.y * 5.0f);
+        rc = nd(sim, proj->position.x - num221, proj->position.y - num222, 8, 8, 27,
+                proj->old_velocity.x, proj->old_velocity.y, 100, 0.9f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -(proj->velocity.x * 5.0f),
+                                          -(proj->velocity.y * 5.0f));
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -217,125 +67,98 @@ static int style27_dust_115_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
 
 static int style27_dust_173_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    int32_t pick;
+    int32_t pick, ds;
     int rc;
-    float x;
-    float y;
 
-    /* Projectile.cs 19467-19483. Next(3) before NewDust. */
+    /* Projectile.cs 19467-19483. */
     pick = tr_rng_next_max(&sim->main_rand, 3, 19469u);
-    (void)pick;
-    x = proj->position.x - proj->velocity.x * 4.0f + 2.0f;
-    y = proj->position.y + 2.0f - proj->velocity.y * 4.0f;
-    rc = newdust_or_dummy(sim, x, y, 19481u);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return dust_dummy_vel_mul(sim, 0.1f);
+    rc = nd(sim, proj->position.x - proj->velocity.x * 4.0f + 2.0f,
+            proj->position.y + 2.0f - proj->velocity.y * 4.0f, 8, 8,
+            pick == 0 ? 15 : pick == 1 ? 57 : 58, 0.0f, 0.0f, 100, 1.25f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+    return rc;
 }
 
 static int style27_dust_132_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
+    int32_t ds;
     int rc;
-    float x;
-    float y;
+    float x = proj->position.x - proj->velocity.x * 4.0f + 2.0f;
+    float y = proj->position.y + 2.0f - proj->velocity.y * 4.0f;
 
     /* Projectile.cs 19486-19494. */
-    x = proj->position.x - proj->velocity.x * 4.0f + 2.0f;
-    y = proj->position.y + 2.0f - proj->velocity.y * 4.0f;
-    rc = newdust_or_dummy(sim, x, y, 19487u);
+    rc = nd(sim, x, y, 8, 8, 107, proj->old_velocity.x, proj->old_velocity.y, 100, 1.25f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, -0.25f, -0.25f);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = dust_dummy_vel_mul(sim, -0.25f);
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = newdust_or_dummy(sim, x, y, 19490u);
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = dust_dummy_vel_mul(sim, -0.25f);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return dust_dummy_pos_sub(sim, proj->velocity.x * 0.5f,
-                              proj->velocity.y * 0.5f);
+    rc = nd(sim, x, y, 8, 8, 107, proj->old_velocity.x, proj->old_velocity.y, 100, 1.25f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, -0.25f, -0.25f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_position(sim, ds, -(proj->velocity.x * 0.5f),
+                                      -(proj->velocity.y * 0.5f));
+    return rc;
 }
 
 static int style27_dust_cruise(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
+    int32_t ds;
     int rc;
-    float x;
-    float y;
 
     /* Projectile.cs 19501-19511. */
     if (proj->type == 114 || proj->type == 115) {
-        rc = newdust_or_dummy(sim, proj->position.x, proj->position.y + 4.0f,
-                              19502u);
-        if (rc != TR_TICK_OK)
-            return rc;
-        return dust_dummy_vel_mul(sim, -0.25f);
+        rc = nd(sim, proj->position.x, proj->position.y + 4.0f, 8, 8, 27, proj->old_velocity.x,
+                proj->old_velocity.y, 100, 0.6f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, -0.25f, -0.25f);
+        return rc;
     }
     if (proj->type == 116) {
-        x = proj->position.x - proj->velocity.x * 5.0f + 2.0f;
-        y = proj->position.y + 2.0f - proj->velocity.y * 5.0f;
-        rc = newdust_or_dummy(sim, x, y, 19507u);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_dummy_vel_mul(sim, -0.25f);
-        if (rc != TR_TICK_OK)
-            return rc;
-        return dust_dummy_nogravity(sim);
+        rc = nd(sim, proj->position.x - proj->velocity.x * 5.0f + 2.0f,
+                proj->position.y + 2.0f - proj->velocity.y * 5.0f, 8, 8, 64,
+                proj->old_velocity.x, proj->old_velocity.y, 100, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, -0.25f, -0.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        return rc;
     }
     return TR_TICK_OK;
 }
 
-static int style27_kill_offset_loop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                                    int32_t start, int32_t end, uint32_t site,
-                                    int use_old_pos, int first_ng, float first_mul,
-                                    int second, int second_ng, float second_mul)
+static int style27_kill_pair(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int use_old_pos,
+                             int32_t dtype, int32_t alpha, float s1, int ng1, float m1, float s2,
+                             int ng2, float m2)
 {
+    /* Projectile.cs 56912-56985: for 4..30 two NewDust at pos - oldVel * 30 / n. */
     int32_t n;
     int rc;
-    float ox;
-    float oy;
-    float px;
-    float py;
 
-    for (n = start; n < end; n++) {
-        ox = proj->old_velocity.x * (30.0f / (float)n);
-        oy = proj->old_velocity.y * (30.0f / (float)n);
-        if (use_old_pos) {
-            px = proj->old_position.x - ox;
-            py = proj->old_position.y - oy;
-        } else {
-            px = proj->position.x - ox;
-            py = proj->position.y - oy;
-        }
-        rc = newdust_or_dummy(sim, px, py, site);
+    for (n = 4; n < 31; n++) {
+        float ox = proj->old_velocity.x * (30.0f / (float)n);
+        float oy = proj->old_velocity.y * (30.0f / (float)n);
+        float px = (use_old_pos ? proj->old_position.x : proj->position.x) - ox;
+        float py = (use_old_pos ? proj->old_position.y : proj->position.y) - oy;
+        int32_t ds;
+
+        rc = nd(sim, px, py, 8, 8, dtype, proj->old_velocity.x, proj->old_velocity.y, alpha, s1,
+                &ds);
+        if (rc == TR_TICK_OK && ng1)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK && m1 != 1.0f)
+            rc = tr_npc_dust_scale_velocity(sim, ds, m1, m1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (first_ng) {
-            rc = dust_dummy_nogravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        if (first_mul != 1.0f) {
-            rc = dust_dummy_vel_mul(sim, first_mul);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        if (!second)
-            continue;
-        rc = newdust_or_dummy(sim, px, py, site);
+        rc = nd(sim, px, py, 8, 8, dtype, proj->old_velocity.x, proj->old_velocity.y, alpha, s2,
+                &ds);
+        if (rc == TR_TICK_OK && ng2)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK && m2 != 1.0f)
+            rc = tr_npc_dust_scale_velocity(sim, ds, m2, m2);
         if (rc != TR_TICK_OK)
             return rc;
-        if (second_ng) {
-            rc = dust_dummy_nogravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        if (second_mul != 1.0f) {
-            rc = dust_dummy_vel_mul(sim, second_mul);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
     }
     return TR_TICK_OK;
 }
@@ -355,50 +178,43 @@ int tr_projectile_ai_style_027_kill_visuals(tr_tick_sim_t *sim,
     }
 
     /* Projectile.cs 56910-56996. PlaySound skipped under dedServ. */
-    if (proj->type == 114 || proj->type == 115) {
-        return style27_kill_offset_loop(sim, proj, 4, 31, 56916u, 0, 1, 0.5f,
-                                        1, 0, 0.5f);
-    }
-    if (proj->type == 116) {
-        return style27_kill_offset_loop(sim, proj, 4, 31, 56929u, 0, 1, 1.0f,
-                                        1, 1, 1.0f);
-    }
+    if (proj->type == 114 || proj->type == 115)
+        return style27_kill_pair(sim, proj, 0, 27, 100, 1.4f, 1, 0.5f, 0.9f, 0, 0.5f);
+    if (proj->type == 116)
+        return style27_kill_pair(sim, proj, 0, 64, 100, 1.8f, 1, 1.0f, 1.4f, 1, 1.0f);
+    if (proj->type == 132)
+        return style27_kill_pair(sim, proj, 1, 107, 100, 1.8f, 1, 0.5f, 1.4f, 0, 0.05f);
+    if (proj->type == 156)
+        return style27_kill_pair(sim, proj, 1, 73, 255, 1.8f, 1, 0.5f, 1.4f, 1, 0.05f);
     if (proj->type == 173) {
         for (n = 4; n < 24; n++) {
             float ox = proj->old_velocity.x * (30.0f / (float)n);
             float oy = proj->old_velocity.y * (30.0f / (float)n);
-            (void)tr_rng_next_max(&sim->main_rand, 3, 56941u);
-            rc = newdust_or_dummy(sim, proj->position.x - ox,
-                                  proj->position.y - oy, 56953u);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_dummy_vel_mul(sim, 1.5f);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_dummy_nogravity(sim);
+            int32_t pick = tr_rng_next_max(&sim->main_rand, 3, 56941u);
+            int32_t ds;
+
+            rc = nd(sim, proj->position.x - ox, proj->position.y - oy, 8, 8,
+                    pick == 0 ? 15 : pick == 1 ? 57 : 58, proj->old_velocity.x * 0.2f,
+                    proj->old_velocity.y * 0.2f, 100, 1.8f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.5f, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
     }
-    if (proj->type == 132) {
-        return style27_kill_offset_loop(sim, proj, 4, 31, 56964u, 1, 1, 0.5f,
-                                        1, 0, 0.05f);
-    }
-    if (proj->type == 156) {
-        return style27_kill_offset_loop(sim, proj, 4, 31, 56978u, 1, 1, 0.5f,
-                                        1, 1, 0.05f);
-    }
     if (proj->type == 157) {
         for (n = 4; n < 31; n++) {
-            rc = newdust_or_dummy(sim, proj->position.x, proj->position.y,
-                                  56991u);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_dummy_nogravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_dummy_vel_mul(sim, 0.5f);
+            int32_t ds;
+
+            rc = nd(sim, proj->position.x, proj->position.y, proj->width, proj->height, 107,
+                    proj->old_velocity.x, proj->old_velocity.y, 100, 1.8f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
             if (rc != TR_TICK_OK)
                 return rc;
         }

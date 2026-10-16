@@ -103,7 +103,10 @@ int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                     "AI_148 LocalPlayer myPlayer=%d Projectile.cs 37428",
                                     (int)my);
         local = &sim->players[my];
-        if ((double)local->position.y < sim->world.world_surface * 16.0) {
+        if ((double)local->position.y < sim->world.world_surface * 16.0
+            && sim->world.num_stars > 0) {
+            /* Star.StarFall (Star.cs 43-61) with numStars 0 only bumps the
+             * static starFallCount; Main.star is not bound otherwise. */
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Star.StarFall Projectile.cs 37429");
         }
@@ -132,7 +135,7 @@ int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj_cx < pl_cx)
             proj->velocity.x = fabsf(proj->velocity.x);
         else
-            proj->velocity.x = 0.0f - fabsf(proj->velocity.x);
+            proj->velocity.x = tr_zero_minus_abs_f(proj->velocity.x);
     }
 
     rc = spawn_falling_star(sim, proj);

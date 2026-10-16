@@ -7,6 +7,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -245,9 +246,34 @@ int tr_npc_ai_style_054(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 23132. */
     sim->world.npc_crimson_boss = npc->who_am_i;
 
-    /* NPC.cs 23133-23145. Creeper minion spawn. */
-    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f)
-        return fail_line(sim, 23133);
+    /* NPC.cs 23133-23145. Creeper minion spawn. GetBrainOfCthuluCreepersCount
+     * NPC.cs 38287-38293. */
+    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+        int32_t cnt = sim->world.get_good_world ? 40 : 20;
+        int32_t k;
+
+        npc->local_ai[0] = 1.0f;
+        for (k = 0; k < cnt; k++) {
+            float x2, y4, vx, vy;
+            int32_t slot = 200;
+
+            entity_center(npc->position.x, npc->position.y, npc->width, npc->height, &x2, &y4);
+            x2 += (float)tr_rng_next_range(&sim->main_rand, -npc->width, npc->width, 23139u);
+            y4 += (float)tr_rng_next_range(&sim->main_rand, -npc->height, npc->height, 23140u);
+            rc = tr_npc_new(sim, tr_f32_to_i32(x2), tr_f32_to_i32(y4), 267, 0, 0.0f, 0.0f,
+                            0.0f, 0.0f, 255, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* new Vector2(Next * 0.1f, Next * 0.1f): arguments left to right. */
+            vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23142u) * 0.1f;
+            vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23142u) * 0.1f;
+            if (slot >= 0 && slot < 200) {
+                sim->npcs[slot].velocity.x = vx;
+                sim->npcs[slot].velocity.y = vy;
+                sim->npcs[slot].net_update = 1;
+            }
+        }
+    }
 
     if (sim->world.net_mode != 1) {
         rc = tr_npc_target_closest(sim, npc, 1);
@@ -265,8 +291,11 @@ int tr_npc_ai_style_054(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                       &ncx, &ncy);
         entity_center(pl->position.x, pl->position.y, pl->width, pl->height,
                       &pcx, &pcy);
-        if (fabsf(ncx - pcx) + fabsf(ncy - pcy) > 6000.0f)
-            return fail_line(sim, 23150);
+        if (fabsf(ncx - pcx) + fabsf(ncy - pcy) > 6000.0f) {
+            /* NPC.cs 23150-23154. No return; SendData is netMode 2 only. */
+            npc->active = 0;
+            npc->life = 0;
+        }
     }
 
     if (npc->ai[0] < 0.0f) {
@@ -275,8 +304,31 @@ int tr_npc_ai_style_054(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             sim->world.npc_brain_of_gravity = npc->who_am_i;
 
         /* NPC.cs 23162-23174. First-hit gore/dust. Call-site rands always run. */
-        if (npc->local_ai[2] == 0.0f)
-            return fail_line(sim, 23162);
+        if (npc->local_ai[2] == 0.0f) {
+            /* NPC.cs 23162-23173. Sounds skipped under dedServ. */
+            int32_t k;
+
+            npc->local_ai[2] = 1.0f;
+            for (k = 392; k <= 395; k++) {
+                float gx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23165u) * 0.2f;
+                float gy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23165u) * 0.2f;
+
+                rc = tr_npc_gore_new(sim, npc->position.x, npc->position.y, gx, gy, k, 1.0f,
+                                     NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 20; k++) {
+                float dx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23170u) * 0.2f;
+                float dy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23170u) * 0.2f;
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 5, dx, dy, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
 
         npc->dont_take_damage = 0;
         rc = tr_npc_target_closest(sim, npc, 1);
@@ -537,26 +589,34 @@ int tr_npc_ai_style_054(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "AI_054 missing player NPC.cs 23364");
     /* NPC.cs 23364-23376. Enrage when the target is dead or not in crimson. */
-    if (pl->dead || !zone_crimson(pl))
-        return fail_line(sim, 23364);
-    if (npc->local_ai[3] > 0.0f)
+    if (pl->dead || !zone_crimson(pl)) {
+        if (npc->local_ai[3] < 120.0f)
+            npc->local_ai[3] += 1.0f;
+        if (npc->local_ai[3] > 60.0f)
+            npc->velocity.y += (npc->local_ai[3] - 60.0f) * 0.25f;
+        npc->ai[0] = 2.0f;
+        npc->alpha = 10;
+    } else if (npc->local_ai[3] > 0.0f) {
         npc->local_ai[3] -= 1.0f;
+    }
     return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style54(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t num;
+    int32_t num = 1;
 
     /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1.
      * VanillaFindFrame type 266. NPC.cs 55120-55136. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style54_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
@@ -564,7 +624,6 @@ int tr_npc_find_frame_style54(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-54 type NPC.cs 55120");
     }
-    num = 1;
     npc->frame_counter += 1.0;
     if (npc->frame_counter > 6.0) {
         npc->frame_counter = 0.0;

@@ -409,7 +409,7 @@ static void shop_adjust_rarity(int32_t attempts, int32_t *rarity)
 static void shop_get_item(tr_tick_sim_t *sim, const tr_tick_player_t *player,
                           const int32_t *rarity, int32_t *it, int32_t min_rarity)
 {
-    /* Chest.SetupTravelShop_GetItem Chest.cs:1204. */
+    /* Chest.SetupTravelShop_GetItem Chest.cs 1204-1418 */
     if (min_rarity <= 4 && roll_luck(sim, player, rarity[4], 1206u) == 0)
         *it = 3309;
     if (min_rarity <= 3 && roll_luck(sim, player, rarity[3], 1209u) == 0)
@@ -645,8 +645,9 @@ static int setup_travel_shop(tr_tick_sim_t *sim)
     int32_t num2;
     int32_t it;
     int rc;
-    /* Chest.SetupTravelShop Chest.cs:1423. travelShop is schema-skipped
-     * presentation; RNG order still runs. NPCLoader hook is empty. */
+    /* Chest.SetupTravelShop Chest.cs:1423. Main.travelShop is outside the
+     * tick schema; tick_tape compares sim->travel_shop with the oracle's
+     * aux.jsonl hash. NPCLoader hook is empty. */
     memset(shop, 0, sizeof(shop));
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
@@ -717,7 +718,9 @@ static int setup_travel_shop(tr_tick_sim_t *sim)
             break;
         }
     }
-    (void)shop;
+    /* Chest.cs 1424-1426 clears Main.travelShop, then fills it. */
+    memcpy(sim->travel_shop, shop, sizeof(sim->travel_shop));
+    sim->travel_shop_set = 1;
     return TR_TICK_OK;
 }
 

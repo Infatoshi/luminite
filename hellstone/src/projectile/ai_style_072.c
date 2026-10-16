@@ -11,6 +11,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -29,75 +30,6 @@ int tr_projectile_style72_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    /* Culled NewDust returns 6000; caller writes still land on the dummy. */
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
 }
 
 static int32_t cs_math_round(double x)
@@ -222,7 +154,6 @@ int tr_projectile_ai_style_072_kill_visuals(tr_tick_sim_t *sim,
     int rc;
     tr_tick_vec2_t center;
     int32_t num270;
-    tr_tick_vec2_t dust_pos;
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 72 Kill has no sim");
@@ -232,94 +163,51 @@ int tr_projectile_ai_style_072_kill_visuals(tr_tick_sim_t *sim,
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 52624-52643. PlaySound skipped under Main.dedServ.
-     * 10 NewDust(type 212); off-screen culls before RNG. Dummy writes
-     * still run, and hslToRgb(NextDouble) always draws. */
+    /* Projectile.cs 52624-52643. PlaySound skipped under Main.dedServ. */
     center = proj_center(proj);
-    num270 = tr_f32_to_i32(10.0f * proj->ai[1]);
-    dust_pos.x = center.x - (float)num270;
-    dust_pos.y = center.y - (float)num270;
-    if (dust_on_screen(sim, dust_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill NewDust on-screen type=410 Projectile.cs 52629");
-    }
-
     for (n = 0; n < 10; n++) {
-        tr_ck_value_t *slot;
-        tr_ck_value_t *pos;
-        tr_ck_value_t *vel;
-        tr_ck_value_t *col;
-        tr_ck_value_t *ng;
-        tr_ck_value_t *sc;
-        tr_tick_vec2_t d;
-        tr_tick_vec2_t vector35;
-        float inv;
-        float vlen;
-        double hue_d;
-        float hue;
+        int32_t ds = 6000;
+        float px = 0.0f, py = 0.0f, vx = 0.0f, vy = 0.0f, inv, vlen, v35x, v35y;
         uint8_t hr, hg, hb, ha;
-        int32_t lr, lg, lb, la;
+        float hue;
 
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
+        num270 = tr_f32_to_i32(10.0f * proj->ai[1]);
+        rc = tr_npc_dust_new(sim, center.x - (float)num270, center.y - (float)num270,
+                             num270 * 2, num270 * 2, 212, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                             &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
         if (rc != TR_TICK_OK)
             return rc;
-
         /* Vector2.Normalize(dust.position - Center). FNA Vector2.cs 712. */
-        d.x = 0.0f;
-        d.y = 0.0f;
-        vlen = 0.0f;
-        if (slot) {
-            pos = ck_obj_field(slot, "position");
-            vel = ck_obj_field(slot, "velocity");
-            if (!pos || pos->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].position Projectile.cs 52631");
-            if (!vel || vel->kind != TR_CK_KIND_VEC2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].velocity Projectile.cs 52634");
-            d.x = pos->u.vec2.x - center.x;
-            d.y = pos->u.vec2.y - center.y;
-            inv = 1.0f / (float)sqrt((double)(d.x * d.x + d.y * d.y));
-            vector35.x = d.x * inv;
-            vector35.y = d.y * inv;
-            pos->u.vec2.x = center.x + vector35.x * (float)num270 * proj->scale;
-            pos->u.vec2.y = center.y + vector35.y * (float)num270 * proj->scale;
-            /* num269 < 30 is always true for this 10-iteration loop. */
-            vlen = (float)sqrt((double)(vel->u.vec2.x * vel->u.vec2.x
-                                        + vel->u.vec2.y * vel->u.vec2.y));
-            vel->u.vec2.x = vector35.x * vlen;
-            vel->u.vec2.y = vector35.y * vlen;
-        }
-
-        hue_d = 0.4000000059604645
-            + tr_rng_next_double(&sim->main_rand, 52638u) * 0.20000000298023224;
-        hue = (float)hue_d;
+        inv = 1.0f / (float)sqrt((double)((px - center.x) * (px - center.x)
+                                          + (py - center.y) * (py - center.y)));
+        v35x = (px - center.x) * inv;
+        v35y = (py - center.y) * inv;
+        /* num269 < 30 is always true for this 10-iteration loop. */
+        vlen = (float)sqrt((double)(vx * vx + vy * vy));
+        rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                  center.x + v35x * (float)num270 * proj->scale,
+                                  center.y + v35y * (float)num270 * proj->scale);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", v35x * vlen, v35y * vlen);
+        if (rc != TR_TICK_OK)
+            return rc;
+        hue = (float)(0.4000000059604645
+                      + tr_rng_next_double(&sim->main_rand, 52638u) * 0.20000000298023224);
         hsl_to_rgb(hue, 0.9f, 0.5f, 255, &hr, &hg, &hb, &ha);
-        lr = color_lerp_chan(hr, 255, 0.3f);
-        lg = color_lerp_chan(hg, 255, 0.3f);
-        lb = color_lerp_chan(hb, 255, 0.3f);
-        la = color_lerp_chan(ha, 255, 0.3f);
-        if (slot) {
-            col = ck_obj_field(slot, "color");
-            if (!col || col->kind != TR_CK_KIND_COLOR)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].color Projectile.cs 52638");
-            col->u.color.r = (uint8_t)lr;
-            col->u.color.g = (uint8_t)lg;
-            col->u.color.b = (uint8_t)lb;
-            col->u.color.a = (uint8_t)la;
-            ng = ck_obj_field(slot, "noGravity");
-            if (!ng || ng->kind != TR_CK_KIND_BOOL)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].noGravity Projectile.cs 52640");
-            ng->b = 1u;
-            sc = ck_obj_field(slot, "scale");
-            if (!sc || sc->kind != TR_CK_KIND_F32)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].scale Projectile.cs 52641");
-            sc->u.f32 = 0.7f;
-        }
+        rc = tr_npc_dust_set_color(sim, ds, "color", (uint8_t)color_lerp_chan(hr, 255, 0.3f),
+                                   (uint8_t)color_lerp_chan(hg, 255, 0.3f),
+                                   (uint8_t)color_lerp_chan(hb, 255, 0.3f),
+                                   (uint8_t)color_lerp_chan(ha, 255, 0.3f));
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

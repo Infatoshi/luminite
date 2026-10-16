@@ -8,6 +8,7 @@
  * Main.rand.Next(6) at Projectile.cs 18141 still runs for fairy types.
  */
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -28,34 +29,6 @@ int tr_projectile_style11_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    /* Microsoft.Xna.Framework.Rectangle.Intersects. */
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static float vec_len(tr_tick_vec2_t v)
 {
     return (float)sqrt((double)(v.x * v.x + v.y * v.y));
@@ -74,8 +47,9 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v)
     if (v.x != v.x || v.y != v.y)
         return z;
     len = vec_len(v);
-    z.x = v.x / len;
-    z.y = v.y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    z.x = v.x * (1.0f / len);
+    z.y = v.y * (1.0f / len);
     return z;
 }
 
@@ -127,10 +101,15 @@ int tr_projectile_ai_style_011(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             /* Dust.NewDust is presentation; screen-cull before RNG.
              * Shader.GetSecondaryShader is presentation. Projectile.cs
              * 18148-18151. */
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented aiStyle 11 Dust.NewDust on-screen Projectile.cs 18148");
-            }
+            int32_t ds = 6000;
+            int32_t dt = proj->type == 86 ? 73 : proj->type == 87 ? 74 : 56;
+            int drc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                      proj->height, dt, 0.0f, 0.0f, 200, 0, 0, 0, 0, 0.8f, &ds);
+
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (drc != TR_TICK_OK)
+                return drc;
         }
     } else {
         /* Projectile.cs 18154-18156. Type 18. */

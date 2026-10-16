@@ -14,7 +14,12 @@
  * StrikeNPC lives in combat.c. Gore.NewGore type 331 follows combat.c.
  */
 
+#include "terraria/world/dust_update.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/light.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/item/item.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -28,59 +33,10 @@ enum {
     TR_NPC_BUFF_ID_COUNT = 355
 };
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 enum {
     TR_NPC_BUFF_DUST_DUMMY = 6000,
     TR_NPC_BUFF_GORE_DUMMY = 600
 };
-
-static int collections_sec(void)
-{
-    return TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-}
-
-static tr_ck_value_t *collections_array(tr_tick_sim_t *sim, const char *name)
-{
-    tr_ck_value_t *arr;
-    int sec;
-
-    if (!sim->ck || !name)
-        return NULL;
-    sec = collections_sec();
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return NULL;
-    arr = ck_named(&sim->ck->bin_section[sec], name);
-    if (!arr)
-        return NULL;
-    if (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        return NULL;
-    return arr;
-}
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                            int32_t bx, int32_t by, int32_t bw, int32_t bh)
@@ -112,190 +68,150 @@ static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
     return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
 }
 
-static tr_ck_value_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
+/* Typed Main.dust: the tick-time store is sim->dust[]; the tree pool is
+ * touched only at load/store (dust_update.c). The pool length bounds the
+ * slots the load filled; a slot outside it behaves like the tree's
+ * missing array (no candidate). */
+static tr_tick_dust_t *dust_slot(tr_tick_sim_t *sim, int32_t index)
 {
-    tr_ck_value_t *dusts;
-
-    dusts = collections_array(sim, "Main.dust");
-    if (!dusts || !dusts->u.seq.items)
+    if (index < 0 || index >= sim->dust_pool_n || index >= TR_TICK_DUST_N)
         return NULL;
-    if (index < 0 || index >= dusts->n)
-        return NULL;
-    return &dusts->u.seq.items[index];
+    return &sim->dust[index];
 }
 
-static int dust_is_active(tr_ck_value_t *obj)
+static int dust_is_active(const tr_tick_dust_t *obj)
 {
-    tr_ck_value_t *f = ck_obj_field(obj, "active");
-
-    return f && f->kind == TR_CK_KIND_BOOL && f->b;
+    return obj && obj->active;
 }
 
-static int dust_slot_at(tr_tick_sim_t *sim, int32_t index, tr_ck_value_t **out)
+static int dust_slot_at(tr_tick_sim_t *sim, int32_t index, tr_tick_dust_t **out)
 {
     *out = dust_slot(sim, index);
     return TR_TICK_OK;
 }
 
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
+static void dust_set_bool(tr_tick_dust_t *slot, const char *name, uint8_t v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
+    if (strcmp(name, "active") == 0)
+        slot->active = v ? 1 : 0;
+    else if (strcmp(name, "noGravity") == 0)
+        slot->no_gravity = v ? 1 : 0;
+    else if (strcmp(name, "noLight") == 0)
+        slot->no_light = v ? 1 : 0;
+    else if (strcmp(name, "noLightEmittence") == 0)
+        slot->no_light_emittence = v ? 1 : 0;
+    else if (strcmp(name, "firstFrame") == 0)
+        slot->first_frame = v ? 1 : 0;
 }
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+static void dust_set_f32(tr_tick_dust_t *slot, const char *name, float v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
+    if (strcmp(name, "fadeIn") == 0)
+        slot->fade_in = v;
+    else if (strcmp(name, "rotation") == 0)
+        slot->rotation = v;
+    else if (strcmp(name, "scale") == 0)
+        slot->scale = v;
 }
 
-static void dust_mul_velocity(tr_ck_value_t *slot, float scale)
+static void dust_mul_velocity(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= scale;
-        f->u.vec2.y *= scale;
-    }
+    slot->velocity_x *= scale;
+    slot->velocity_y *= scale;
 }
 
-static void dust_add_velocity_y(tr_ck_value_t *slot, float dy)
+static void dust_add_velocity_y(tr_tick_dust_t *slot, float dy)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.y += dy;
+    slot->velocity_y += dy;
 }
 
-static void dust_mul_scale(tr_ck_value_t *slot, float scale)
+static void dust_mul_scale(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
+    slot->scale *= scale;
 }
 
-static void dust_mul_velocity_x(tr_ck_value_t *slot, float scale)
+static void dust_mul_velocity_x(tr_tick_dust_t *slot, float scale)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        f->u.vec2.x *= scale;
+    slot->velocity_x *= scale;
 }
 
-static void dust_add_velocity(tr_ck_value_t *slot, float dx, float dy)
+static void dust_add_velocity(tr_tick_dust_t *slot, float dx, float dy)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x += dx;
-        f->u.vec2.y += dy;
-    }
+    slot->velocity_x += dx;
+    slot->velocity_y += dy;
 }
 
-static void dust_add_i32(tr_ck_value_t *slot, const char *name, int32_t dv)
+static void dust_add_i32(tr_tick_dust_t *slot, const char *name, int32_t dv)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 += dv;
+    if (strcmp(name, "alpha") == 0)
+        slot->alpha += dv;
 }
 
-static void dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
+static void dust_set_i32(tr_tick_dust_t *slot, const char *name, int32_t v)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
+    if (strcmp(name, "type") == 0)
+        slot->type = v;
+    else if (strcmp(name, "alpha") == 0)
+        slot->alpha = v;
+    else if (strcmp(name, "dustIndex") == 0)
+        slot->dust_index = v;
 }
 
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
+static void dust_set_color(tr_tick_dust_t *slot, uint8_t r, uint8_t g, uint8_t b,
                            uint8_t a)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = a;
-    }
+    slot->color_r = r;
+    slot->color_g = g;
+    slot->color_b = b;
+    slot->color_a = a;
 }
 
-static void dust_set_rect(tr_ck_value_t *slot, const char *name, int32_t x,
+static void dust_set_rect(tr_tick_dust_t *slot, const char *name, int32_t x,
                           int32_t y, int32_t w, int32_t h)
 {
-    tr_ck_value_t *f;
-
+    (void)name;
     if (!slot)
         return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_RECT) {
-        f->u.rect.x = x;
-        f->u.rect.y = y;
-        f->u.rect.w = w;
-        f->u.rect.h = h;
-    }
+    slot->frame_x = x;
+    slot->frame_y = y;
+    slot->frame_w = w;
+    slot->frame_h = h;
 }
 
-static void dust_set_pos(tr_ck_value_t *slot, float x, float y)
+static void dust_set_pos(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->position_x = x;
+    slot->position_y = y;
 }
 
-static void dust_set_vel(tr_ck_value_t *slot, float x, float y)
+static void dust_set_vel(tr_tick_dust_t *slot, float x, float y)
 {
-    tr_ck_value_t *f;
-
     if (!slot)
         return;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
+    slot->velocity_x = x;
+    slot->velocity_y = y;
 }
 
 static int dust_type_fire_like(int32_t type)
@@ -308,7 +224,7 @@ static int dust_type_fire_like(int32_t type)
         || type == 307 || type == 310;
 }
 
-static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+static int dust_fill_slot(tr_tick_sim_t *sim, tr_tick_dust_t *dust, int32_t index,
                           float px, float py, int32_t width, int32_t height,
                           int32_t type, float speed_x, float speed_y,
                           int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
@@ -323,8 +239,6 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
     float vx;
     float vy;
     float sc;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *scf;
 
     if (num2 < 5)
         num2 = 5;
@@ -359,42 +273,29 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
     dust_set_bool(dust, "noLight", 0);
     dust_set_bool(dust, "firstFrame", 1);
     dust_set_i32(dust, "dustIndex", index);
-    vel = ck_obj_field(dust, "velocity");
     if (dust_type_fire_like(type)) {
         vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, 237u) * 0.1f;
-        scf = ck_obj_field(dust, "scale");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y = vy;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y = vy;
+        dust->scale *= 0.7f;
     }
     if (type == 127 || type == 187) {
-        scf = ck_obj_field(dust, "scale");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.3f;
-            vel->u.vec2.y *= 0.3f;
-        }
-        if (scf && scf->kind == TR_CK_KIND_F32)
-            scf->u.f32 *= 0.7f;
+        dust->velocity_x *= 0.3f;
+        dust->velocity_y *= 0.3f;
+        dust->scale *= 0.7f;
     }
     if (type == 308) {
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
     if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
         dust_set_i32(dust, "alpha", 170);
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
-        }
+        dust->velocity_x *= 0.5f;
+        dust->velocity_y = dust->velocity_y * 0.5f + 1.0f;
     }
-    if (type == 41 && vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x = 0.0f;
-        vel->u.vec2.y = 0.0f;
+    if (type == 41) {
+        dust->velocity_x = 0.0f;
+        dust->velocity_y = 0.0f;
     }
     if (type == 80)
         dust_set_i32(dust, "alpha", 50);
@@ -402,12 +303,11 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Dust.NewDust type %d WetCollision Dust.cs 265",
                                 (int)type);
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        /* Dust.NewDustDirect Dust.cs 125-126. */
-        if (vel->u.vec2.x != vel->u.vec2.x || vel->u.vec2.y != vel->u.vec2.y) {
-            vel->u.vec2.x = 0.0f;
-            vel->u.vec2.y = 0.0f;
-        }
+    /* Dust.NewDustDirect Dust.cs 125-126. */
+    if (dust->velocity_x != dust->velocity_x
+        || dust->velocity_y != dust->velocity_y) {
+        dust->velocity_x = 0.0f;
+        dust->velocity_y = 0.0f;
     }
     return TR_TICK_OK;
 }
@@ -420,7 +320,7 @@ static int dust_new(tr_tick_sim_t *sim, float px, float py, int32_t width,
     /* Dust.NewDust Dust.cs 144-273. */
     int32_t i;
     int32_t maxd;
-    tr_ck_value_t *dust;
+    tr_tick_dust_t *dust;
     int rc;
 
     if (out_index)
@@ -469,7 +369,7 @@ static int dust_new(tr_tick_sim_t *sim, float px, float py, int32_t width,
 static int vfx_new_dust(tr_tick_sim_t *sim, float px, float py, int32_t width,
                         int32_t height, int32_t type, float speed_x, float speed_y,
                         int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
-                        uint8_t ca, float scale, tr_ck_value_t **slot)
+                        uint8_t ca, float scale, tr_tick_dust_t **slot)
 {
     int32_t idx = TR_NPC_BUFF_DUST_DUMMY;
     int rc;
@@ -520,72 +420,22 @@ static void vec2_normalize(float x, float y, float *out_x, float *out_y)
     *out_y = y * inv;
 }
 
-static void ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
-}
-
-static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_I32)
-        f->u.i32 = v;
-}
-
-static void ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (!f)
-        return;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else if (f->kind == TR_CK_KIND_I8)
-        f->i8v = (int8_t)v;
-}
-
-static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_index)
 {
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
+    tr_tick_gore_t *g;
     int32_t i;
     int32_t num;
     int32_t dy;
     int32_t dx;
     int32_t tx;
     int32_t ty;
-    float orig_vx;
-    float orig_vy;
 
     /* Gore.NewGore Gore.cs 1092-1260. Type 331 (love struck). ChildSafety.Disabled
      * defaults true. SpecialAI[331] is 0. */
     if (out_index)
         *out_index = TR_NPC_BUFF_GORE_DUMMY;
-    if (sim->world.net_mode == 2 || sim->world.game_paused
+    if (tr_tick_cosmetic_server(sim) || sim->world.game_paused
         || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (type <= 0)
@@ -594,14 +444,10 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Gore.NewGore type=%d Gore.cs 1153",
                                 (int)type);
-    arr = collections_array(sim, "Main.gore");
-    if (!arr || !arr->u.seq.items)
-        return TR_TICK_OK;
     num = TR_NPC_BUFF_GORE_DUMMY;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active = ck_obj_field(&arr->u.seq.items[i], "active");
-
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+    for (i = 0; i < 600; i++) {
+        /* First inactive slot, read from the typed sim->gores pool. */
+        if (!sim->gores[i].active) {
             num = i;
             break;
         }
@@ -610,52 +456,51 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         *out_index = num;
     if (num == TR_NPC_BUFF_GORE_DUMMY)
         return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
-    orig_vx = vx;
-    orig_vy = vy;
+    g = &sim->gores[num];
+    g->frame_padding_x = 2;
+    g->frame_padding_y = 2;
+    g->frame_column_count = 1;
+    g->frame_row_count = 1;
+    g->frame_current_column = 0;
+    g->frame_current_row = 0;
+    g->frame_counter = 0;
+    g->behind_tiles = 0;
+    g->light = 0.0f;
+    g->position[0] = x;
+    g->position[1] = y;
     dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
     dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
     vy -= (float)dy * 0.1f;
     vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    (void)orig_vx;
-    (void)orig_vy;
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", scale);
+    g->velocity[0] = vx;
+    g->velocity[1] = vy;
+    g->type = type;
+    g->active = 1;
+    g->alpha = 0;
+    g->rotation = 0.0f;
+    g->scale = scale;
     if (sim->world.gore_gore_time == 0) {
-        ck_set_bool(obj, "sticky", 0);
+        g->sticky = 0;
     } else {
-        ck_set_bool(obj, "sticky", 1);
-        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        g->sticky = 1;
+        g->time_left = sim->world.gore_gore_time;
     }
-    ck_set_i32(obj, "realType", 0);
-    ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
+    g->real_type = 0;
+    g->draw_offset[0] = 0.0f;
+    g->draw_offset[1] = 0.0f;
     tx = (int32_t)(x / 16.0f);
     ty = (int32_t)(y / 16.0f);
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
         || ty >= sim->world.max_tiles_y)
-        ck_set_bool(obj, "active", 0);
+        g->active = 0;
     return TR_TICK_OK;
 }
 
 static int spawn_black_lightning_small(tr_tick_sim_t *sim)
 {
+    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
     /* ParticleOrchestrator.Spawn_BlackLightningSmall ParticleOrchestrator.cs
      * 1263-1266. NextFloat and Next(1,3) run, then Main.instance.LoadProjectile
      * 916 NREs on the dedicated-server oracle (ParticleOrchestrator.cs 1269)
@@ -712,12 +557,8 @@ static int32_t count_stick_projs(tr_tick_sim_t *sim, int32_t proj_type,
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* Main.expertMode Main.cs 2661-2673. GameModeData is unbound. */
-    if (sim->world.override_for_expert_mode)
-        return 1;
-    if (sim->world.get_good_world)
-        return 1;
-    return 0;
+    /* Main.expertMode Main.cs 2661-2673. */
+    return tr_npc_expert_mode(sim);
 }
 
 static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
@@ -729,7 +570,7 @@ static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 
     /* CombatText.NewText CombatText.cs 42-98. netMode 2 returns 100 with no
      * RNG. netMode 0 runs the two Next draws; combatText is schema-skipped. */
-    if (sim->world.net_mode == 2)
+    if (tr_tick_cosmetic_server(sim))
         return TR_TICK_OK;
     xmin = -tr_f64_to_i32((double)npc->width * 0.5);
     xmax = tr_f64_to_i32((double)npc->width * 0.5) + 1;
@@ -1192,10 +1033,8 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num12 += 0.15f;
         if (sim->world.npc_downed_ancient_cultist)
             num12 += 0.15f;
-        if (expert_mode(sim)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented dryadBane TownNPCDamageMultiplier NPC.cs 74885");
-        }
+        if (expert_mode(sim)) /* NPC.cs 74884-74885. */
+            num12 *= tr_npc_town_damage_multiplier(sim);
         num11 = tr_f32_to_i32((float)num11 * num12);
         npc->life_regen -= 2 * num11;
         if (num < num11)
@@ -1243,10 +1082,92 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int npc_shimmer_effect(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* netMode 0: Item.ShimmerEffect(Center); otherwise a net message. */
+    if (sim->world.net_mode != 0)
+        return TR_TICK_OK;
+    return tr_item_shimmer_effect(sim, npc->position.x + (float)(npc->width / 2),
+                                  npc->position.y + (float)(npc->height / 2));
+}
+
+static void npc_shimmer_vanish(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    sim->world.npc_no_spawn_cycle = 1;
+    npc->active = 0;
+    if (sim->world.net_mode == 2) {
+        npc->net_skip = -1;
+        npc->life = 0;
+    }
+}
+
+static int npc_get_shimmered(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.GetShimmered. NPC.cs 74621-74678 (critters lane). */
+    int32_t to_npc = tr_npc_sets_shimmer_transform_to_npc(npc->type);
+    int32_t to_item = tr_npc_sets_shimmer_transform_to_item(npc->type);
+    int rc;
+    if (npc->spawned_from_statue) {
+        rc = npc_shimmer_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc_shimmer_vanish(sim, npc);
+    } else if (to_npc >= 0) {
+        rc = tr_npc_transform(sim, npc, to_npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return npc_shimmer_effect(sim, npc);
+    } else if (to_item >= 0) {
+        int32_t slot = -1;
+        tr_tick_item_t *it;
+        rc = tr_item_new_item(sim, (int32_t)npc->position.x, (int32_t)npc->position.y, npc->width,
+                              npc->height, to_item, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "GetShimmered NewItem NPC.cs 74645");
+        it = &sim->items[slot];
+        it->stack = 1;
+        it->shimmer_time = 1.0f;
+        it->shimmered = 1;
+        it->shimmer_wet = 1;
+        it->wet = 1;
+        it->velocity.x *= 0.1f;
+        it->velocity.y *= 0.1f;
+        it->player_index_the_item_is_reserved_for = sim->world.my_player;
+        rc = npc_shimmer_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc_shimmer_vanish(sim, npc);
+    } else if (tr_npc_sets_shimmer_town_transform(npc->type)) {
+        /* A town NPC starts its shimmer state. NPC.cs 74667-74677. */
+        int32_t k;
+
+        npc->ai[0] = 25.0f;
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+        npc->net_update = 1;
+        npc->shimmer_transparency = 0.89f;
+        for (k = 0; k < 20; k++) {
+            if (npc->buff_type[k] == 353)
+                return tr_npc_del_buff(sim, npc, k);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Lighting.AddLight((int)(position.X / 16f), (int)(position.Y / 16f + 1f), r, g, b)
+ * for the burning debuffs, on the netOffset position. */
+static int vfx_light(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, float r, float g, float b)
+{
+    return tr_light_add(sim, (int32_t)(npc->position.x / 16.0f),
+                        (int32_t)(npc->position.y / 16.0f + 1.0f), r, g, b);
+}
+
 int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    tr_ck_value_t *slot;
-    tr_ck_value_t *gore;
+    tr_tick_dust_t *slot;
     int rc;
     int32_t gore_i;
     float nx;
@@ -1323,7 +1244,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
     if (npc->on_fire) {
-        /* NPC.cs 74359-74371. Lighting.AddLight is presentation. */
+        /* NPC.cs 74359-74371. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74360u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 6,
@@ -1341,9 +1262,14 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74371 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->on_fire3) {
-        /* NPC.cs 74374-74388. customData is schema-skipped. */
+        /* NPC.cs 74374-74388. customData = 0 goes to the dust_update shadow. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74375u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 6,
@@ -1360,6 +1286,12 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+            tr_world_dust_custom_set_obj(sim, slot, TR_DUST_CUSTOM_INT0); /* NPC.cs 74385 */
+        }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74388 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->daybreak) {
@@ -1381,9 +1313,14 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74403 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->betsys_curse) {
-        /* NPC.cs 74406-74418. Lighting.AddLight is presentation. */
+        /* NPC.cs 74406-74418. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74407u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 55,
@@ -1400,6 +1337,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             dust_set_f32(slot, "scale", 0.9f);
             dust_set_color(slot, 0, 0, 180, 255);
             dust_mul_velocity(slot, 0.2f);
+        }
+        rc = vfx_light(sim, npc, 0.6f, 0.1f, 0.9f); /* NPC.cs 74418 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->oiled) {
@@ -1454,13 +1396,9 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             dust_set_bool(slot, "noGravity", 1);
             nx = rng_next_float(sim, 74452u) * 4.0f - 2.0f;
-            {
-                tr_ck_value_t *vel = slot ? ck_obj_field(slot, "velocity") : NULL;
-
-                if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                    vel->u.vec2.x *= nx;
-                    vel->u.vec2.y *= 0.0f;
-                }
+            if (slot) {
+                slot->velocity_x *= nx;
+                slot->velocity_y *= 0.0f;
             }
             dust_set_bool(slot, "noLight", 1);
         }
@@ -1486,21 +1424,14 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 vfx_unoffset(npc);
                 return rc;
             }
-            gore = NULL;
             {
-                tr_ck_value_t *gores = collections_array(sim, "Main.gore");
+                tr_tick_gore_t *g = gore_i >= 0 && gore_i < 600
+                    ? &sim->gores[gore_i] : NULL;
 
-                if (gores && gores->u.seq.items && gore_i >= 0
-                    && gore_i < gores->n)
-                    gore = &gores->u.seq.items[gore_i];
-            }
-            ck_set_bool(gore, "sticky", 0);
-            if (gore) {
-                tr_ck_value_t *vel = ck_obj_field(gore, "velocity");
-
-                if (vel && vel->kind == TR_CK_KIND_VEC2) {
-                    vel->u.vec2.x *= 0.4f;
-                    vel->u.vec2.y = vel->u.vec2.y * 0.4f - 0.6f;
+                if (g) {
+                    g->sticky = 0;
+                    g->velocity[0] *= 0.4f;
+                    g->velocity[1] = g->velocity[1] * 0.4f - 0.6f;
                 }
             }
         }
@@ -1614,7 +1545,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
     if (npc->on_frost_burn) {
-        /* NPC.cs 74551-74563. Lighting.AddLight is presentation. */
+        /* NPC.cs 74551-74563. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74552u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 135,
@@ -1631,6 +1562,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+        }
+        rc = vfx_light(sim, npc, 0.1f, 0.6f, 1.0f); /* NPC.cs 74563 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
         }
     }
     if (npc->on_frost_burn2) {
@@ -1652,6 +1588,11 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 0.1f, 0.6f, 1.0f); /* NPC.cs 74578 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
     if (npc->on_fire2) {
         /* NPC.cs 74581-74593. */
@@ -1672,18 +1613,24 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_mul_scale(slot, 0.5f);
             }
         }
+        rc = vfx_light(sim, npc, 1.0f, 0.3f, 0.1f); /* NPC.cs 74593 */
+        if (rc != TR_TICK_OK) {
+            vfx_unoffset(npc);
+            return rc;
+        }
     }
 
     npc->net_shimmer = 0;
     if (npc->shimmering) {
-        /* NPC.cs 74597-74603. GetShimmered stays fail-closed until a fixture
-         * crosses 0.9. */
+        /* NPC.cs 74597-74603. */
         npc->shimmer_transparency += 0.01f;
         if (sim->world.net_mode != 1
             && (double)npc->shimmer_transparency > 0.9) {
-            vfx_unoffset(npc);
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPC GetShimmered NPC.cs 74600");
+            int grc = npc_get_shimmered(sim, npc);
+            if (grc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return grc;
+            }
         }
         if (npc->shimmer_transparency > 1.0f)
             npc->shimmer_transparency = 1.0f;
