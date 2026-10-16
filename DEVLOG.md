@@ -11338,3 +11338,44 @@ Done as decided on 2026-10-15 (1:20 pm entry), once netherite left Anvil.
 Branch `gpu` stays at a96432db and is not maintained. Next: the CPU env
 (stardust/SPEC.md "Full-game plan").
 <!-- /ai -->
+
+## 2026-10-16 (2:19 pm MDT): where the CPU-env training time goes
+
+Profiled stardust/train (tick_env, one forked process per world, PyTorch
+PPO with the policy on the GPU) on Anvil with `stardust/train/prof.py`:
+the same loop as train.py with a timer on each phase, and `--envonly`
+(random actions, no torch) for the env's own ceiling. Reward hunt_v5,
+`--tile-updates 0 --arena 1`, 128 steps per rollout, frame skip 4.
+Netherite's nightly held the 3090 at 96 to 100% and 8 CPU jobs the whole
+time, so GPU latencies here are inflated.
+
+| setup, 512 worlds | env only, steps/s | training, steps/s |
+|---|---|---|
+| client mode (`--client 1`, the tick_env default) | 26,570 to 27,340 | 26,393 |
+| headless (`--client 0`) | 53,384 | 42,498 |
+
+- The PPO update itself (4 epochs x 4 minibatches over 65,536 samples) is
+  0.09 s of a 1.54 s headless update (6%); GAE 0.01 s. A faster trainer
+  kernel cannot buy much.
+- Client mode is the env's biggest cost: perf on the env processes puts
+  tr_light_scan at 25% and apply_surface_light at 16%. The owner's
+  2026-10-13 decision was a headless training env; tick_env still defaults
+  to the client frame, and the cpu1 run (2:05 pm, stopped at 9.75M steps
+  for this profile) ran in client mode.
+- Headless, per update at 512 worlds (1.54 s): waiting on the env 0.53 s;
+  Python writing one pipe byte per world per step 0.39 s; GPU wait for
+  the action copy 0.20 s (0.8 ms per inference call of a 379-256-256 MLP,
+  inflated by the shared GPU); the per-world Python episode loop 0.11 s;
+  host-to-device copy and graph replay 0.09 s; PPO 0.09 s.
+- Env CPU per step headless: 249 us at 64 worlds, 347 us at 512 (cache
+  pressure as worlds grow), about 87 us per tick, against about 20 us per
+  tick in the 2026-10-15 census. Top symbols: liquid update 14%, dust
+  update 10%, tree field lookups (tr_ck_obj_field_fast) 4%,
+  tr_tick_mark_tile_dirty 4%. At 512 worlds only 18.5 of 32 hardware
+  threads are busy.
+
+What it means for the CPU env and a native trainer: most of the cost is
+the glue between env and policy (pipes, per-world Python, small GPU calls
+waited on one at a time), plus the env's own tick. Threads over shared
+memory with batched observations remove the pipes and loops; one
+inference call per half-batch stays. The PPO math is not the bottleneck.
