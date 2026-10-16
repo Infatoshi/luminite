@@ -131,35 +131,6 @@ void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck)
     memset(ck, 0, sizeof(*ck));
 }
 
-tr_ck_field_t *tr_tick_ck_bin_field(tr_tick_checkpoint_t *ck, int32_t sec, const char *name)
-{
-    tr_ck_section_t *s;
-    int32_t i, k;
-    if (!ck || !name || sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return NULL;
-    s = &ck->bin_section[sec];
-    for (k = 0; k < ck->bin_memo_n; k++) {
-        if (ck->bin_memo[k].name != name || ck->bin_memo[k].sec != sec)
-            continue;
-        i = ck->bin_memo[k].idx;
-        if (i < 0)
-            return NULL;
-        if (i < s->field_count && s->fields[i].name)
-            return &s->fields[i];
-        break;
-    }
-    for (i = 0; i < s->field_count; i++)
-        if (s->fields[i].name && strcmp(s->fields[i].name, name) == 0)
-            break;
-    if (k == ck->bin_memo_n && ck->bin_memo_n < (int32_t)(sizeof(ck->bin_memo) / sizeof(ck->bin_memo[0]))) {
-        ck->bin_memo[k].name = name;
-        ck->bin_memo[k].sec = sec;
-        ck->bin_memo[k].idx = i < s->field_count ? i : -1;
-        ck->bin_memo_n++;
-    }
-    return i < s->field_count ? &s->fields[i] : NULL;
-}
-
 void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck)
 {
     int i;
