@@ -262,7 +262,10 @@ mount of `~/luminite-tick-mnt`, a loop-mounted btrfs image
 `/data/luminite/luminite-tick.btrfs` (200G sparse file on /data since
 2026-10-17, `compress-force=zstd:3`, about 23:1 on fixtures). Lane bulk
 captures live in `/data/luminite/lanes-bulk` (`~/dev/luminite-lanes/bulk` is
-a symlink). Both mounts are in /etc/fstab with `nofail`; if the
+a symlink). `out/cs/schema-v2-20260827`, `out/cs/statelog-dev` and
+`out/oracle-determinism` are symlinks into a second compressed image,
+`/data/luminite/luminite-cs.btrfs` mounted at `/data/luminite/cs-mnt`
+(300G sparse, in /etc/fstab, 161G raw stored as 62G). Both mounts are in /etc/fstab with `nofail`; if the
 bind is missing after a boot, `out/cs/tick` is an empty directory on /home
 and every gate fails closed, so check `findmnt out/cs/tick` before a gate run
 and never capture into an unmounted path. Hard links cannot cross into it
