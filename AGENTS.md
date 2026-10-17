@@ -259,14 +259,16 @@ once while 40G is free). Only one `--apply` run holds
 
 On Tetra `out/cs/tick` is its own filesystem (since 2026-09-25): a bind
 mount of `~/luminite-tick-mnt`, a loop-mounted btrfs image
-`~/luminite-tick.btrfs` (200G sparse file on /home, `compress-force=zstd:3`,
-about 23:1 on fixtures). Both mounts are in /etc/fstab with `nofail`; if the
+`/data/luminite/luminite-tick.btrfs` (200G sparse file on /data since
+2026-10-17, `compress-force=zstd:3`, about 23:1 on fixtures). Lane bulk
+captures live in `/data/luminite/lanes-bulk` (`~/dev/luminite-lanes/bulk` is
+a symlink). Both mounts are in /etc/fstab with `nofail`; if the
 bind is missing after a boot, `out/cs/tick` is an empty directory on /home
 and every gate fails closed, so check `findmnt out/cs/tick` before a gate run
 and never capture into an unmounted path. Hard links cannot cross into it
 (checkpoint `copy_or_link()` falls back to a copy). `df` on the path shows the
 image's space; tick-gc watches the smaller of the image and /home. To grow
-it: `truncate -s <new size> ~/luminite-tick.btrfs`, then
+it: `truncate -s <new size> /data/luminite/luminite-tick.btrfs`, then
 `sudo btrfs filesystem resize max ~/luminite-tick-mnt`.
 
 Oracle (C#, only after `docs/BOOTSTRAP.md`): dotnet 8, built inside `cs/`.
