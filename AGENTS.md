@@ -9,6 +9,16 @@ oracle capture, C and CUDA simulation parity, worker edits, builds, tests,
 profiles, and acceptance runs. CPU load is not a reason to move correctness
 work to the Mac. Use `nice` when unrelated CPU jobs need priority.
 
+Anvil (since 2026-10-21, while Tetra serves): the luminite work host for CPU
+simulation and the RL env. Its WD SN8100 2TB is luminite's own drive, btrfs
+`compress-force=zstd:3` at `/data/luminite` (in /etc/fstab); `~/dev/luminite`
+and `~/dev/luminite-lanes` are symlinks to `/data/luminite/luminite` and
+`/data/luminite/lanes`. No loop images on Anvil. `du` and gdu report
+uncompressed sizes on btrfs; measure with `sudo compsize -x DIR` (the Disk
+Usage column) or `df /data/luminite`. The 3090 can be passed through to the d4-vm
+(vfio-pci); `lspci -k` shows which driver holds it. `cs/` is not bootstrapped
+there, so parity tests skip.
+
 The MacBook is the control plane. Use it to issue SSH commands and review
 small evidence files. It can keep the Steam decompile/bootstrap source and
 run platform-specific Mac rendering work. A Mac result is never a
