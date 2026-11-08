@@ -14,7 +14,7 @@ root=$(cd "$here/../.." && pwd)
 out=$root/out/golden
 tt=$root/out/hellstone/tick_tape
 
-(cd "$here" && sha256sum -c --quiet SHA256SUMS)
+"$here/testdata.sh"
 [ -x "$tt" ] || make -C "$root/hellstone" -s ../out/hellstone/tick_tape
 rm -rf "$out"
 mkdir -p "$out"

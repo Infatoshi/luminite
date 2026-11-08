@@ -7,7 +7,10 @@ all:
 	$(MAKE) -C hellstone
 
 # Native tests plus the oracle golden replay. Must finish under 180s.
+# testdata.sh first unpacks the small oracle inputs the tests read into out/
+# (it never overwrites a restored data root).
 test:
+	verify/golden/testdata.sh
 	$(MAKE) -C hellstone test
 	$(MAKE) -C verify test
 	verify/golden/run.sh
