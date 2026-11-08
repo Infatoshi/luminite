@@ -1,7 +1,7 @@
 # ItemID.Sets per-id tables.
 # Included from hellstone/Makefile via `include $(wildcard tables/*.mk)`.
 
-ITEM_SETS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/item_sets.jsonl
+ITEM_SETS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/item_sets.jsonl
 ITEM_SETS_GEN := tools/tables/gen_item_sets.py
 ITEM_SETS_CHECK := tools/tables/check_item_sets.py
 ITEM_SETS_C := src/tables/item_sets.c

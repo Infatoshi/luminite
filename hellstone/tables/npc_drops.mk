@@ -22,8 +22,8 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-NPC_DROPS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/npc_drops.jsonl
-NPC_DROPS_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json
+NPC_DROPS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/npc_drops.jsonl
+NPC_DROPS_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/manifest.json
 NPC_DROPS_GEN := tools/tables/gen_npc_drops.py
 NPC_DROPS_CHECK := tools/tables/check_npc_drops.py
 NPC_DROPS_HDR := include/terraria/tables/npc_drops.h

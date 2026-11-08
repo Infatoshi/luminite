@@ -38,7 +38,7 @@ loadout, spawn.npc, spawn.projectile, player.buff) are skipped unless --all.
   gap-probe.py gen   OUT [--all]      tapes and batch lists under OUT
   gap-probe.py run   OUT [--jobs N]   tick_tape --batch per list through slot.sh
   gap-probe.py report OUT             OUT/worklist.tsv and OUT/results.tsv
-Runs on Tetra. TICK_TAPE (default the client-world lane's build) must know
+Runs on the 4-GPU box. TICK_TAPE (default the client-world lane's build) must know
 the probe keys.
 """
 import argparse
@@ -49,8 +49,10 @@ import os
 import re
 import subprocess
 import sys
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
-D = "/home/infatoshi/dev/luminite/out/cs/statelog-dev"
+D = LUMINITE_ROOT + "/out/cs/statelog-dev"
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = D + "/scen/hv-shoot-674/scenario"
 TX, TY = 34400, 6980
@@ -177,7 +179,7 @@ def gen(a):
 
 
 def run(a):
-    tt = os.environ.get("TICK_TAPE", "/home/infatoshi/dev/luminite-lanes/client-world/out/hellstone/tick_tape")
+    tt = os.environ.get("TICK_TAPE", _os.path.expanduser("~/dev/luminite-lanes/client-world/out/hellstone/tick_tape"))
     lists = sorted(glob.glob(a.out + "/batch/*.list"))
     procs = []
     pending = list(lists)

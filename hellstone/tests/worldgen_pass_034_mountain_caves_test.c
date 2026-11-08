@@ -10,11 +10,11 @@
 #include "terraria/worldgen_sim.h"
 
 #define B034 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b034"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b034"
 #define B035 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b035"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b035"
 #define SIDECAR_034 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p034.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p034.json"
 
 enum {
     SMALL_W = 32,

@@ -8,11 +8,11 @@
 
 #include "terraria/checkpoint.h"
 
-#define B0   "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000"
-#define B1   "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b001"
-#define B2P  "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b002"
-#define B3P  "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003"
-#define B107 "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b107"
+#define B0   LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000"
+#define B1   LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b001"
+#define B2P  LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b002"
+#define B3P  LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003"
+#define B107 LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b107"
 /* Scratch directory for the negative cases: a private mkdtemp per run, so
  * concurrent make test runs (other worktrees, the .asan build) do not race. */
 static char g_neg[64];

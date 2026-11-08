@@ -12,9 +12,11 @@ import json
 import re
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 DUMP_PATH = Path(
-    "/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/projectile_defaults.jsonl"
+    LUMINITE_ROOT + "/out/cs/tables/dump_entities/projectile_defaults.jsonl"
 )
 MANIFEST_PATH = DUMP_PATH.parent / "manifest.json"
 EXPECTED_ROWS = 1022

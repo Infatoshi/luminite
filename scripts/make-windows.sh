@@ -3,10 +3,10 @@
 # an oracle recording of WIN ticks from each checkpoint (and from tick 0), in runs/F-wN.
 # make-windows.sh F...; WIN (default 2000) ticks per window; CK=N only the tick-N window.
 set -u
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
-WD=${WD:-/home/infatoshi/dev/luminite-lanes/out-windows}
-BIN=/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0
-export DOTNET_TieredCompilation=0 PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
+WD=${WD:-$HOME/dev/luminite-lanes/out-windows}
+BIN=${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0
+export DOTNET_TieredCompilation=0 PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 WIN=${WIN:-2000}
 for F in "$@"; do
   S=$D/runs/$F

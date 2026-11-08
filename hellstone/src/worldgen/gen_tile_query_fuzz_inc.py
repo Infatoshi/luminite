@@ -9,8 +9,10 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/tile_sets.jsonl")
+DUMP = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/tile_sets.jsonl")
 OUT = Path(__file__).with_name("tile_query_fuzz_platforms.inc")
 TILE_COUNT = 693
 PER_LINE = 24

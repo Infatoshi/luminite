@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lane-check.sh WORKTREE RUN [MAXTICKS]: lane.sh check's Tetra side. Build
+# lane-check.sh WORKTREE RUN [MAXTICKS]: lane.sh check's remote side. Build
 # tick_tape in WORKTREE, replay the cached oracle run runs/RUN, print the
 # first divergence. Two passes, like run-sweep.sh:
 #   pass 1  the replay without the state log (RNG draws and state checked
@@ -15,7 +15,7 @@
 # FULL=1 skips pass 1 and logs the whole run (check.sh's behaviour). KEYS,
 # LIMIT, LINES_MAX and XSET as check.sh. Output: WORKTREE/../out-check/NAME/RUN.
 set -uo pipefail
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 WT=$1 RUN=$2 MAX=${3:-}
 # PENDING=1 checks pending/RUN; RUN may also be a run directory path.
 case $RUN in

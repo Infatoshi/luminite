@@ -22,8 +22,8 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-MAIN_STATIC_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/main_static.jsonl
-MAIN_STATIC_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json
+MAIN_STATIC_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/main_static.jsonl
+MAIN_STATIC_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/manifest.json
 MAIN_STATIC_GEN := tools/tables/gen_main_static.py
 MAIN_STATIC_CHECK := tools/tables/check_main_static.py
 MAIN_STATIC_HDR := include/terraria/tables/main_static.h

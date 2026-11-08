@@ -23,21 +23,21 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).mushroom_biome_y)
                "mushroom Y inline 50");
 
 #define B005 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b005"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b005"
 #define B006 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b006"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b006"
 #define B007 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b007"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b007"
 #define B015 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/constant/capture-c/b015"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/constant/capture-c/b015"
 #define B016 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/constant/capture-c/b016"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/constant/capture-c/b016"
 #define B019 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b019"
 #define B020 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b020"
 #define B022 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b022"
 
 /* Independent Constant-seed b016 primary prefix pin. Not derived from load. */
 static const int32_t k_b016_prefix_xy[][2] = {

@@ -8,8 +8,10 @@ import sys
 from pathlib import Path
 
 from gen_common import add_common_args, generate
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DEFAULT_DUMP = "/home/infatoshi/dev/luminite/out/cs/tables/dump_world/wall_sets.jsonl"
+DEFAULT_DUMP = LUMINITE_ROOT + "/out/cs/tables/dump_world/wall_sets.jsonl"
 
 # Fields the generator cannot represent. Empty: every dump row key is stored.
 SKIPPED: dict[str, str] = {}

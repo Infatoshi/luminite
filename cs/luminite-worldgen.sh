@@ -15,8 +15,8 @@ CS="$REPO/cs"
 BIN="$CS/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0"
 DLL="$BIN/tModLoader.dll"
 OUT="${LUMINITE_OUT:-$REPO/out/cs/b2-hardening}"
-CONTENT="${TERRARIA_CONTENT:-/home/infatoshi/.steam/debian-installation/steamapps/common/Terraria/Content}"
-MAPS="${CENSUS_MAPS:-/home/infatoshi/dev/luminite/out/cs/grok-worldgen-categories/20260826}"
+CONTENT="${TERRARIA_CONTENT:-$HOME/.steam/debian-installation/steamapps/common/Terraria/Content}"
+MAPS="${CENSUS_MAPS:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/grok-worldgen-categories/20260826}"
 if [[ -z "${DOTNET:-}" ]]; then
 	if command -v dotnet >/dev/null 2>&1; then
 		DOTNET="$(command -v dotnet)"

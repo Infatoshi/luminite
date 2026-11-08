@@ -54,7 +54,7 @@
 # Columns: result, run, mode, ticks, level, secs (wall time of the row, slot
 # wait included), first failure (tick_tape) and, when found, the first state
 # key that differs (oracle -> port). The header names the tree by its
-# .synced-commit (written by lane.sh sync) or else its Tetra git HEAD.
+# .synced-commit (written by lane.sh sync) or else its git HEAD.
 #
 # Jobs go through slot.sh (machine-wide slots, free-memory guard). JOBS
 # defaults to the free cores (nproc minus the 1-minute load average), at most
@@ -80,8 +80,8 @@ for a in "$@"; do
 done
 set -- "${args[@]}"
 W=$(cd "${1:?usage: run-sweep.sh WORKTREE [--changed] [OUT]}" && pwd)
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
-STRIP=/home/infatoshi/dev/luminite/cs/strip
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
+STRIP=${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
 # Verified-section stamps (tick_checkpoint.c): inputs hashed once, not per run.
 export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-$D/verify-cache}
@@ -126,11 +126,11 @@ python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hash
 	|| { echo "source hashing failed" >&2; exit 3; }
 
 # The tree's commit: a lane synced from the Mac carries .synced-commit
-# (lane.sh sync); its Tetra git HEAD is not what was synced.
+# (lane.sh sync); its git HEAD is not what was synced.
 if [ -f "$W/.synced-commit" ]; then
 	LABEL="$(cat "$W/.synced-commit")"
 else
-	LABEL="$(git -C "$W" rev-parse --short HEAD 2>/dev/null || echo '?') (Tetra git HEAD)"
+	LABEL="$(git -C "$W" rev-parse --short HEAD 2>/dev/null || echo '?') (git HEAD)"
 fi
 
 # Install times of the patches that change simulation, oldest first:
@@ -337,7 +337,7 @@ est() { awk -v r="$1" -v t="${2:-0}" 'r == $1 { s = $2 } END { if (s == "") s = 
 # such runs whole and refresh the snapshots.
 SEG_MIN=${SEG_MIN_TICKS:-3000}
 SNAPKEY=$(head -c 12 "$D/schema/luminite-tick.schema.sha256")-$("$COVTT" --snapshot-layout | sha256sum | head -c 12)
-SNAPBASE=${SNAPBASE:-/home/infatoshi/dev/luminite/out/cs/tick/port-snap}
+SNAPBASE=${SNAPBASE:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/tick/port-snap}
 SNAPROOT=${SNAPROOT:-$SNAPBASE/$SNAPKEY}
 mkdir -p "$SNAPROOT"
 export SNAPROOT

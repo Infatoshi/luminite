@@ -1,7 +1,7 @@
 # WallID.Sets plus Main.wall* per-id tables.
 # Included from hellstone/Makefile via `include $(wildcard tables/*.mk)`.
 
-WALL_SETS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/wall_sets.jsonl
+WALL_SETS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/wall_sets.jsonl
 WALL_SETS_GEN := tools/tables/gen_wall_sets.py
 WALL_SETS_CHECK := tools/tables/check_wall_sets.py
 WALL_SETS_C := src/tables/wall_sets.c

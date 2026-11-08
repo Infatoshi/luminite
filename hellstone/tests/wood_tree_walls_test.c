@@ -6,9 +6,9 @@
 #include "terraria/worldgen_wood_tree_walls.h"
 
 static const char k_in[] =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b044/manifest.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b044/manifest.json";
 static const char k_out[] =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b045/manifest.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b045/manifest.json";
 
 enum {
     TR_TILE_LIVING_WOOD = 191,

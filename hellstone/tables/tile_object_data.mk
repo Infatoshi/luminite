@@ -4,7 +4,7 @@
 # `make tables-tile_object_data-gen`, check staleness with
 # `make tables-tile_object_data-check`.
 
-TILE_OBJECT_DATA_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_tile_object/tile_object_data.jsonl
+TILE_OBJECT_DATA_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_tile_object/tile_object_data.jsonl
 TILE_OBJECT_DATA_GEN := tools/tables/gen_tile_object_data.py
 
 ifeq ($(origin UV_PYTHON),undefined)

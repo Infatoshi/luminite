@@ -9,11 +9,11 @@
 #include "terraria/worldgen_pass_026_silt.h"
 
 #define B025 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b025"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b025"
 #define B026 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b026"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b026"
 #define B027 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b027"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b027"
 
 enum {
     SITE_P25_X = 2500,

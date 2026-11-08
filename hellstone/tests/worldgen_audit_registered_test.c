@@ -19,7 +19,7 @@
 
 /*
  * Oracle pass lambdas (read-only tModLoader decompile):
- * /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs
+ * <repo>/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs
  *   9117  AddGenerationPass("Clean Up Dirt", ...)
  *   9232  AddGenerationPass("Dirt Rock Wall Runner", ...)
  *   9369  AddGenerationPass("Wood Tree Walls", ...)

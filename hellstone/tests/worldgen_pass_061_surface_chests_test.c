@@ -13,9 +13,9 @@
 #include "terraria/worldgen_sim.h"
 
 #define B061 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b061"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b061"
 #define B062 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b062"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b062"
 
 enum {
     MOCK_W = 800,

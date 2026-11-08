@@ -30,9 +30,9 @@ done
 set -- "${args[@]}"
 W=${1:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
 OUT=${2:?usage: accept-sweep.sh WORKTREE OUT [--changed]}
-SLOT=${SLOT:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/slot.sh}
+SLOT=${SLOT:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/slot.sh}
 # Verified-section stamps (tick_checkpoint.c): fixtures hashed once, not per conf.
-export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/verify-cache}
+export TICK_VERIFY_CACHE=${TICK_VERIFY_CACHE:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/verify-cache}
 mkdir -p "$TICK_VERIFY_CACHE"
 # JOBS: the free cores (nproc minus the 1-minute load average), at most
 # what MemAvailable above slot.sh's 32 GB floor holds at the measured peak
@@ -100,7 +100,7 @@ if [ "$CHANGED" = 1 ]; then
 		../out/hellstone-cov/tick_accept ../out/hellstone-cov/tick_tape >> "$LOGS/build.log" 2>&1 \
 		|| { echo "coverage build failed (log $LOGS/build.log)" >&2; exit 2; }
 	BINDIR=$W/out/hellstone-cov
-	ACACHE=${ACACHE:-/home/infatoshi/dev/luminite/out/cs/statelog-dev/runsweep-cache/$(basename "$W")/accept}
+	ACACHE=${ACACHE:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/runsweep-cache/$(basename "$W")/accept}
 	mkdir -p "$ACACHE" "$LOGS/cov"
 	python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$BINDIR/obj-tick" "$LOGS/hashes.txt" tick_accept,tick_tape \
 		|| { echo "source hashing failed" >&2; exit 3; }

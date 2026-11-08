@@ -54,7 +54,7 @@ def resolve_dotnet(value: str | None) -> tuple[Path, Path]:
 		exe = root / "dotnet"
 		if exe.is_file():
 			return exe, root
-	fallback = Path("/home/infatoshi/dotnet/dotnet")
+	fallback = Path("~/dotnet/dotnet")
 	if fallback.is_file():
 		return fallback, fallback.parent
 	raise SystemExit("dotnet executable was not found")

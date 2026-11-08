@@ -12,6 +12,8 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 # Fields present in the dump that this generator cannot store. The check
 # fails if a dump field is omitted without an entry here.
@@ -19,8 +21,8 @@ SKIPPED = {
 }
 
 # 0098 dump (decraft fields); out/cs/tables/dump0098.conf, cand-0098 binary.
-DEFAULT_DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/recipes.jsonl")
-DEFAULT_MANIFEST = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world_0098/manifest.json")
+DEFAULT_DUMP = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world_0098/recipes.jsonl")
+DEFAULT_MANIFEST = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world_0098/manifest.json")
 DEFAULT_HEADER = Path("include/terraria/tables/recipes.h")
 DEFAULT_SOURCE = Path("src/tables/recipes.c")
 

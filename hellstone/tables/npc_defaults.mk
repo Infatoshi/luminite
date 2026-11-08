@@ -1,8 +1,8 @@
 # NPC defaults table (type C). Generated from the oracle SetDefaults dump.
 # Do not hand-edit src/tables/npc_defaults.c or include/terraria/tables/npc_defaults.h.
 
-NPC_DEFAULTS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/npc_defaults.jsonl
-NPC_DEFAULTS_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/manifest.json
+NPC_DEFAULTS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/npc_defaults.jsonl
+NPC_DEFAULTS_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/manifest.json
 NPC_DEFAULTS_GEN := tools/tables/gen_npc_defaults.py
 NPC_DEFAULTS_CHECK := tools/tables/check_npc_defaults.py
 NPC_DEFAULTS_SRC := src/tables/npc_defaults.c

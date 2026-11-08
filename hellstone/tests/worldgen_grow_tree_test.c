@@ -11,13 +11,13 @@
 #include "terraria/worldgen_sim.h"
 
 #define B029 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b029"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b029"
 #define B030 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b030"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b030"
 #define B039 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b039"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b039"
 #define B040 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b040"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b040"
 /* b040 is the Shimmer after-boundary used as a read-only gem-tree fixture. */
 
 enum {

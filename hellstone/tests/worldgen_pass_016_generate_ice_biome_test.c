@@ -8,13 +8,13 @@
 #include "terraria/worldgen_pass_016_generate_ice_biome.h"
 
 #define B016 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b016"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b016"
 #define B017 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b017"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b017"
 #define SIDECAR_P016 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p016.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p016.json"
 #define ID_B016 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b016/sections/identity.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b016/sections/identity.json"
 
 static const char k_oracle_binary[] =
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f";

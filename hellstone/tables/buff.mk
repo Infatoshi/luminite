@@ -1,8 +1,8 @@
 # Type-C buff table. Included from hellstone/Makefile via
 # include $(wildcard tables/*.mk).
 
-BUFF_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/buff.jsonl
-BUFF_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/manifest.json
+BUFF_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/buff.jsonl
+BUFF_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/manifest.json
 BUFF_GEN := tools/tables/gen_buff.py
 BUFF_SRC := src/tables/buff.c
 BUFF_HDR := include/terraria/tables/buff.h

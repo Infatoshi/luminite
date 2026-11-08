@@ -9,8 +9,10 @@ from pathlib import Path
 
 from check_sets_common import run_check
 from gen_proj_sets import SKIPPED
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DEFAULT_DUMP = "/home/infatoshi/dev/luminite/out/cs/tables/dump_world/proj_sets.jsonl"
+DEFAULT_DUMP = LUMINITE_ROOT + "/out/cs/tables/dump_world/proj_sets.jsonl"
 
 
 def main(argv: list[str] | None = None) -> int:

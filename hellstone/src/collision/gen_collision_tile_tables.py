@@ -8,8 +8,10 @@ import hashlib
 import json
 import pathlib
 import sys
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DUMP = pathlib.Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/tile_sets.jsonl")
+DUMP = pathlib.Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/tile_sets.jsonl")
 OUT = pathlib.Path(__file__).with_name("collision_tile_tables.inc")
 COUNT = 693
 

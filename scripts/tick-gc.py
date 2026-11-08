@@ -41,7 +41,7 @@ Archives are <fixture>.tar.zst or <fixture>/scenario.tar.zst, unpacked by
 Names in out/cs/tick/gc-keep.txt (a lane or promotion tree per line) are
 never touched, whatever their age. Only one --apply run at a time (flock on
 out/cs/tick/.gc.lock; never delete that file); dedupe records finished lanes in gc-state.json and
-skips them until the lane changes (--rescan forces a rehash). Tetra runs
+skips them until the lane changes (--rescan forces a rehash). The 4-GPU box runs
 `auto --apply` hourly from cron.
 """
 

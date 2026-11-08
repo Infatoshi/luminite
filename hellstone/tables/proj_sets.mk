@@ -1,7 +1,7 @@
 # ProjectileID.Sets plus Main.proj* per-id tables.
 # Included from hellstone/Makefile via `include $(wildcard tables/*.mk)`.
 
-PROJ_SETS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/proj_sets.jsonl
+PROJ_SETS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/proj_sets.jsonl
 PROJ_SETS_GEN := tools/tables/gen_proj_sets.py
 PROJ_SETS_CHECK := tools/tables/check_proj_sets.py
 PROJ_SETS_C := src/tables/proj_sets.c

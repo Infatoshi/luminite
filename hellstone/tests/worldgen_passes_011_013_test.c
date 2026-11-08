@@ -10,13 +10,13 @@
 #include "terraria/worldgen_pass_013_rock_layer_caves.h"
 
 #define B011 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b011"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b011"
 #define B012 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b012"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b012"
 #define B013 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b013"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b013"
 #define B014 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b014"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b014"
 
 enum {
     SITE_SH_TYPE = 1100,

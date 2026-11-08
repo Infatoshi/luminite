@@ -16,11 +16,11 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Reference Include="Microsoft.CodeAnalysis">
-      <HintPath>/home/infatoshi/dotnet/sdk/8.0.424/Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath>
+      <HintPath>$(HOME)/dotnet/sdk/8.0.424/Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="Microsoft.CodeAnalysis.CSharp">
-      <HintPath>/home/infatoshi/dotnet/sdk/8.0.424/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+      <HintPath>$(HOME)/dotnet/sdk/8.0.424/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>

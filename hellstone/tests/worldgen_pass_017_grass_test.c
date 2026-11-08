@@ -9,11 +9,11 @@
 #include "terraria/worldgen_pass_017_grass.h"
 
 #define B017 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b017"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b017"
 #define B018 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b018"
 #define SIDECAR \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p017.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p017.json"
 
 #define ORACLE_BINARY \
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f"

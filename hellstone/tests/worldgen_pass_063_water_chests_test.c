@@ -12,9 +12,9 @@
 #include "terraria/worldgen_sim.h"
 
 #define B063 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b063"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b063"
 #define B064 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b064"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b064"
 
 #define SIDECAR_DRAWS 3103
 #define SIDECAR_STATE 0xe12f0be0398dd681ull

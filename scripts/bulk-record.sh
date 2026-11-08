@@ -15,8 +15,8 @@
 # for statelog-dev/warm-batch.sh (3.6-3.9x faster per tape than cold).
 set -u
 OUT=${1:?usage: bulk-record.sh OUT NAME CLASS ID}; name=${2:?}; cls=${3:?}; id=${4:?}
-D=${STATELOG_DEV:-/home/infatoshi/dev/luminite/out/cs/statelog-dev}
-BIN=${ORACLE_BIN:-/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
+D=${STATELOG_DEV:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev}
+BIN=${ORACLE_BIN:-${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
 export PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 S=$OUT/$name; rm -rf "$S"; mkdir -p "$S/save" "$S/schema-v3" "$S/tmp"
 ticks=300; tape=$OUT/tapes/idle.tape

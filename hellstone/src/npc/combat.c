@@ -1220,7 +1220,7 @@ static int combat_supported_proj(int32_t type)
 
 static int combat_lane_verified_npc(int32_t type)
 {
-    /* npc-combat lane fixtures (Tetra out/cs/statelog-dev/runs, abort mode,
+    /* npc-combat lane fixtures (the 4-GPU box out/cs/statelog-dev/runs, abort mode,
      * no state or RNG divergence up to the tick named; night runs stop at
      * the unported falling star). Fights: vulture61-day, eye190..194-night,
      * zpin/zslimed/zswamp/ztwiggy/zfemale/ztorch-night, slime*-day.
@@ -1245,7 +1245,7 @@ static int combat_lane_verified_npc(int32_t type)
      * bm-0, bz489-bm, drip490-bm, groom53-bm, bride536-bm, cbunny46-bm,
      * cpeng148-bm and the rk-*-bm kills for 489, 490, 53, 536, 47, 168.
      * Ice Golem: golem243-night (frost beam 257 and hits, 400 ticks).
-     * Pre-hardmode inventory (Tetra scen/batch16-19, abort mode, oracle
+     * Pre-hardmode inventory (the 4-GPU box scen/batch16-19, abort mode, oracle
      * 0083+): ivN fights (300 ticks, ring swing) and rkN kills (npc.life 1)
      * for every type below; net-id variants ride on their base type. */
     return type == 29 || type == 30 || type == 44 || type == 45 || type == 51

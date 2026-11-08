@@ -7,9 +7,9 @@
 #include "terraria/worldgen_mount_caves.h"
 
 #define B006 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b006"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b006"
 #define B007 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b007"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b007"
 
 enum {
     SITE_MC_X = 600,

@@ -388,7 +388,7 @@ typedef struct {
      * tape-replay.sh) or in a --batch/--serve child (LUMINITE_BATCH set by
      * main): a sweep or batch replay runs many at once. Else min(16, free
      * cores = online CPUs minus the 1-minute load average), at least 1. A
-     * fixed 16 per replay put Tetra at load 143 with 37 replays. */
+     * fixed 16 per replay put the 4-GPU box at load 143 with 37 replays. */
     int statelog_threads;
     /* statelog_from = T: the state log starts at tick T (a full snapshot),
      * not at the restore; ticks before T run without store, prepare or
@@ -850,6 +850,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "tape") == 0) {
+        /* Repo confs name tapes as out/... under the repo root. */
+        char rooted[sizeof(c->tape_dir)];
+        if (strncmp(value, "out/", 4) == 0) {
+            int n = snprintf(rooted, sizeof(rooted), "%s/%s", LUMINITE_ROOT, value);
+            if (n < 0 || (size_t)n >= sizeof(rooted))
+                return fail_cfg(err, "tape too long", value);
+            value = rooted;
+        }
         if (value[0] != '/')
             return fail_cfg(err, "tape must be absolute", value);
         if (strlen(value) >= sizeof(c->tape_dir))

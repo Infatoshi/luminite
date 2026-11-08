@@ -13,6 +13,8 @@ import os
 import re
 import sys
 from collections import OrderedDict
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 # Fields present in the dump that this generator cannot represent.
 # key is the dump JSON key (verbatim). value is the reason.
@@ -22,10 +24,10 @@ SKIPPED = {
 }
 
 DUMP_DEFAULT = (
-    "/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/item_defaults.jsonl"
+    LUMINITE_ROOT + "/out/cs/tables/dump_entities/item_defaults.jsonl"
 )
 MANIFEST_DEFAULT = (
-    "/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/manifest.json"
+    LUMINITE_ROOT + "/out/cs/tables/dump_entities/manifest.json"
 )
 
 BACKING_RE = re.compile(r"^<(.*)>k__BackingField$")

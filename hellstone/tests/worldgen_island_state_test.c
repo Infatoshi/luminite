@@ -6,11 +6,11 @@
 #include "terraria/worldgen_sim.h"
 
 #define B000 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000"
 #define B021 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b021"
 #define B022 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b022"
 
 #define CHECK(expr) do { \
     if (!(expr)) { \

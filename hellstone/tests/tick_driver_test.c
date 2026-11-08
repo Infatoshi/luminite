@@ -6,7 +6,7 @@
 
 #include "terraria/tick_driver.h"
 
-#define FIXTURE "/home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec/a"
+#define FIXTURE LUMINITE_ROOT "/out/cs/tick/selftest-tick_codec/a"
 #define ARENA_BYTES ((size_t)3 * 1024 * 1024 * 1024)
 
 static int g_fails;

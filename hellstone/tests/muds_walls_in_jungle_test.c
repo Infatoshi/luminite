@@ -6,9 +6,9 @@
 #include "terraria/worldgen_sim.h"
 
 #define B096 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b096/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b096/manifest.json"
 #define B097 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b097/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b097/manifest.json"
 
 enum {
     SITE_MW_NEXT2 = 9600,

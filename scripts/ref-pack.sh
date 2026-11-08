@@ -7,7 +7,7 @@
 # unchanged once OUT is placed at out/cs on the target. State logs are left
 # out (about 32 MB a run); fetch one only for a failing run.
 set -euo pipefail
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 OUT=${1:?usage: ref-pack.sh OUT [RUN...]}; shift
 mkdir -p "$OUT/statelog-dev/runs" "$OUT/tick/statelog-scen"
 pack_one() {

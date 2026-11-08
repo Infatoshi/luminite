@@ -8,8 +8,10 @@ import sys
 from pathlib import Path
 
 from gen_common import add_common_args, generate
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DEFAULT_DUMP = "/home/infatoshi/dev/luminite/out/cs/tables/dump_world/proj_sets.jsonl"
+DEFAULT_DUMP = LUMINITE_ROOT + "/out/cs/tables/dump_world/proj_sets.jsonl"
 
 # Nested SettingsForCharacterPreview (not_selected, selected, offset) is
 # deeper than the shared generator's one-level object columns.

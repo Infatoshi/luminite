@@ -1,7 +1,7 @@
 # NPCID.Sets plus Main.npc* per-id tables.
 # Included from hellstone/Makefile via `include $(wildcard tables/*.mk)`.
 
-NPC_SETS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/npc_sets.jsonl
+NPC_SETS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/npc_sets.jsonl
 NPC_SETS_GEN := tools/tables/gen_npc_sets.py
 NPC_SETS_CHECK := tools/tables/check_npc_sets.py
 NPC_SETS_C := src/tables/npc_sets.c

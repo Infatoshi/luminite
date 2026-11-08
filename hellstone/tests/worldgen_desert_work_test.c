@@ -8,7 +8,7 @@
 #include "terraria/worldgen_desert_work.h"
 
 #define B020 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b020"
 
 #define CHECK(expr) do { \
     if (!(expr)) { \

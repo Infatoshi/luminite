@@ -10,9 +10,9 @@
 #include "terraria/worldgen_sim.h"
 #include "terraria/worldgen_tile_core.h"
 
-#define B078     "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b078"
-#define B079     "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b079"
-#define SIDECAR  "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p078.json"
+#define B078     LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b078"
+#define B079     LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b079"
+#define SIDECAR  LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p078.json"
 
 enum {
     SMALL_W = 100,

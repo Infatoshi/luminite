@@ -11,9 +11,11 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 NPC_ID_COUNT = 688
-DUMP_DEFAULT = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/npc_sets.jsonl")
+DUMP_DEFAULT = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/npc_sets.jsonl")
 
 
 def fail(msg: str) -> None:
@@ -58,7 +60,7 @@ def emit(values: list[int], dump_sha: str, col_sha: str, dump_path: Path) -> str
     lines = []
     lines.append("/* Generated from dump_world/npc_sets.jsonl UsesNewTargetting.")
     lines.append(" * Do not hand-edit. Regenerator: gen_npc_helper_sets.py")
-    lines.append(" * dump=%s" % dump_path)
+    lines.append(" * dump=%s" % str(dump_path).replace(LUMINITE_ROOT, "<repo>", 1))
     lines.append(" * dump_sha256 %s" % dump_sha)
     lines.append(" * uses_new_targetting_sha256 %s" % col_sha)
     lines.append(" */")

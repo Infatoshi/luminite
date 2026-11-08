@@ -12,9 +12,9 @@
 #include "terraria/worldgen_structure_map.h"
 
 #define B039 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b039"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b039"
 #define B040 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b040"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b040"
 
 enum {
     SMALL_W = 200,

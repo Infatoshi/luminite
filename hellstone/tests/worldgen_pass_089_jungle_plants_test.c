@@ -12,9 +12,9 @@
 #include "terraria/worldgen_tile_core.h"
 
 #define B089 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b089"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b089"
 #define B090 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b090"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b090"
 
 enum {
     SMALL_W = 80,

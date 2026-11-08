@@ -2,7 +2,7 @@
 # oracle-determinism.sh [N] [RUN...]: re-record N (default 5) small cached
 # oracle runs on the live oracle and check the new recordings are identical
 # to the cached ones, to catch oracle drift (a strip patch, a dotnet or tML
-# update, a nondeterministic harness change) early. Run it weekly on Tetra.
+# update, a nondeterministic harness change) early. Run it weekly on the 4-GPU box.
 #
 # Candidates: runs under out/cs/statelog-dev/runs recorded after the newest
 # strip patch was installed (an older recording may differ for a good
@@ -19,15 +19,15 @@
 # re-checks an earlier recording dir without recording. ORACLE_BIN=<dir>
 # records with another build (a candidate strip patch before its install).
 set -u
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
-BIN=${ORACLE_BIN:-/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
-STRIP=/home/infatoshi/dev/luminite/cs/strip
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
+BIN=${ORACLE_BIN:-${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
+STRIP=${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
 N=5
 if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then N=$1; shift; fi
-OUT=${COMPARE_ONLY:-${OUT:-/home/infatoshi/dev/luminite/out/oracle-determinism/$(date +%Y%m%d-%H%M%S)}}
+OUT=${COMPARE_ONLY:-${OUT:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/oracle-determinism/$(date +%Y%m%d-%H%M%S)}}
 mkdir -p "$OUT"
-export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+export PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 
 # The newest patch that changes simulation (scripts/sim-neutral-patches.txt).
 NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')

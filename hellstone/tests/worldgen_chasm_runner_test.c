@@ -20,11 +20,11 @@ enum {
 };
 
 #define B030 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b030"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b030"
 #define B031 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b031"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b031"
 #define P030 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p030.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p030.json"
 
 static int g_fails;
 static uint64_t g_isolated_draws;

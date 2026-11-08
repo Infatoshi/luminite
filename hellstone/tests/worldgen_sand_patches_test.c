@@ -6,9 +6,9 @@
 #include "terraria/worldgen_sand_patches.h"
 
 #define B004 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b004/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b004/manifest.json"
 #define B005 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b005/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b005/manifest.json"
 
 enum {
     SITE_SP_X = 400,

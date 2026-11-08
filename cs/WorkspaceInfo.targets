@@ -4,7 +4,7 @@
   <PropertyGroup>
     <BranchName>1.4.4</BranchName>
     <CommitSHA>8662a8ebf4f264035b90de966abed6da879dcb58</CommitSHA>
-    <TerrariaSteamPath>/Users/infatoshi/Terraria-game</TerrariaSteamPath>
-    <tModLoaderSteamPath>/Users/infatoshi/tModLoaderDev</tModLoaderSteamPath>
+    <TerrariaSteamPath>$(HOME)/Terraria-game</TerrariaSteamPath>
+    <tModLoaderSteamPath>$(HOME)/tModLoaderDev</tModLoaderSteamPath>
   </PropertyGroup>
 </Project>

@@ -12,11 +12,13 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 SKIPPED: dict[str, str] = {}
 
-DEFAULT_DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/main_static.jsonl")
-DEFAULT_MANIFEST = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json")
+DEFAULT_DUMP = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/main_static.jsonl")
+DEFAULT_MANIFEST = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/manifest.json")
 DEFAULT_HEADER = Path("include/terraria/tables/main_static.h")
 DEFAULT_SOURCE = Path("src/tables/main_static.c")
 DEFAULT_DUMP_C = Path("tests/tables_main_static_dump.c")

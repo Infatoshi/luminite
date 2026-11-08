@@ -10,9 +10,9 @@
 #include "terraria/worldgen_sim.h"
 
 #define B105 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b105"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b105"
 #define B106 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b106"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b106"
 
 #define TR_STATE_WIRE_RED UINT32_C(0x10000000)
 

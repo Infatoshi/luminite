@@ -7,14 +7,16 @@ import argparse
 import sys
 from pathlib import Path
 from typing import Any
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tablegen as tg
 
 SKIPPED: dict[str, str] = {}
 
-DEFAULT_DUMP = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/prefix.jsonl")
-DEFAULT_MANIFEST = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/manifest.json")
+DEFAULT_DUMP = Path(LUMINITE_ROOT + "/out/cs/tables/dump_entities/prefix.jsonl")
+DEFAULT_MANIFEST = Path(LUMINITE_ROOT + "/out/cs/tables/dump_entities/manifest.json")
 DEFAULT_C = Path("src/tables/prefix.c")
 DEFAULT_H = Path("include/terraria/tables/prefix.h")
 

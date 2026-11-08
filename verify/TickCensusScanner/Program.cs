@@ -163,7 +163,7 @@ namespace TickCensusScanner
 			string repo = Path.GetFullPath(Conf(conf, "repo", cwd));
 			string policyPath = Path.GetFullPath(Conf(conf, "policy", Path.Combine(repo, "verify/tick_census_policy.json")));
 			string outputDir = Path.GetFullPath(Conf(conf, "output_dir", Path.Combine(repo, "out/cs/tick/census-v1")));
-			string dotnetPath = Path.GetFullPath(Conf(conf, "dotnet", "/home/infatoshi/dotnet/dotnet"));
+			string dotnetPath = Path.GetFullPath(Conf(conf, "dotnet", Path.Combine(Environment.GetEnvironmentVariable("HOME") ?? "/", "dotnet/dotnet")));
 			if (!File.Exists(policyPath))
 				throw new InvalidOperationException("missing policy: " + policyPath);
 			Directory.CreateDirectory(outputDir);

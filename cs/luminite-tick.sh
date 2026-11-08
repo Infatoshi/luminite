@@ -14,19 +14,19 @@ done
 CS="$REPO/cs"
 BIN="$CS/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0"
 DLL="$BIN/tModLoader.dll"
-OUT="${LUMINITE_OUT:-/home/infatoshi/dev/luminite/out/cs/tick}"
-CONTENT="${TERRARIA_CONTENT:-/home/infatoshi/.steam/debian-installation/steamapps/common/Terraria/Content}"
-WORLDGEN_CKPT="/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b107"
-WORLDGEN_SCHEMA="/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/schema-a/schema/luminite-checkpoint.schema.json"
+OUT="${LUMINITE_OUT:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/tick}"
+CONTENT="${TERRARIA_CONTENT:-$HOME/.steam/debian-installation/steamapps/common/Terraria/Content}"
+WORLDGEN_CKPT="${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/schema-v2-20260827/standard/capture-a/b107"
+WORLDGEN_SCHEMA="${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/schema-v2-20260827/schema-a/schema/luminite-checkpoint.schema.json"
 if [[ -z "${DOTNET:-}" ]]; then
 	if command -v dotnet >/dev/null 2>&1; then
 		DOTNET="$(command -v dotnet)"
 	elif [[ -x "$HOME/dotnet/dotnet" ]]; then
 		DOTNET="$HOME/dotnet/dotnet"
 		export DOTNET_ROOT="$HOME/dotnet"
-	elif [[ -x /home/infatoshi/dotnet/dotnet ]]; then
-		DOTNET="/home/infatoshi/dotnet/dotnet"
-		export DOTNET_ROOT="/home/infatoshi/dotnet"
+	elif [[ -x $HOME/dotnet/dotnet ]]; then
+		DOTNET="$HOME/dotnet/dotnet"
+		export DOTNET_ROOT="$HOME/dotnet"
 	else
 		DOTNET="dotnet"
 	fi

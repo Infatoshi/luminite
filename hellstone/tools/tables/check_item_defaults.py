@@ -10,11 +10,13 @@ import json
 import os
 import subprocess
 import sys
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 sys.dont_write_bytecode = True
 
 DUMP_DEFAULT = (
-    "/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/item_defaults.jsonl"
+    LUMINITE_ROOT + "/out/cs/tables/dump_entities/item_defaults.jsonl"
 )
 
 

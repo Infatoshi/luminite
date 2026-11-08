@@ -8,16 +8,18 @@ import json
 import re
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 ITEM_COUNT = 5456
-DUMP_ENTITIES = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_entities/item_defaults.jsonl")
-DUMP_SETS = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/item_sets.jsonl")
+DUMP_ENTITIES = Path(LUMINITE_ROOT + "/out/cs/tables/dump_entities/item_defaults.jsonl")
+DUMP_SETS = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/item_sets.jsonl")
 AMMO_CS = Path(
-    "/home/infatoshi/dev/luminite/out/agents/autopilot/promotions/integ-wave1"
+    LUMINITE_ROOT + "/out/agents/autopilot/promotions/integ-wave1"
     "/cs/tModLoader/src/tModLoader/Terraria/ID/AmmoID.cs"
 )
 AMMO_TML = Path(
-    "/home/infatoshi/dev/luminite/out/agents/autopilot/promotions/integ-wave1"
+    LUMINITE_ROOT + "/out/agents/autopilot/promotions/integ-wave1"
     "/cs/tModLoader/src/tModLoader/Terraria/ID/AmmoID.TML.cs"
 )
 OUT = Path(__file__).with_name("player_helper_tables.inc")

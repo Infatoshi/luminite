@@ -1,6 +1,6 @@
 // .NET 8 Linux x86-64 floating-point to Int32 conversion.
 //
-// These helpers model the canonical Anvil x86-64 oracle (RyuJIT conv.i4,
+// These helpers model the canonical x86-64 oracle (RyuJIT conv.i4,
 // CVTTSS2SI / CVTTSD2SI). Finite values in [-2147483648, 2147483648)
 // truncate toward zero. NaN (any payload), +inf, -inf, values at or above
 // 2147483648, and values below -2147483648 return INT32_MIN. Exactly

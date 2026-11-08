@@ -1,9 +1,9 @@
 # Format-3 tick checkpoint codec and type-B phase driver.
 # Included by hellstone/Makefile. Do not edit hellstone/Makefile from this lane.
 
-TICK_SCHEMA_JSON ?= /home/infatoshi/dev/luminite/out/cs/tick/schema-v3/luminite-tick.schema.json
-TICK_PACKED ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec/a/sections
-TICK_FIXTURES ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec
+TICK_SCHEMA_JSON ?= $(LUMINITE_ROOT)/out/cs/tick/schema-v3/luminite-tick.schema.json
+TICK_PACKED ?= $(LUMINITE_ROOT)/out/cs/tick/selftest-tick_codec/a/sections
+TICK_FIXTURES ?= $(LUMINITE_ROOT)/out/cs/tick/selftest-tick_codec
 TICK_GEN := src/tick/gen_tick_schema_inc.py
 TICK_SIM_GEN := src/tick/gen_tick_sim_inc.py
 TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.inc \
@@ -760,9 +760,9 @@ $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 # Town NPC name lists (NPC.getNewNPCName) from tModLoader's en-US Town.json,
 # generated into $(OUT)/gen at build time so the game text stays out of git.
 # The build fails closed when the file is missing (docs/BOOTSTRAP.md
-# regenerates the tML tree). Hosts without the tML tree (Anvil) pass a copy
+# regenerates the tML tree). Hosts without the tML tree (the 3090 box) pass a copy
 # kept outside git: make TOWN_NAMES_JSON=/path/to/Town.json.
-TOWN_NAMES_JSON ?= /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
+TOWN_NAMES_JSON ?= $(LUMINITE_ROOT)/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
 TOWN_NAMES_INC := $(OUT)/gen/town_npc_names.inc
 
 $(TOWN_NAMES_INC): tools/gen_town_npc_names.sh

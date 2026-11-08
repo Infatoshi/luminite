@@ -7,9 +7,9 @@
 #include "terraria/worldgen_sim.h"
 
 static const char k_in[] =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b007/manifest.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b007/manifest.json";
 static const char k_out[] =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b008/manifest.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b008/manifest.json";
 
 static void seed_pass_streams(tr_worldgen_sim_t *sim)
 {

@@ -78,6 +78,13 @@ static int fail_cfg(FILE *err, const char *msg, const char *detail)
 static int set_key(accept_cfg *c, const char *key, const char *value, FILE *err)
 {
     if (strcmp(key, "fixture") == 0) {
+        /* Repo confs name fixtures as out/... under the repo root. */
+        char rooted[sizeof(c->fixture)];
+        if (strncmp(value, "out/", 4) == 0) {
+            int n = snprintf(rooted, sizeof(rooted), "%s/%s", LUMINITE_ROOT, value);
+            if (n < 0 || (size_t)n >= sizeof(rooted)) return fail_cfg(err, "fixture too long", value);
+            value = rooted;
+        }
         if (value[0] != '/') return fail_cfg(err, "fixture must be absolute", value);
         if (strlen(value) >= sizeof(c->fixture)) return fail_cfg(err, "fixture too long", value);
         memcpy(c->fixture, value, strlen(value) + 1);

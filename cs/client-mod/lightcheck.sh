@@ -3,7 +3,7 @@
 # (S/P/B), world RNG verdict and state groups outside ${IGNORE:-ignore-presentation-0088.re}.
 S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
 export S
-cd ${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}
+cd ${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}
 N=$1; B=$2
 TIMEOUT=${TIMEOUT:-2400} $S/run.sh $N $B > logs/$N.out 2>&1; tail -1 logs/$N.out
 for s in S P B; do uv run -q --offline --no-project --with zstandard --with numpy python $S/lightlog.py diff $B/statelog runs/$N/statelog --stage $s | grep -E "^(records differing|cosmetic-stream)" | sed "s/^/$s: /"; done

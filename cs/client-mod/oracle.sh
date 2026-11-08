@@ -5,11 +5,11 @@
 S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
 export S
 set -euo pipefail
-HERE=${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}  # work dir: tml copy, runs, logs
+HERE=${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}  # work dir: tml copy, runs, logs
 NAME=$1; ORUN=$2; shift 2
-[[ "$ORUN" = /* ]] || ORUN=/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$ORUN
+[[ "$ORUN" = /* ]] || ORUN=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/runs/$ORUN
 BIN=${BIN:-$HERE/tml/src/tModLoader/Terraria/bin/Release/net8.0}
-export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+export PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 R=${ORUNS:-$HERE/oracle-runs}/$NAME; rm -rf "$R"; mkdir -p "$R/tmp"
 KV=(); LA=()
 while [[ $# -gt 0 ]]; do if [[ "$1" == -- ]]; then shift; LA=("$@"); break; fi; KV+=("$1"); shift; done

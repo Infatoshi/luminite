@@ -22,8 +22,8 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-SHOPS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/shops.jsonl
-SHOPS_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/manifest.json
+SHOPS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/shops.jsonl
+SHOPS_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/manifest.json
 SHOPS_GEN := tools/tables/gen_shops.py
 SHOPS_CHECK := tools/tables/check_shops.py
 SHOPS_HDR := include/terraria/tables/shops.h

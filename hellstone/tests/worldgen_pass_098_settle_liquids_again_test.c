@@ -13,11 +13,11 @@
 #include "terraria/worldgen_underworld_helpers.h"
 
 #define B098 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b098"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b098"
 #define B099 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b099"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b099"
 #define SIDECAR_098 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p098.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p098.json"
 
 enum {
     SMALL_W = 80,

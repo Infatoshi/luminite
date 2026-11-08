@@ -105,7 +105,7 @@ enum {
  * tape-e0-v1 scenario had every NPC at lifeMax 6, damage 0. */
 #ifndef TE_DEFAULT_SCENARIO
 #define TE_DEFAULT_SCENARIO \
-    "/home/infatoshi/dev/luminite/out/cs/statelog-dev/scen/base-v2/scenario"
+    LUMINITE_ROOT "/out/cs/statelog-dev/scen/base-v2/scenario"
 #endif
 
 /* --battle 1 with --player-full 1: a Battle Potion's buff (BuffID 13) and

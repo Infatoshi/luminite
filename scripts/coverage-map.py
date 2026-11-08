@@ -56,12 +56,14 @@ import os
 import re
 import subprocess
 import sys
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".."))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from csharp_index import strip_noise  # noqa: E402
 from gcda_touched import gcno_functions  # noqa: E402
 
-LUM = "/home/infatoshi/dev/luminite"
+LUM = LUMINITE_ROOT
 CITE = re.compile(r"\b((?:[A-Za-z_]\w*/)*[A-Za-z_][\w.]*\.cs)(?::\s*|\s+)(\d+)(?:\s*-\s*(\d+))?")
 CITE_NAME = re.compile(r"\b((?:[A-Za-z_]\w*/)*[A-Za-z_][\w.]*\.cs)(?::|\s+)([A-Za-z_]\w*)")
 MORE = re.compile(r"\s*(?:,|/|and)\s*(\d{2,})(?:\s*-\s*(\d+))?(?![\w.])")

@@ -1,6 +1,6 @@
 /* Generated from dump_world/npc_sets.jsonl UsesNewTargetting.
  * Do not hand-edit. Regenerator: gen_npc_helper_sets.py
- * dump=/home/infatoshi/dev/luminite/out/cs/tables/dump_world/npc_sets.jsonl
+ * dump=<repo>/out/cs/tables/dump_world/npc_sets.jsonl
  * dump_sha256 26aca5bad71a1a11e3ee9579fcabafbc6d3c60030422b69758d9c2e2356c152f
  * uses_new_targetting_sha256 dbeb81ac520ec69116fda3f9aa4191ca6c5bcc005cc726149d6276cd78142cf8
  */

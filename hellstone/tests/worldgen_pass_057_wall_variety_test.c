@@ -12,11 +12,11 @@
 #include "worldgen_accept.h"
 
 #define B057 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b057"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b057"
 #define B058 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b058"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b058"
 #define P057 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p057.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p057.json"
 
 enum {
     SMALL_W = 80,

@@ -1,8 +1,8 @@
 # Type-C prefix table. Included from hellstone/Makefile via
 # include $(wildcard tables/*.mk).
 
-PREFIX_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/prefix.jsonl
-PREFIX_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/manifest.json
+PREFIX_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/prefix.jsonl
+PREFIX_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/manifest.json
 PREFIX_GEN := tools/tables/gen_prefix.py
 PREFIX_SRC := src/tables/prefix.c
 PREFIX_HDR := include/terraria/tables/prefix.h

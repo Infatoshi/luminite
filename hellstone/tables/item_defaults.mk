@@ -22,7 +22,7 @@ ifeq ($(origin WHOLE_LIB),undefined)
 WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
 endif
 
-ITEM_DEFAULTS_JSONL ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/item_defaults.jsonl
+ITEM_DEFAULTS_JSONL ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/item_defaults.jsonl
 ITEM_DEFAULTS_GEN := tools/tables/gen_item_defaults.py
 ITEM_DEFAULTS_CHECK := tools/tables/check_item_defaults.py
 ITEM_DEFAULTS_SRC := src/tables/item_defaults.c

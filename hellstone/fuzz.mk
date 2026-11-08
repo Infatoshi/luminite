@@ -6,9 +6,9 @@ CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
 	-Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
 OUT ?= ../out/hellstone
 LDLIBS ?= -lm
-DOTNET ?= /home/infatoshi/dotnet/dotnet
+DOTNET ?= $(HOME)/dotnet/dotnet
 ORACLE_BIN ?= $(abspath ../cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0)
-WORLD_B107 ?= /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b107
+WORLD_B107 ?= $(LUMINITE_ROOT)/out/cs/schema-v2-20260827/standard/capture-a/b107
 GROUP ?= numeric
 SEED ?= 1
 FUZZ_DIR ?= $(OUT)/fuzz

@@ -6,13 +6,13 @@
 #include "terraria/worldgen_pass_092_mushrooms.h"
 
 #define B000 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000"
 #define B003 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003"
 #define B092 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b092"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b092"
 #define B093 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b093"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b093"
 
 static void seed_pass_streams(tr_worldgen_sim_t *sim)
 {

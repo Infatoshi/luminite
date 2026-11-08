@@ -7,9 +7,9 @@
 #include "terraria/worldgen_pass_014_surface_caves.h"
 
 #define B014 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b014"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b014"
 #define B015 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b015"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b015"
 
 enum {
     SITE_SC_X1 = 1400,

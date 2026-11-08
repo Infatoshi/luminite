@@ -12,11 +12,11 @@
 #include "terraria/worldgen_sim.h"
 
 #define B049 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b049"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b049"
 #define B050 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b050"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b050"
 #define SIDECAR_049 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p049.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p049.json"
 
 #define ORACLE_BINARY_SHA256 \
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f"

@@ -9,7 +9,7 @@
 # reads with the tape runs. Failing confs add nothing. Summary on stdout.
 set -u
 W=$(cd "${1:?usage: accept-coverage.sh WORKTREE}" && pwd)
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 JOBS=${JOBS:-16}
 CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
 O=$(dirname "$W")/out-accept-cov/$(basename "$W")

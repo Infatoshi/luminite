@@ -1,6 +1,6 @@
 # Projectile defaults table (type C). Generated C is committed.
 
-PROJ_DEF_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_entities/projectile_defaults.jsonl
+PROJ_DEF_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/projectile_defaults.jsonl
 PROJ_DEF_GEN := tools/tables/gen_projectile_defaults.py
 PROJ_DEF_CHECK := tools/tables/check_projectile_defaults.py
 PROJ_DEF_SRC := src/tables/projectile_defaults.c

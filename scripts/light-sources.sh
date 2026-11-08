@@ -8,8 +8,8 @@
 # RUN may also be an absolute run directory (bulk recordings outside runs/).
 set -u
 W=$(cd "${1:?usage: light-sources.sh WORKTREE RUN [OUT]}" && pwd); r=${2:?usage}
-D=${STATELOG_DEV:-/home/infatoshi/dev/luminite/out/cs/statelog-dev}
-BIN=${ORACLE_BIN:-/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
+D=${STATELOG_DEV:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev}
+BIN=${ORACLE_BIN:-${LUMINITE_ROOT:-$HOME/dev/luminite}/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
 case "$r" in /*) R=$r; r=$(basename "$R") ;; *) R=$D/runs/$r ;; esac
 O=${3:-$(dirname "$W")/out-light-sources/$r}
 rm -rf "$O"; mkdir -p "$O/or"

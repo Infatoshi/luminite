@@ -10,8 +10,8 @@
 #include "terraria/worldgen_sim.h"
 #include "terraria/worldgen_tile_core.h"
 
-#define B075 "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b075"
-#define B076 "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b076"
+#define B075 LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b075"
+#define B076 LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b076"
 
 enum {
     SMALL_W = 100,

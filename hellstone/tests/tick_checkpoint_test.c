@@ -6,7 +6,7 @@
 
 #include "terraria/tick_checkpoint.h"
 
-#define FIXTURE "/home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec/a"
+#define FIXTURE LUMINITE_ROOT "/out/cs/tick/selftest-tick_codec/a"
 #define MUT_DIR "../out/hellstone/tick-mutated-test"
 #define ARENA_BYTES ((size_t)3 * 1024 * 1024 * 1024)
 

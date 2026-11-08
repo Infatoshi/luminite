@@ -14,7 +14,7 @@
 # Per-run logs: ../out-gate-probe/<tree>/RUN.log.
 set -uo pipefail
 W=$(cd "${1:?usage: gate-probe.sh WORKTREE [RUN-REGEX]}" && pwd)
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 JOBS=${JOBS:-20}
 O=$(dirname "$W")/out-gate-probe/$(basename "$W")
 rm -rf "$O"; mkdir -p "$O"

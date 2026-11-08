@@ -17,36 +17,36 @@
 } while (0)
 
 static const char *const k_b0 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000";
 static const char *const k_b1 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b001";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b001";
 static const char *const k_b2 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b002";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b002";
 static const char *const k_b3 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003";
 static const char *const k_b7 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b007";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b007";
 static const char *const k_b8 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b008";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b008";
 static const char *const k_b15 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b015";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b015";
 static const char *const k_b42 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b042";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b042";
 static const char *const k_b43 =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b043";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b043";
 
 static const char *const k_cap_a =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a";
 static const char *const k_side_a =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a";
 static const char *const k_p003_path =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p003.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p003.json";
 static const char *const k_p018_path =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p018.json";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p018.json";
 static const char *const k_b003_a =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003";
 static const char *const k_b004_a =
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b004";
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b004";
 
 static const char *const k_bin =
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f";
@@ -386,11 +386,11 @@ static int test_missing_evidence(void)
     tr_wg_accept_config_init(&config);
     CHECK(set_range(&config, "0", "1", err) == TR_WG_ACCEPT_OK);
     CHECK(tr_wg_accept_set_key(&config, "fixture.boundary_0",
-                               "/home/infatoshi/dev/luminite/out/hellstone/builder-acceptance/missing-b000",
+                               LUMINITE_ROOT "/out/hellstone/builder-acceptance/missing-b000",
                                0, err)
           == TR_WG_ACCEPT_OK);
     CHECK(tr_wg_accept_set_key(&config, "fixture.boundary_1",
-                               "/home/infatoshi/dev/luminite/out/hellstone/builder-acceptance/missing-b001",
+                               LUMINITE_ROOT "/out/hellstone/builder-acceptance/missing-b001",
                                0, err)
           == TR_WG_ACCEPT_OK);
     rc = tr_wg_accept_validate(&config, err);
@@ -408,10 +408,10 @@ static int test_passing_current_case(void)
     const char *body =
         "pass.start = 0\n"
         "pass.end = 3\n"
-        "fixture.boundary_0 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
-        "fixture.boundary_1 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b001\n"
-        "fixture.boundary_2 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b002\n"
-        "fixture.boundary_3 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003\n";
+        "fixture.boundary_0 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
+        "fixture.boundary_1 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b001\n"
+        "fixture.boundary_2 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b002\n"
+        "fixture.boundary_3 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003\n";
     CHECK(run_conf_body(body, outbuf, sizeof(outbuf), errbuf, sizeof(errbuf), &rc)
           == 0);
     if (rc != TR_WG_ACCEPT_OK) {
@@ -439,10 +439,10 @@ static int test_contiguous_pass_7(void)
         "oracle.binary_sha256 = 7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f\n"
         "oracle.source_sha256 = 881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95\n"
         "oracle.schema_sha256 = f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420\n"
-        "oracle.rng_sidecar = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p007.json\n"
-        "fixture.boundary_0 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
-        "fixture.boundary_7 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b007\n"
-        "fixture.boundary_8 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b008\n";
+        "oracle.rng_sidecar = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p007.json\n"
+        "fixture.boundary_0 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
+        "fixture.boundary_7 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b007\n"
+        "fixture.boundary_8 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b008\n";
     CHECK(run_conf_body(body, outbuf, sizeof(outbuf), errbuf, sizeof(errbuf), &rc)
           == 0);
     if (rc != TR_WG_ACCEPT_OK) {
@@ -473,12 +473,12 @@ static int test_sparse_pass_42(void)
         "oracle.binary_sha256 = 7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f\n"
         "oracle.source_sha256 = 881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95\n"
         "oracle.schema_sha256 = f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420\n"
-        "oracle.rng_sidecar = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p042.json\n"
-        "fixture.boundary_0 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
-        "fixture.boundary_15 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b015\n"
-        "fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018\n"
-        "fixture.boundary_42 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b042\n"
-        "fixture.boundary_43 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b043\n";
+        "oracle.rng_sidecar = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p042.json\n"
+        "fixture.boundary_0 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
+        "fixture.boundary_15 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b015\n"
+        "fixture.boundary_18 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b018\n"
+        "fixture.boundary_42 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b042\n"
+        "fixture.boundary_43 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b043\n";
     CHECK(run_conf_body(body, outbuf, sizeof(outbuf), errbuf, sizeof(errbuf), &rc)
           == 0);
     if (rc != TR_WG_ACCEPT_OK) {
@@ -776,9 +776,9 @@ static int test_sidecar_success_pass0(void)
         "oracle.binary_sha256 = 7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f\n"
         "oracle.source_sha256 = 881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95\n"
         "oracle.schema_sha256 = f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420\n"
-        "oracle.rng_sidecar = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p000.json\n"
-        "fixture.boundary_0 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
-        "fixture.boundary_1 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b001\n";
+        "oracle.rng_sidecar = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p000.json\n"
+        "fixture.boundary_0 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
+        "fixture.boundary_1 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b001\n";
     CHECK(run_conf_body(body, outbuf, sizeof(outbuf), errbuf, sizeof(errbuf), &rc)
           == 0);
     if (rc != TR_WG_ACCEPT_OK) {
@@ -802,10 +802,10 @@ static int test_p003_accept_success(void)
         "oracle.binary_sha256 = 7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f\n"
         "oracle.source_sha256 = 881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95\n"
         "oracle.schema_sha256 = f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420\n"
-        "oracle.rng_sidecar = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p003.json\n"
-        "fixture.boundary_0 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
-        "fixture.boundary_3 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003\n"
-        "fixture.boundary_4 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b004\n";
+        "oracle.rng_sidecar = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p003.json\n"
+        "fixture.boundary_0 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b000\n"
+        "fixture.boundary_3 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003\n"
+        "fixture.boundary_4 = " LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b004\n";
     CHECK(run_conf_body(body, outbuf, sizeof(outbuf), errbuf, sizeof(errbuf), &rc)
           == 0);
     if (rc != TR_WG_ACCEPT_OK) {
@@ -1789,7 +1789,7 @@ static int test_missing_sidecar_file(void)
     err = fmemopen(buf, sizeof(buf), "w");
     CHECK(err != NULL);
     rc = tr_wg_accept_parse_sidecar(
-        "/home/infatoshi/dev/luminite/out/hellstone/builder-acceptance/missing-sidecar.json",
+        LUMINITE_ROOT "/out/hellstone/builder-acceptance/missing-sidecar.json",
         side, err);
     fclose(err);
     CHECK(rc == TR_WG_ACCEPT_CONFIG);

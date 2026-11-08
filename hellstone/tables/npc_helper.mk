@@ -5,7 +5,7 @@ NPC_HELPER_SETS_GEN := src/sim/gen_npc_helper_sets.py
 NPC_HELPER_SETS_INC := src/sim/npc_helper_sets.inc
 NPC_HELPER_TEST := $(OUT)/npc_helper_test
 NPC_HELPER_TEST_SAN := $(OUT)/npc_helper_test-asan
-NPC_HELPER_DUMP := /home/infatoshi/dev/luminite/out/cs/tables/dump_world/npc_sets.jsonl
+NPC_HELPER_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/npc_sets.jsonl
 
 .PHONY: npc-helper-sets npc-helper-test
 

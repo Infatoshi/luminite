@@ -41,11 +41,11 @@ static const char k_row_sha256[] =
 static const char k_dump_file_sha256[] =
     "03c312d7973909ab3a5f568e4c110d051cadc2fefd74543584085fd8a84e60b2";
 static const char k_dump_a[] =
-    "/home/infatoshi/dev/luminite/out/agents/autopilot/runs/"
+    LUMINITE_ROOT "/out/agents/autopilot/runs/"
     "worldgen-pass20-recovery4-v1-20260829/jobs/pass20_recovery4_import/"
     "attempt-1/validator-output/trace-a/trace/tile_merge_rows.json";
 static const char k_dump_b[] =
-    "/home/infatoshi/dev/luminite/out/agents/autopilot/runs/"
+    LUMINITE_ROOT "/out/agents/autopilot/runs/"
     "worldgen-pass20-recovery4-v1-20260829/jobs/pass20_recovery4_import/"
     "attempt-1/validator-output/trace-b/trace/tile_merge_rows.json";
 

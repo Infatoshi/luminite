@@ -10,17 +10,17 @@
 #include "terraria/worldgen_pass_046_wet_jungle.h"
 
 #define B033 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b033"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b033"
 #define B034 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b034"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b034"
 #define B046 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b046"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b046"
 #define B047 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b047"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b047"
 #define SIDECAR_033 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p033.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p033.json"
 #define SIDECAR_046 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p046.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p046.json"
 
 #define ORACLE_BINARY_SHA256 \
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f"

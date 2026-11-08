@@ -2,10 +2,10 @@
 # Integration: add `include assets.mk` to hellstone/Makefile after SAN_CFLAGS.
 # Also add src/assets/*.c to SRCS so libhellstone contains the reader.
 
-ASSET_META_MANIFEST ?= /home/infatoshi/dev/luminite/out/cs/assets/manifest.jsonl
-ASSET_META_ROOT ?= /home/infatoshi/dev/luminite/out/cs/assets
-ASSET_META_REGISTRY ?= /home/infatoshi/dev/luminite/out/cs/registry/anvil.a.json
-ASSET_META_DIR ?= /home/infatoshi/dev/luminite/out/hellstone/assets
+ASSET_META_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/assets/manifest.jsonl
+ASSET_META_ROOT ?= $(LUMINITE_ROOT)/out/cs/assets
+ASSET_META_REGISTRY ?= $(firstword $(wildcard $(LUMINITE_ROOT)/out/cs/registry/*.a.json))
+ASSET_META_DIR ?= $(LUMINITE_ROOT)/out/hellstone/assets
 
 ifeq ($(origin CFLAGS),undefined)
 CC ?= cc

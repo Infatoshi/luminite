@@ -13,11 +13,11 @@
 #include "worldgen_accept.h"
 
 #define B059 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b059"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b059"
 #define B060 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b060"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b060"
 #define SIDECAR_059 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p059.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/sidecars-a/p059.json"
 
 #define ORACLE_BINARY_SHA256 \
     "7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f"

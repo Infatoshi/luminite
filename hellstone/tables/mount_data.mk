@@ -5,8 +5,8 @@
 # regenerate with `make tables-mount_data-gen`, check with
 # `make tables-mount_data-check`.
 
-MOUNT_DATA_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_mount/mount_data.jsonl
-MOUNT_DATA_RUNS ?= /home/infatoshi/dev/luminite/out/cs/statelog-dev/runs
+MOUNT_DATA_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_mount/mount_data.jsonl
+MOUNT_DATA_RUNS ?= $(LUMINITE_ROOT)/out/cs/statelog-dev/runs
 MOUNT_DATA_STATELOG ?= ../scripts/statelog.py
 MOUNT_DATA_GEN := tools/tables/gen_mount_data.py
 

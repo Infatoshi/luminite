@@ -1,7 +1,7 @@
 # TileID.Sets plus Main.tile* per-id tables.
 # Included from hellstone/Makefile via `include $(wildcard tables/*.mk)`.
 
-TILE_SETS_DUMP ?= /home/infatoshi/dev/luminite/out/cs/tables/dump_world/tile_sets.jsonl
+TILE_SETS_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_world/tile_sets.jsonl
 TILE_SETS_GEN := tools/tables/gen_tile_sets.py
 TILE_SETS_CHECK := tools/tables/check_tile_sets.py
 TILE_SETS_C := src/tables/tile_sets.c

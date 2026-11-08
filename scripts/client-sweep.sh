@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # client-sweep.sh [OUT]: replay a fixed set of full-mode fixtures on the real
 # client (out/client-mod, llvmpipe) and compare each against its oracle
-# recording in out/cs/statelog-dev/runs. Runs on Tetra.
+# recording in out/cs/statelog-dev/runs. Runs on the 4-GPU box.
 #
 # One row per fixture:
 #   clean       RNG in-update draws agree, no state group outside the
@@ -28,11 +28,11 @@
 # light maps identical at S, P and B). The verdict is cached per client and
 # tools hash. A fixture a batch did not finish re-runs cold.
 set -u
-L=/home/infatoshi/dev/luminite
+L=${LUMINITE_ROOT:-$HOME/dev/luminite}
 CM=${CLIENT_MOD_WORK:-$L/out/client-mod}          # client work dir: tml build, runs, logs
 CMS=$(cd "$(dirname "$0")/../cs/client-mod" && pwd)  # client mod sources and tools
 D=${FIXTURE_DIR:-$L/out/cs/statelog-dev}
-OUT=${1:-/home/infatoshi/dev/luminite-lanes/out-client-sweep}
+OUT=${1:-$HOME/dev/luminite-lanes/out-client-sweep}
 mkdir -p "$OUT/cache" "$OUT/rows"
 FIXTURES=${FIXTURES:-"v3-walk-256 v3-full-day-54000 v3-cycle-86400 v3-biome-beach v3-biome-jungle finv-goblin-hm fk-prime-kill fk-qs-kill pf3-wings-fishron-400 pf3-hook-webslinger-300 hm-hallow-night ev-eclipse-1500 pf-mount-240 pf3-minecart-520 wire-mech-a fdd2-w5 fpm-w10 fk-moonlord fk-eol-kill wl-hm-200k hv-pet-5098 pf-dd2-sentry-3824 pf3-armor-molten-400 hv-shoot-674"}
 JOBS=${JOBS:-4}

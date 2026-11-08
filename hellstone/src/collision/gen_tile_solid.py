@@ -6,8 +6,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
-DUMP_DEFAULT = Path("/home/infatoshi/dev/luminite/out/cs/tables/dump_world/tile_sets.jsonl")
+DUMP_DEFAULT = Path(LUMINITE_ROOT + "/out/cs/tables/dump_world/tile_sets.jsonl")
 TILE_COUNT = 693
 
 

@@ -13,7 +13,7 @@
 # to leave out (default: the multi-day runs).
 set -uo pipefail
 W=$(cd "${1:?usage: ck-poison-sweep.sh WORKTREE [RUN-REGEX]}" && pwd)
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 JOBS=${JOBS:-20}
 POISON=${POISON:-1}
 SKIP=${SKIP:-^(v3-2day|v3-week|wl-hm-200k|wl-hm-30day|abort-2day)}
@@ -35,7 +35,7 @@ one() {
 	{
 		echo "== $r: $line"
 		(cd "$W" && uv run -q --no-project --with zstandard python scripts/statelog.py diff \
-			"/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$r/statelog" "$sl" --max 1 --limit 6 2>&1 \
+			"${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/runs/$r/statelog" "$sl" --max 1 --limit 6 2>&1 \
 			| grep -v '_advancedShadows\|SeedArray' | head -8)
 	} > "$O/$r.diff"
 	rm -rf "$sl"

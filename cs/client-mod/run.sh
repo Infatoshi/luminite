@@ -11,14 +11,14 @@
 S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
 export S
 set -euo pipefail
-HERE=${CLIENT_MOD_WORK:-/home/infatoshi/dev/luminite/out/client-mod}  # work dir: tml copy, runs, logs
+HERE=${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}  # work dir: tml copy, runs, logs
 BATCH=""; [ "$1" = --batch ] && { BATCH=$3; NAME=$2; shift 3; } || { NAME=$1; ORUN=$2; shift 2; }
 BIN=$HERE/tml/src/tModLoader/Terraria/bin/Release/net8.0
-export PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+export PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 # prep FIXTURE_NAME ORACLE_RUN [k=v ...]: a fresh runs/FIXTURE_NAME with tape.conf and client.conf.
 prep() {
   local r=$HERE/runs/$1 o=$2; shift 2
-  [[ "$o" = /* ]] || o=/home/infatoshi/dev/luminite/out/cs/statelog-dev/runs/$o
+  [[ "$o" = /* ]] || o=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev/runs/$o
   rm -rf "$r"; mkdir -p "$r/Players" "$r/Worlds" "$r/tmp"
   grep -v -E "^(statelog|save_directory|rng_trace_gen) *=" "$o/run.conf" > "$r/tape.conf"
   echo "statelog = $r/statelog" >> "$r/tape.conf"
@@ -54,7 +54,7 @@ fi
 export TERRARL_PLAYER_NAME=terra TERRARL_PLAYER_DIFFICULTY=0 TERRARL_RUN_DIR="$RUN"
 export TERRARL_WIN_WIDTH=$W TERRARL_WIN_HEIGHT=$H RENDERBENCH_OUT="$RUN"
 export FNA3D_FORCE_DRIVER=OpenGL SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-disk} SDL_DISKAUDIOFILE=$RUN/tmp/audio.fifo SDL_DISKAUDIODELAY=0
-export RENDERBENCH_TERRARIA_DIR=/home/infatoshi/.steam/debian-installation/steamapps/common/Terraria
+export RENDERBENCH_TERRARIA_DIR=$HOME/.steam/debian-installation/steamapps/common/Terraria
 unset TERRARL_HEADLESS TERRARL_REPLAY_PATH RENDERBENCH || true
 export TMPDIR=$RUN/tmp MONOMOD_HelperDropPath=$RUN/tmp
 SECONDS=0

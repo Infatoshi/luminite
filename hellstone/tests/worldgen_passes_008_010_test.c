@@ -9,13 +9,13 @@
 #include "terraria/worldgen_pass_010_clay.h"
 
 #define B008 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b008/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b008/manifest.json"
 #define B009 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b009/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b009/manifest.json"
 #define B010 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b010/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b010/manifest.json"
 #define B011 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b011/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b011/manifest.json"
 
 enum {
     SITE_P8_X = 8000,

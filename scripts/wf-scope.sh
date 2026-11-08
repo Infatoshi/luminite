@@ -6,12 +6,12 @@
 # h2-0108/scope1.sh. Env: OUT (scratch), BIN (candidate), TT (tick_tape),
 # JOBS (default 8).
 set -u
-D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
-BIN=${BIN:-/home/infatoshi/dev/luminite/out/oracle-cand-0108/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
-OUT=${OUT:-/home/infatoshi/dev/luminite-lanes/out-wf-scope}
-TT=${TT:-/home/infatoshi/dev/luminite-lanes/client-world/out/hellstone/tick_tape}
+D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
+BIN=${BIN:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/oracle-cand-0108/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
+OUT=${OUT:-$HOME/dev/luminite-lanes/out-wf-scope}
+TT=${TT:-$HOME/dev/luminite-lanes/client-world/out/hellstone/tick_tape}
 JOBS=${JOBS:-8}
-export DOTNET_TieredCompilation=0 PATH=/home/infatoshi/.dotnet8:$PATH DOTNET_ROOT=/home/infatoshi/.dotnet8
+export DOTNET_TieredCompilation=0 PATH=$HOME/.dotnet8:$PATH DOTNET_ROOT=$HOME/.dotnet8
 mkdir -p "$OUT/rows"
 one() {
 	local r=$1 S=$OUT/$1 m res

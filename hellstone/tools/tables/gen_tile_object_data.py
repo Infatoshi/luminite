@@ -20,11 +20,13 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+import os as _os
+LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_common import fail, load_jsonl, write_if_changed  # noqa: E402
 
-DEFAULT_DUMP = "/home/infatoshi/dev/luminite/out/cs/tables/dump_tile_object/tile_object_data.jsonl"
+DEFAULT_DUMP = LUMINITE_ROOT + "/out/cs/tables/dump_tile_object/tile_object_data.jsonl"
 
 CHECK_HOOKS = {
     None: "TR_TOD_CHECK_NONE",

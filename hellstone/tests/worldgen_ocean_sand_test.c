@@ -4,9 +4,9 @@
 #include "terraria/worldgen_ocean_sand.h"
 
 #define B003 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b003/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b003/manifest.json"
 #define B004 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b004/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b004/manifest.json"
 
 static void print_rng(const tr_worldgen_sim_t *sim)
 {

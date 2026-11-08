@@ -11,9 +11,9 @@
 #include "terraria/worldgen_sim.h"
 
 #define B065 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b065"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b065"
 #define B066 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b066"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b066"
 
 enum {
     SMALL_W = 80,

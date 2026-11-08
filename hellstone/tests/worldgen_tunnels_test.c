@@ -6,9 +6,9 @@
 #include "terraria/worldgen_tunnels.h"
 
 #define B005 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b005/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b005/manifest.json"
 #define B006 \
-    "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b006/manifest.json"
+    LUMINITE_ROOT "/out/cs/schema-v2-20260827/standard/capture-a/b006/manifest.json"
 
 static const char k_input_root[] =
     "f8674d1e1561373b458427efc03ae872e13ae020ca4e49ce2d8cfa0ef05c23a4";
