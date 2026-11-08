@@ -1,0 +1,23 @@
+Fix one reviewed blocker in /home/infatoshi/dev/luminite-wave3-wall.
+
+Allowed files:
+- hellstone/src/worldgen/wall_frame.c
+- hellstone/tests/wall_frame_test.c
+- out/grok/result.json
+
+Do not edit anything else.
+
+Blocker:
+- tr_worldgen_wall_frame currently returns TR_WG_OK for true out-of-range coordinates such as i=-1, j=-1, i==width, or j==height.
+- Legal border cells inside the world must remain oracle no-ops.
+- True out-of-world coordinates must return TR_WG_ERR_RANGE before RNG or mutation.
+
+Required fix:
+- Distinguish true OOB from legal border cells.
+- Add direct WallFrame tests for negative x/y and x==width/y==height.
+- Prove unchanged 15-byte tile state and unchanged gen/main RNG state, draw count, and digest for each error.
+- Keep every existing wall-frame test and normal behavior unchanged.
+
+Rerun direct -Werror, full lane tests, ASan+UBSan, and allocator audit. Refresh result.json and hashes. Oracle RNG transcript comparison remains unavailable.
+
+You are not done until every gate passes. Print only changed files and results.

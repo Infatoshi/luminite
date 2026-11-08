@@ -1,0 +1,18 @@
+load 3.53
+liquid 0,  1 worlds: slowest loop 0.369 s, 1 of 1 ran all,    54200 world-ticks/s
+liquid 0, 16 worlds: slowest loop 0.407 s, 16 of 16 ran all,   786240 world-ticks/s
+liquid 0, 32 worlds: slowest loop 0.887 s, 32 of 32 ran all,   721533 world-ticks/s
+liquid 1,  1 worlds: slowest loop 0.393 s, 1 of 1 ran all,    50890 world-ticks/s
+liquid 1, 16 worlds: slowest loop 0.439 s, 16 of 16 ran all,   728929 world-ticks/s
+liquid 1, 32 worlds: slowest loop 1.057 s, 32 of 32 ran all,   605487 world-ticks/s
+trainer 10 s, 2048 worlds: 14.4 s wall
+│ SPS               39.1K      Copy          0ms   0%    entropy      4.625    │
+fg_env: 458752 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+fg_env: shared tree unchanged
+fg_env: worlds at night now 0 of 2048; NPC slots in use per world 201.0
+pass 1: 32 envs, 9600 env-ticks in 2210.3 ms (4343 env-ticks/s)
+  plain: FULL_PARITY same 32/32 envs, 9600 ticks compared
+pass 1: 32 envs, 9600 env-ticks in 9375.9 ms (1024 env-ticks/s)
+  mix: FULL_PARITY same 16/16 envs, 4800 ticks compared | FULL_PARITY same 16/16 envs, 4800 ticks compared
+CPU4DONE

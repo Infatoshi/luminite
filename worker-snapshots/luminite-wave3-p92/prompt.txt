@@ -1,0 +1,30 @@
+You own registered world-generation pass 92, Mushrooms, for Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-p92.
+The canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs lines 12701-12768.
+The canonical brief is read-only at /home/infatoshi/dev/luminite/out/cs/grok-worldgen-briefs/20260826/objects_vegetation/result.json. Use brief OV-PASS-092.
+Canonical fixtures are read-only:
+- input /home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b092
+- output /home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b093
+
+Allowed source files:
+- hellstone/include/terraria/worldgen_pass_092_mushrooms.h
+- hellstone/src/worldgen/pass_092_mushrooms.c
+- hellstone/tests/worldgen_accept_ov_OV-PASS-092.c
+
+Do not edit the driver, Makefile, schema, checkpoint, RNG, numeric, world, simulation, existing pass source, or project markdown. The integrator will add hooks after review.
+
+Port the C# body exactly. Preserve x-major loop order, active and type predicates, neighbor checks, short-circuit order, plant frame writes, and every RNG draw. This pass calls no placement helper. Use existing sim, RNG, and tile arrays. No heap allocation in the pass path. Fail closed before RNG or mutation on invalid state.
+
+Build the direct acceptance binary with an explicit cc command. It must load b092, create fresh genRand and Main.rand from effective seed 12345, call only the new pass function, and compare every supported field with b093 using the canonical matcher. Print gen and main draw counts and final states. Treat local transcript digests as native evidence only.
+
+Run:
+- A warning-clean -Werror build.
+- The full existing lane test suite.
+- The direct b092 to b093 exact boundary test.
+- The direct test with ASan and UBSan and halt_on_error.
+- An allocator import audit for pass_092_mushrooms.o.
+
+Write evidence to /home/infatoshi/dev/luminite-wave3-p92/out/hellstone/pass92/result.json. Include source hashes, commands, exit codes, boundary roots, draw counts, final RNG states, sanitizer result, allocator result, and first mismatch or null. Oracle RNG transcripts and oracle RNG draw-count comparison are unavailable. Do not claim them.
+
+You are not done until exact b092 to b093 parity passes. At the end, print only a concise summary of files changed and test results.

@@ -1,0 +1,64 @@
+built ../../out/world/full_gpu_dr
+built ../../out/world/fg_bench
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 6 s
+builds 18 s
+== no starts, devreset 150, 32x300: 32 envs, 9600 env-ticks in 2188.2 ms (4387 env-ticks/s) | ran all 300 ticks: 32 | 11 s GPU
+   cpu base-v2: FULL_PARITY same 32/32 envs, 9600 ticks compared
+== start 1 (eoc), devreset 150, 32x300: 32 envs, 9600 env-ticks in 7000.5 ms (1371 env-ticks/s) | ran all 300 ticks: 32 | 21 s GPU
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+   cpu arena-eoc: FULL_PARITY same 32/32 envs, 9600 ticks compared
+== start 2 (night), devreset 150, 32x300: 32 envs, 9600 env-ticks in 7077.9 ms (1356 env-ticks/s) | ran all 300 ticks: 32 | 22 s GPU
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+start 2: shared tree 486 MB, 578 private blocks (2277 KB)
+   cpu arena-night: FULL_PARITY same 32/32 envs, 9600 ticks compared
+== mix base/eoc, devreset 600, 256x1000: 256 envs, 256000 env-ticks in 30925.9 ms (8278 env-ticks/s) | ran all 1000 ticks: 256 | 94 s GPU
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+   cpu base-v2 half: FULL_PARITY same 128/128 envs, 128000 ticks compared | cpu arena-eoc half: FULL_PARITY same 128/128 envs, 128000 ticks compared
+== start 1 (eoc) + archive reversed, devreset 100, snap 300, 128x600: 128 envs, 76800 env-ticks in 10599.4 ms (7246 env-ticks/s) | ran all 600 ticks: 128 | 50 s GPU
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+snaptest: 128 worlds saved after 300 ticks and restored reversed (slot 7496 KB, up to 6 heap pools)
+   cpu arena-eoc: FULL_PARITY same 128/128 envs, 115200 ticks compared
+== liquid off, mix base/night, devreset 300, 128x600: 128 envs, 76800 env-ticks in 4986.7 ms (15401 env-ticks/s) | ran all 600 ticks: 128 | 27 s GPU
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+   cpu base-v2 half: FULL_PARITY same 64/64 envs, 38400 ticks compared | cpu night half: FULL_PARITY same 64/64 envs, 38400 ticks compared
+== bench starts base,eoc,night liquid_off 0 arch_slots 0, 2048 x 500 random
+fg_env: 3 starts (the blob and /home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-eoc.blob,/home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-night.blob)
+fg_env: 2048 worlds, 18788 MB of 24176 MB device memory used after setup, 1864 B per world state
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+start 2: shared tree 486 MB, 578 private blocks (2277 KB)
+2048 worlds x 500 steps x 4 ticks: 127268.4 ms, 8046 steps/s, 32184 world-ticks/s
+episodes 4096: kills/episode 1.752, kills per 1000 steps 7.008, return 9.503, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 3.55, new cells 0.081, from archive 0.000
+fg_env: 1024000 steps, 4096 episodes, 7176 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 331 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 688 of 2048 worlds follow the shared liquid reference now
+fg_env: shared tree unchanged (every start's)
+fg_env: changed tiles per world now: records mean 0 max 0, liquid slots mean 0 max 0
+fg_env: worlds by start now: 688 679 681
+== bench starts base,eoc,night liquid_off 1 arch_slots 0, 2048 x 500 random
+fg_env: 3 starts (the blob and /home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-eoc.blob,/home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-night.blob)
+fg_env: 2048 worlds, 18788 MB of 24176 MB device memory used after setup, 1864 B per world state
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+start 2: shared tree 486 MB, 578 private blocks (2277 KB)
+2048 worlds x 500 steps x 4 ticks: 42514.3 ms, 24086 steps/s, 96344 world-ticks/s
+episodes 4096: kills/episode 1.752, kills per 1000 steps 7.008, return 9.503, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 3.55, new cells 0.081, from archive 0.000
+fg_env: 1024000 steps, 4096 episodes, 7176 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 331 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 688 of 2048 worlds follow the shared liquid reference now
+fg_env: shared tree unchanged (every start's)
+fg_env: changed tiles per world now: records mean 0 max 0, liquid slots mean 0 max 0
+fg_env: worlds by start now: 688 679 681
+== bench starts base,eoc,night liquid_off 1 arch_slots 256, 2048 x 500 random
+fg_env: 3 starts (the blob and /home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-eoc.blob,/home/infatoshi/dev/luminite-lanes/gpu/out/world/arena-night.blob)
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+fg_env: 2048 worlds, 20666 MB of 24176 MB device memory used after setup, 1864 B per world state
+start 1: shared tree 486 MB, 578 private blocks (2277 KB)
+start 2: shared tree 486 MB, 578 private blocks (2277 KB)
+2048 worlds x 500 steps x 4 ticks: 43822.1 ms, 23367 steps/s, 93469 world-ticks/s
+episodes 4096: kills/episode 2.035, kills per 1000 steps 8.140, return 10.031, length 249.8, error rate 0.0000 (cold 0.0000), died 0.0042, spawns 3.55, new cells 0.214, from archive 0.243
+fg_env: 1024000 steps, 4096 episodes, 8335 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 17
+fg_env: cells 881 reached (0 visits found the table full); archive saves 881 (0 did not fit, 625 replaced a slot), episodes from the archive 2033 (0 restores failed)
+fg_env: 496 of 2048 worlds follow the shared liquid reference now
+fg_env: shared tree unchanged (every start's)
+fg_env: changed tiles per world now: records mean 0 max 0, liquid slots mean 0 max 0
+fg_env: worlds by start now: 496 1147 405
+STDONE

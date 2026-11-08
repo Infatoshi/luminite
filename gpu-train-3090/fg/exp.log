@@ -1,0 +1,9 @@
+export: interned strings 37 of 2048, 376 of 65536 bytes
+export: tree arena 510600925 bytes, static data 8612843 bytes, checkpoint struct 15656 bytes
+export arena-eoc.blob: sim 22924032 bytes, world 4200x1200, world hash cef4bcd258a86827
+arena-eoc: 13 s, 617887597 bytes
+export: interned strings 37 of 2048, 380 of 65536 bytes
+export: tree arena 510600933 bytes, static data 8612843 bytes, checkpoint struct 15656 bytes
+export arena-night.blob: sim 22924032 bytes, world 4200x1200, world hash cef4bcd258a86827
+arena-night: 14 s, 617887605 bytes
+EXPDONE

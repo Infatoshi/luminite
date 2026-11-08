@@ -1,0 +1,11 @@
+Review follow-up for /home/infatoshi/dev/luminite-b2-hardening. Keep all work on Anvil. Do not edit SPEC.md, DEVLOG.md, or AGENTS.md.
+
+The main evidence passed, but root review found two release blockers.
+
+1. LuminiteWorldGenCheckpoint.ReadObject reads known instance fields, but its final foreach is a no-op. A checkpoint can omit a required included instance field and restore succeeds. Track every decoded instance field. Reject duplicates. After decode, fail if any field from LuminiteCheckpointSchema.Current.IncludedInstanceFields(type) is missing. Add a negative self-test that removes or constructs a payload with a missing required nested object field and proves fail-closed. Keep unknown nested names rejected.
+
+2. No persistent strip patch exists. The lane starts from canonical pilot patch 0035. Create cs/strip/0037-worldgen-checkpoint-schema.patch for all B2-hardening source and harness changes relative to /home/infatoshi/dev/luminite, excluding the separate B0 effective-seed change. It must include new files. It must apply after canonical 0035. Prove forward dry-run against a clean canonical-pilot source copy and reverse dry-run against this lane. Do not overwrite 0035.
+
+Also inspect the fail-closed self-tests. Record the exact missing-instance-field negative result.
+
+Then rerun Release build, schema determinism, selftest, 108 boundary roundtrip, and suffix smoke 0,1,2,3,50,79,98,106 because the codec changed. Update out/cs/b2-hardening/result.json. Keep verdict BLOCKED if any gate or patch dry-run fails. Report exact changed files, hashes, and commands. No commit.

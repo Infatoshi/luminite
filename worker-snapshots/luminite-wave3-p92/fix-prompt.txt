@@ -1,0 +1,23 @@
+Fix one reviewed blocker in /home/infatoshi/dev/luminite-wave3-p92.
+
+Allowed files remain:
+- hellstone/src/worldgen/pass_092_mushrooms.c
+- hellstone/tests/worldgen_accept_ov_OV-PASS-092.c
+- out/hellstone/pass92/result.json
+
+Do not edit anything else.
+
+Blocker:
+- In classic mode, main_world_surface - 1.0 can exceed world height.
+- The current code consumes RNG and can mutate earlier columns before it reaches y == max_y and returns TR_WG_ERR_RANGE.
+- This violates fail-closed behavior.
+
+Required fix:
+- Before assigning rng or taking any draw, validate the complete classic y scan limit against the world height.
+- Reject an invalid non-finite or out-of-world classic surface before RNG or mutation.
+- Preserve exact normal b092 to b093 behavior and RNG evidence.
+- Add a test that sets an invalid classic surface and proves the error code, unchanged tile/frame state, unchanged gen RNG state/draw count/digest, and unchanged main RNG state/draw count/digest.
+
+Rerun the warning-clean direct test, exact b092 to b093, full lane tests, ASan+UBSan, and allocator audit. Refresh result.json and source hashes. Do not claim oracle RNG transcript or oracle draw-count comparison.
+
+You are not done until every gate passes. Print only the changed files and results.

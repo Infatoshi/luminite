@@ -1,0 +1,34 @@
+Work only in /home/infatoshi/dev/luminite-pass6 on Anvil. The canonical repo
+is /home/infatoshi/dev/luminite. Do not edit canonical.
+
+Read canonical AGENTS.md, SPEC.md, DEVLOG.md, the carving brief for pass 6 in
+out/cs/grok-worldgen-briefs/20260826/carving/result.json, and the exact oracle
+Mount Caves body at WorldGen.cs:6771-6825. Implement registered pass 6 Mount
+Caves exactly.
+
+You may create only:
+- hellstone/src/worldgen/pass_mount_caves.c
+- hellstone/include/terraria/worldgen_mount_caves.h
+- hellstone/tests/worldgen_mount_caves_test.c
+
+Do not edit the driver, simulation state, checkpoint binding, generated
+tables, Makefile, terrain_runners, tile rules, queries, numeric code, RNG code,
+docs, or canonical. Call tr_worldgen_mountinater. Do not copy Mountinater.
+
+The isolated test must load canonical b006, reseed both pass RNG streams, run
+only pass 6, and match canonical b007 with the strict matcher and first-field
+diagnostic. Verify numMCaves, mCaveX, and mCaveY exact length, order, and values
+from b007.
+
+Input root: 03e68a2a81dd3f340c72659dc61de88b6bb6bb20b580b45844f34ec9eb25c04e
+Output root: 234572061d1b3d23ab9f683f7e3d980fec52c7a170a573db2092595f1ab23d03
+
+Compile with -Werror. Run the isolated match, ASan, UBSan, existing tests,
+legacy hashes, and allocator import audit with the lane TMPDIR. Fail closed on
+capacity. Label helper fixture pins as native pins, not oracle goldens. Do not
+claim oracle RNG transcript comparison.
+
+Write result JSON to
+/home/infatoshi/dev/luminite-pass6/out/hellstone/pass6/result.json. Verdict
+PASS only if b006 to b007 matches exactly. Otherwise report the first mismatch
+and its owner.

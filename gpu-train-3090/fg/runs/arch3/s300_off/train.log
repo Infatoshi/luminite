@@ -1,0 +1,828 @@
+env scratch globals: 125 KB per env
+liquid: shared reference of 500 steps (95575 KB, once)
+sim: 9 of 11 2 MB granules shared (4 MB per env instead of 22 MB)
+tiles: base world 72 MB once, 595 KB per env (16384 record slots, 32768 liquid slots)
+tree: shared 486 MB once, 578 private blocks per env (2277 KB)
+fg_env: 2048 worlds, 19097 MB of 24176 MB device memory used after setup, 1864 B per world state
+hellstone: 2048 worlds, blob /home/infatoshi/dev/luminite-lanes/gpu/out/world/train_base.blob, max_steps 250, frame_skip 4, random_actions 0
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0               🐡 GPU: 100%   VRAM:  19.3/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate        0ms   0%    Losses       0.014    │
+│ Params           494.6K      Model         0ms   0%    policy       0.011    │
+│ Steps             32.8K      Env           0ms   0%    value        0.035    │
+│ SPS               45.2K      Copy          0ms   0%    entropy      4.657    │
+│ Epoch                 1    Train           5ms 100%    old_kl       0.003    │
+│ Uptime            726ms      Model         5ms  98%    kl           0.003    │
+│ To go       0d 6h 9m 2s      Misc          0ms   1%    clipfrac     0.036    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0              🐡  GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      976ms  95%    Losses      -0.107    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.120    │
+│ Steps             65.5K      Env           0ms   0%    value        0.054    │
+│ SPS               33.5K      Copy          0ms   0%    entropy      4.645    │
+│ Epoch                 2    Train          47ms   4%    old_kl       0.008    │
+│ Uptime         1s 704ms      Model         9ms   0%    kl           0.008    │
+│ To go     0d 8h 17m 23s      Misc         38ms   3%    clipfrac     0.102    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0             🐡   GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      744ms  94%    Losses      -0.010    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.075    │
+│ Steps             98.3K      Env           0ms   0%    value        0.156    │
+│ SPS               44.0K      Copy          0ms   0%    entropy      4.647    │
+│ Epoch                 3    Train          45ms   5%    old_kl       0.005    │
+│ Uptime         2s 449ms      Model         8ms   0%    kl           0.005    │
+│ To go     0d 6h 18m 54s      Misc         38ms   4%    clipfrac     0.027    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0            🐡    GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      835ms  94%    Losses       0.017    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.009    │
+│ Steps            131.1K      Env           0ms   0%    value        0.079    │
+│ SPS               39.2K      Copy          0ms   0%    entropy      4.634    │
+│ Epoch                 4    Train          52ms   5%    old_kl       0.005    │
+│ Uptime         3s 284ms      Model        52ms   5%    kl           0.005    │
+│ To go      0d 7h 4m 54s      Misc          0ms   0%    clipfrac     0.048    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0           🐡     GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      827ms  94%    Losses      -0.083    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.085    │
+│ Steps            163.8K      Env           0ms   0%    value        0.033    │
+│ SPS               39.6K      Copy          0ms   0%    entropy      4.638    │
+│ Epoch                 5    Train          52ms   5%    old_kl       0.002    │
+│ Uptime         4s 112ms      Model        52ms   5%    kl           0.002    │
+│ To go      0d 7h 0m 58s      Misc          0ms   0%    clipfrac     0.001    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0          🐡      GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      987ms  95%    Losses       0.081    │
+│ Params           494.6K      Model         0ms   0%    policy       0.076    │
+│ Steps            196.6K      Env           0ms   0%    value        0.039    │
+│ SPS               33.2K      Copy          0ms   0%    entropy      4.648    │
+│ Epoch                 6    Train          52ms   4%    old_kl       0.006    │
+│ Uptime         5s 100ms      Model        52ms   4%    kl           0.007    │
+│ To go     0d 8h 22m 29s      Misc          0ms   0%    clipfrac     0.074    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0         🐡       GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      768ms  94%    Losses      -0.056    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.051    │
+│ Steps            229.4K      Env           0ms   0%    value        0.018    │
+│ SPS               42.6K      Copy          0ms   0%    entropy      4.642    │
+│ Epoch                 7    Train          48ms   5%    old_kl       0.005    │
+│ Uptime         5s 869ms      Model        48ms   5%    kl           0.005    │
+│ To go     0d 6h 30m 50s      Misc          0ms   0%    clipfrac     0.017    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0        🐡        GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      839ms  94%    Losses      -0.024    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.030    │
+│ Steps            262.1K      Env           0ms   0%    value        0.040    │
+│ SPS               39.0K      Copy          0ms   0%    entropy      4.625    │
+│ Epoch                 8    Train          52ms   5%    old_kl       0.007    │
+│ Uptime         6s 709ms      Model        51ms   5%    kl           0.007    │
+│ To go       0d 7h 7m 2s      Misc          0ms   0%    clipfrac     0.043    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0       🐡         GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      888ms  97%    Losses      -0.126    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.133    │
+│ Steps            294.9K      Env           0ms   0%    value        0.042    │
+│ SPS               36.9K      Copy          0ms   0%    entropy      4.622    │
+│ Epoch                 9    Train          19ms   2%    old_kl       0.002    │
+│ Uptime         7s 598ms      Model        19ms   2%    kl           0.002    │
+│ To go      0d 7h 32m 2s      Misc          0ms   0%    clipfrac     0.000    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0      🐡          GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 015  95%    Losses       0.045    │
+│ Params           494.6K      Model         0ms   0%    policy       0.019    │
+│ Steps            327.7K      Env           0ms   0%    value        0.081    │
+│ SPS               32.3K      Copy          0ms   0%    entropy      4.605    │
+│ Epoch                10    Train          52ms   4%    old_kl       0.004    │
+│ Uptime         8s 614ms      Model        52ms   4%    kl           0.004    │
+│ To go     0d 8h 36m 35s      Misc          0ms   0%    clipfrac     0.019    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0     🐡           GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      846ms  94%    Losses      -0.011    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.017    │
+│ Steps            360.4K      Env           0ms   0%    value        0.039    │
+│ SPS               38.7K      Copy          0ms   0%    entropy      4.607    │
+│ Epoch                11    Train          48ms   5%    old_kl       0.004    │
+│ Uptime         9s 461ms      Model        48ms   5%    kl           0.005    │
+│ To go     0d 7h 10m 43s      Misc          0ms   0%    clipfrac     0.041    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0    🐡            GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      935ms  94%    Losses       0.054    │
+│ Params           494.6K      Model         0ms   0%    policy       0.058    │
+│ Steps            393.2K      Env           0ms   0%    value        0.020    │
+│ SPS               35.0K      Copy          0ms   0%    entropy      4.625    │
+│ Epoch                12    Train          53ms   5%    old_kl       0.010    │
+│ Uptime        10s 397ms      Model        53ms   5%    kl           0.011    │
+│ To go     0d 7h 55m 56s      Misc          0ms   0%    clipfrac     0.159    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0   🐡             GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      914ms  94%    Losses      -0.122    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.126    │
+│ Steps            426.0K      Env           0ms   0%    value        0.035    │
+│ SPS               35.8K      Copy          0ms   0%    entropy      4.608    │
+│ Epoch                13    Train          53ms   5%    old_kl       0.004    │
+│ Uptime        11s 312ms      Model        53ms   5%    kl           0.004    │
+│ To go     0d 7h 44m 58s      Misc          0ms   0%    clipfrac     0.014    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0  🐡              GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 035  94%    Losses       0.026    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.002    │
+│ Steps            458.8K      Env           0ms   0%    value        0.084    │
+│ SPS               31.6K      Copy          0ms   0%    entropy      4.591    │
+│ Epoch                14    Train          56ms   5%    old_kl       0.004    │
+│ Uptime        12s 347ms      Model        56ms   5%    kl           0.005    │
+│ To go     0d 8h 46m 39s      Misc          0ms   0%    clipfrac     0.024    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0 🐡               GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      888ms  94%    Losses      -0.088    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.102    │
+│ Steps            491.5K      Env           0ms   0%    value        0.056    │
+│ SPS               36.9K      Copy          0ms   0%    entropy      4.579    │
+│ Epoch                15    Train          50ms   5%    old_kl       0.005    │
+│ Uptime        13s 237ms      Model        49ms   5%    kl           0.005    │
+│ To go     0d 7h 31m 59s      Misc          0ms   0%    clipfrac     0.051    │
+│                                                                              │
+│ score                         0.252   perf                          1.008    │
+│ episode_return                3.186   episode_length              250.000    │
+│ hits                          4.709   dealt                        19.239    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.327    │
+│ new_cells                     0.045   from_arch                     0.000    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0🐡                GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      800ms  94%    Losses       0.954    │
+│ Params           494.6K      Model         0ms   0%    policy       0.691    │
+│ Steps            524.3K      Env           0ms   0%    value        0.553    │
+│ SPS               40.9K      Copy          0ms   0%    entropy      4.584    │
+│ Epoch                16    Train          49ms   5%    old_kl       0.005    │
+│ Uptime        14s 038ms      Model        49ms   5%    kl           0.004    │
+│ To go     0d 6h 47m 23s      Misc          0ms   0%    clipfrac     0.013    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0               🐡 GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      823ms  93%    Losses      -0.095    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.096    │
+│ Steps            557.1K      Env           0ms   0%    value        0.030    │
+│ SPS               39.8K      Copy          0ms   0%    entropy      4.566    │
+│ Epoch                17    Train          53ms   6%    old_kl       0.006    │
+│ Uptime        14s 862ms      Model        53ms   6%    kl           0.007    │
+│ To go     0d 6h 58m 58s      Misc          0ms   0%    clipfrac     0.091    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0              🐡  GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      979ms  95%    Losses       0.038    │
+│ Params           494.6K      Model         0ms   0%    policy       0.035    │
+│ Steps            589.8K      Env           0ms   0%    value        0.034    │
+│ SPS               33.4K      Copy          0ms   0%    entropy      4.557    │
+│ Epoch                18    Train          51ms   4%    old_kl       0.006    │
+│ Uptime        15s 842ms      Model        51ms   4%    kl           0.005    │
+│ To go     0d 8h 18m 18s      Misc          0ms   0%    clipfrac     0.042    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0             🐡   GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      773ms  94%    Losses      -0.159    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.169    │
+│ Steps            622.6K      Env           0ms   0%    value        0.046    │
+│ SPS               42.3K      Copy          0ms   0%    entropy      4.556    │
+│ Epoch                19    Train          48ms   5%    old_kl       0.004    │
+│ Uptime        16s 617ms      Model        48ms   5%    kl           0.004    │
+│ To go     0d 6h 33m 33s      Misc          0ms   0%    clipfrac     0.031    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0            🐡    GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      842ms  94%    Losses       0.056    │
+│ Params           494.6K      Model         0ms   0%    policy       0.044    │
+│ Steps            655.4K      Env           0ms   0%    value        0.051    │
+│ SPS               38.9K      Copy          0ms   0%    entropy      4.532    │
+│ Epoch                20    Train          52ms   5%    old_kl       0.005    │
+│ Uptime        17s 459ms      Model        52ms   5%    kl           0.005    │
+│ To go      0d 7h 8m 12s      Misc          0ms   0%    clipfrac     0.038    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0           🐡     GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      843ms  94%    Losses      -0.002    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.010    │
+│ Steps            688.1K      Env           0ms   0%    value        0.043    │
+│ SPS               38.8K      Copy          0ms   0%    entropy      4.552    │
+│ Epoch                21    Train          52ms   5%    old_kl       0.005    │
+│ Uptime        18s 303ms      Model        52ms   5%    kl           0.005    │
+│ To go      0d 7h 8m 46s      Misc          0ms   0%    clipfrac     0.052    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0          🐡      GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      998ms  97%    Losses       0.057    │
+│ Params           494.6K      Model         0ms   0%    policy       0.061    │
+│ Steps            720.9K      Env           0ms   0%    value        0.020    │
+│ SPS               32.8K      Copy          0ms   0%    entropy      4.539    │
+│ Epoch                22    Train          24ms   2%    old_kl       0.006    │
+│ Uptime        19s 302ms      Model        24ms   2%    kl           0.005    │
+│ To go     0d 8h 27m 41s      Misc          0ms   0%    clipfrac     0.053    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0         🐡       GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      775ms  94%    Losses      -0.147    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.154    │
+│ Steps            753.7K      Env           0ms   0%    value        0.041    │
+│ SPS               42.3K      Copy          0ms   0%    entropy      4.506    │
+│ Epoch                23    Train          47ms   5%    old_kl       0.006    │
+│ Uptime        20s 077ms      Model        47ms   5%    kl           0.006    │
+│ To go      0d 6h 34m 2s      Misc          0ms   0%    clipfrac     0.051    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0        🐡        GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      864ms  94%    Losses       0.048    │
+│ Params           494.6K      Model         0ms   0%    policy       0.034    │
+│ Steps            786.4K      Env           0ms   0%    value        0.055    │
+│ SPS               37.9K      Copy          0ms   0%    entropy      4.503    │
+│ Epoch                24    Train          53ms   5%    old_kl       0.003    │
+│ Uptime        20s 942ms      Model        53ms   5%    kl           0.003    │
+│ To go     0d 7h 19m 21s      Misc          0ms   0%    clipfrac     0.010    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0       🐡         GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      892ms  94%    Losses      -0.090    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.106    │
+│ Steps            819.2K      Env           0ms   0%    value        0.059    │
+│ SPS               36.7K      Copy          0ms   0%    entropy      4.486    │
+│ Epoch                25    Train          53ms   5%    old_kl       0.006    │
+│ Uptime        21s 835ms      Model        52ms   5%    kl           0.006    │
+│ To go     0d 7h 33m 53s      Misc          0ms   0%    clipfrac     0.040    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0      🐡          GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 038  95%    Losses      -0.004    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.002    │
+│ Steps            852.0K      Env           0ms   0%    value        0.023    │
+│ SPS               31.5K      Copy          0ms   0%    entropy      4.474    │
+│ Epoch                26    Train          52ms   4%    old_kl       0.006    │
+│ Uptime        22s 874ms      Model        52ms   4%    kl           0.006    │
+│ To go      0d 8h 48m 4s      Misc          0ms   0%    clipfrac     0.062    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0     🐡           GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      825ms  94%    Losses       0.050    │
+│ Params           494.6K      Model         0ms   0%    policy       0.042    │
+│ Steps            884.7K      Env           0ms   0%    value        0.043    │
+│ SPS               39.7K      Copy          0ms   0%    entropy      4.477    │
+│ Epoch                27    Train          49ms   5%    old_kl       0.004    │
+│ Uptime        23s 699ms      Model        49ms   5%    kl           0.004    │
+│ To go     0d 6h 59m 24s      Misc          0ms   0%    clipfrac     0.035    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0    🐡            GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      891ms  94%    Losses       0.033    │
+│ Params           494.6K      Model         0ms   0%    policy       0.032    │
+│ Steps            917.5K      Env           0ms   0%    value        0.028    │
+│ SPS               36.7K      Copy          0ms   0%    entropy      4.493    │
+│ Epoch                28    Train          53ms   5%    old_kl       0.004    │
+│ Uptime        24s 591ms      Model        53ms   5%    kl           0.005    │
+│ To go     0d 7h 33m 14s      Misc          0ms   0%    clipfrac     0.047    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0   🐡             GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      915ms  94%    Losses      -0.127    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.140    │
+│ Steps            950.3K      Env           0ms   0%    value        0.052    │
+│ SPS               35.8K      Copy          0ms   0%    entropy      4.450    │
+│ Epoch                29    Train          54ms   5%    old_kl       0.004    │
+│ Uptime        25s 507ms      Model        54ms   5%    kl           0.004    │
+│ To go     0d 7h 45m 36s      Misc          0ms   0%    clipfrac     0.035    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0  🐡              GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 042  98%    Losses      -0.033    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.056    │
+│ Steps            983.0K      Env           0ms   0%    value        0.072    │
+│ SPS               31.4K      Copy          0ms   0%    entropy      4.443    │
+│ Epoch                30    Train          19ms   1%    old_kl       0.003    │
+│ Uptime        26s 551ms      Model        19ms   1%    kl           0.003    │
+│ To go      0d 8h 50m 2s      Misc          0ms   0%    clipfrac     0.016    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0 🐡               GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      875ms  94%    Losses      -0.048    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.078    │
+│ Steps              1.0M      Env           0ms   0%    value        0.085    │
+│ SPS               37.4K      Copy          0ms   0%    entropy      4.388    │
+│ Epoch                31    Train          50ms   5%    old_kl       0.007    │
+│ Uptime        27s 426ms      Model        50ms   5%    kl           0.008    │
+│ To go     0d 7h 24m 55s      Misc          0ms   0%    clipfrac     0.107    │
+│                                                                              │
+│ score                         0.458   perf                          1.832    │
+│ episode_return                4.151   episode_length              250.000    │
+│ hits                          5.397   dealt                        21.785    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.348    │
+│ new_cells                     0.003   from_arch                     0.000    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0🐡                GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      823ms  94%    Losses       0.770    │
+│ Params           494.6K      Model         0ms   0%    policy       0.469    │
+│ Steps              1.0M      Env           0ms   0%    value        0.627    │
+│ SPS               39.8K      Copy          0ms   0%    entropy      4.429    │
+│ Epoch                32    Train          49ms   5%    old_kl       0.007    │
+│ Uptime        28s 250ms      Model        49ms   5%    kl           0.005    │
+│ To go     0d 6h 58m 22s      Misc          0ms   0%    clipfrac     0.047    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0               🐡 GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      835ms  94%    Losses      -0.168    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.187    │
+│ Steps              1.1M      Env           0ms   0%    value        0.066    │
+│ SPS               39.2K      Copy          0ms   0%    entropy      4.436    │
+│ Epoch                33    Train          52ms   5%    old_kl       0.007    │
+│ Uptime        29s 086ms      Model        52ms   5%    kl           0.007    │
+│ To go      0d 7h 4m 46s      Misc          0ms   0%    clipfrac     0.104    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0              🐡  GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      941ms  94%    Losses       0.041    │
+│ Params           494.6K      Model         0ms   0%    policy       0.045    │
+│ Steps              1.1M      Env           0ms   0%    value        0.018    │
+│ SPS               34.8K      Copy          0ms   0%    entropy      4.419    │
+│ Epoch                34    Train          53ms   5%    old_kl       0.008    │
+│ Uptime        30s 028ms      Model        53ms   5%    kl           0.009    │
+│ To go     0d 7h 58m 45s      Misc          0ms   0%    clipfrac     0.138    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0             🐡   GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      840ms  94%    Losses      -0.100    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.114    │
+│ Steps              1.1M      Env           0ms   0%    value        0.054    │
+│ SPS               39.0K      Copy          0ms   0%    entropy      4.395    │
+│ Epoch                35    Train          46ms   5%    old_kl       0.007    │
+│ Uptime        30s 869ms      Model        46ms   5%    kl           0.007    │
+│ To go       0d 7h 7m 8s      Misc          0ms   0%    clipfrac     0.102    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0            🐡    GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      848ms  94%    Losses      -0.013    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.018    │
+│ Steps              1.2M      Env           0ms   0%    value        0.036    │
+│ SPS               38.6K      Copy          0ms   0%    entropy      4.419    │
+│ Epoch                36    Train          52ms   5%    old_kl       0.015    │
+│ Uptime        31s 718ms      Model        52ms   5%    kl           0.015    │
+│ To go     0d 7h 11m 26s      Misc          0ms   0%    clipfrac     0.243    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0           🐡     GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      845ms  94%    Losses       0.087    │
+│ Params           494.6K      Model         0ms   0%    policy       0.080    │
+│ Steps              1.2M      Env           0ms   0%    value        0.041    │
+│ SPS               38.7K      Copy          0ms   0%    entropy      4.417    │
+│ Epoch                37    Train          52ms   5%    old_kl       0.014    │
+│ Uptime        32s 564ms      Model        52ms   5%    kl           0.015    │
+│ To go      0d 7h 9m 43s      Misc          0ms   0%    clipfrac     0.182    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0          🐡      GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      942ms  91%    Losses       0.041    │
+│ Params           494.6K      Model         0ms   0%    policy       0.043    │
+│ Steps              1.2M      Env           0ms   0%    value        0.021    │
+│ SPS               34.7K      Copy          0ms   0%    entropy      4.433    │
+│ Epoch                38    Train          89ms   8%    old_kl       0.037    │
+│ Uptime        33s 507ms      Model        89ms   8%    kl           0.040    │
+│ To go      0d 7h 59m 9s      Misc          0ms   0%    clipfrac     0.424    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0         🐡       GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      877ms  94%    Losses      -0.133    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.150    │
+│ Steps              1.3M      Env           0ms   0%    value        0.060    │
+│ SPS               37.3K      Copy          0ms   0%    entropy      4.434    │
+│ Epoch                39    Train          52ms   5%    old_kl       0.035    │
+│ Uptime        34s 385ms      Model        52ms   5%    kl           0.036    │
+│ To go      0d 7h 26m 3s      Misc          0ms   0%    clipfrac     0.391    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0        🐡        GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      900ms  94%    Losses      -0.032    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.039    │
+│ Steps              1.3M      Env           0ms   0%    value        0.041    │
+│ SPS               36.4K      Copy          0ms   0%    entropy      4.368    │
+│ Epoch                40    Train          52ms   5%    old_kl       0.063    │
+│ Uptime        35s 287ms      Model        52ms   5%    kl           0.063    │
+│ To go     0d 7h 37m 48s      Misc          0ms   0%    clipfrac     0.567    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0       🐡         GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 044  95%    Losses      -0.042    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.061    │
+│ Steps              1.3M      Env           0ms   0%    value        0.065    │
+│ SPS               31.3K      Copy          0ms   0%    entropy      4.383    │
+│ Epoch                41    Train          54ms   4%    old_kl       0.065    │
+│ Uptime        36s 332ms      Model        54ms   4%    kl           0.067    │
+│ To go     0d 8h 50m 58s      Misc          0ms   0%    clipfrac     0.610    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0      🐡          GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      850ms  94%    Losses      -0.045    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.048    │
+│ Steps              1.4M      Env           0ms   0%    value        0.033    │
+│ SPS               38.5K      Copy          0ms   0%    entropy      4.401    │
+│ Epoch                42    Train          49ms   5%    old_kl       0.079    │
+│ Uptime        37s 183ms      Model        49ms   5%    kl           0.079    │
+│ To go     0d 7h 12m 20s      Misc          0ms   0%    clipfrac     0.646    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0     🐡           GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      856ms  94%    Losses       0.038    │
+│ Params           494.6K      Model         0ms   0%    policy       0.033    │
+│ Steps              1.4M      Env           0ms   0%    value        0.037    │
+│ SPS               38.2K      Copy          0ms   0%    entropy      4.385    │
+│ Epoch                43    Train          54ms   5%    old_kl       0.079    │
+│ Uptime        38s 040ms      Model        54ms   5%    kl           0.078    │
+│ To go     0d 7h 15m 12s      Misc          0ms   0%    clipfrac     0.583    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0    🐡            GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      937ms  94%    Losses      -0.035    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.032    │
+│ Steps              1.4M      Env           0ms   0%    value        0.021    │
+│ SPS               34.9K      Copy          0ms   0%    entropy      4.415    │
+│ Epoch                44    Train          53ms   5%    old_kl       0.078    │
+│ Uptime        38s 978ms      Model        53ms   5%    kl           0.075    │
+│ To go     0d 7h 56m 12s      Misc          0ms   0%    clipfrac     0.571    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0   🐡             GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 031  95%    Losses      -0.084    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.108    │
+│ Steps              1.5M      Env           0ms   0%    value        0.074    │
+│ SPS               31.7K      Copy          0ms   0%    entropy      4.362    │
+│ Epoch                45    Train          54ms   4%    old_kl       0.045    │
+│ Uptime        40s 010ms      Model        54ms   4%    kl           0.047    │
+│ To go     0d 8h 44m 16s      Misc          0ms   0%    clipfrac     0.438    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0  🐡              GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 089  95%    Losses      -0.089    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.101    │
+│ Steps              1.5M      Env           0ms   0%    value        0.050    │
+│ SPS               30.1K      Copy          0ms   0%    entropy      4.394    │
+│ Epoch                46    Train          49ms   4%    old_kl       0.075    │
+│ Uptime        41s 100ms      Model        49ms   4%    kl           0.075    │
+│ To go     0d 9h 13m 27s      Misc          0ms   0%    clipfrac     0.581    │
+│                                                                              │
+│ score                         0.750   perf                          2.998    │
+│ episode_return                5.633   episode_length              250.000    │
+│ hits                          6.041   dealt                        23.943    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.355    │
+│ new_cells                     0.001   from_arch                     0.000    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0 🐡               GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      790ms  94%    Losses       2.327    │
+│ Params           494.6K      Model         0ms   0%    policy       1.589    │
+│ Steps              1.5M      Env           0ms   0%    value        1.501    │
+│ SPS               41.4K      Copy          0ms   0%    entropy      4.302    │
+│ Epoch                47    Train          49ms   5%    old_kl       0.086    │
+│ Uptime        41s 891ms      Model        49ms   5%    kl           0.085    │
+│ To go     0d 6h 41m 38s      Misc          0ms   0%    clipfrac     0.670    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0🐡                GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      910ms  93%    Losses       0.084    │
+│ Params           494.6K      Model         0ms   0%    policy       0.065    │
+│ Steps              1.6M      Env           0ms   0%    value        0.065    │
+│ SPS               36.0K      Copy          0ms   0%    entropy      4.387    │
+│ Epoch                48    Train          60ms   6%    old_kl       0.013    │
+│ Uptime        42s 802ms      Model        60ms   6%    kl           0.013    │
+│ To go     0d 7h 42m 36s      Misc          0ms   0%    clipfrac     0.211    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0               🐡 GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      856ms  89%    Losses      -0.030    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.043    │
+│ Steps              1.6M      Env           0ms   0%    value        0.051    │
+│ SPS               38.0K      Copy          0ms   0%    entropy      4.293    │
+│ Epoch                49    Train          98ms  10%    old_kl       0.005    │
+│ Uptime        43s 665ms      Model        98ms  10%    kl           0.005    │
+│ To go     0d 7h 18m 11s      Misc          0ms   0%    clipfrac     0.059    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0              🐡  GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      859ms  94%    Losses      -0.100    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.108    │
+│ Steps              1.6M      Env           0ms   0%    value        0.043    │
+│ SPS               38.1K      Copy          0ms   0%    entropy      4.339    │
+│ Epoch                50    Train          52ms   5%    old_kl       0.006    │
+│ Uptime        44s 524ms      Model        52ms   5%    kl           0.006    │
+│ To go     0d 7h 16m 27s      Misc          0ms   0%    clipfrac     0.066    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0             🐡   GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      852ms  94%    Losses       0.025    │
+│ Params           494.6K      Model         0ms   0%    policy       0.019    │
+│ Steps              1.7M      Env           0ms   0%    value        0.036    │
+│ SPS               38.4K      Copy          0ms   0%    entropy      4.279    │
+│ Epoch                51    Train          52ms   5%    old_kl       0.007    │
+│ Uptime        45s 377ms      Model        52ms   5%    kl           0.007    │
+│ To go     0d 7h 13m 10s      Misc          0ms   0%    clipfrac     0.095    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0            🐡    GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 046  95%    Losses      -0.057    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.062    │
+│ Steps              1.7M      Env           0ms   0%    value        0.035    │
+│ SPS               31.3K      Copy          0ms   0%    entropy      4.276    │
+│ Epoch                52    Train          53ms   4%    old_kl       0.012    │
+│ Uptime        46s 424ms      Model        53ms   4%    kl           0.012    │
+│ To go     0d 8h 51m 21s      Misc          0ms   0%    clipfrac     0.172    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0           🐡     GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      783ms  94%    Losses       0.088    │
+│ Params           494.6K      Model         0ms   0%    policy       0.086    │
+│ Steps              1.7M      Env           0ms   0%    value        0.029    │
+│ SPS               41.8K      Copy          0ms   0%    entropy      4.340    │
+│ Epoch                53    Train          46ms   5%    old_kl       0.023    │
+│ Uptime        47s 208ms      Model        46ms   5%    kl           0.025    │
+│ To go     0d 6h 37m 59s      Misc          0ms   0%    clipfrac     0.341    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0          🐡      GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      875ms  94%    Losses      -0.049    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.046    │
+│ Steps              1.8M      Env           0ms   0%    value        0.020    │
+│ SPS               37.4K      Copy          0ms   0%    entropy      4.298    │
+│ Epoch                54    Train          52ms   5%    old_kl       0.019    │
+│ Uptime        48s 084ms      Model        52ms   5%    kl           0.019    │
+│ To go     0d 7h 24m 41s      Misc          0ms   0%    clipfrac     0.256    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0         🐡       GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      890ms  94%    Losses      -0.053    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.066    │
+│ Steps              1.8M      Env           0ms   0%    value        0.051    │
+│ SPS               36.8K      Copy          0ms   0%    entropy      4.270    │
+│ Epoch                55    Train          53ms   5%    old_kl       0.025    │
+│ Uptime        48s 975ms      Model        53ms   5%    kl           0.026    │
+│ To go     0d 7h 32m 25s      Misc          0ms   0%    clipfrac     0.336    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0        🐡        GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 063  95%    Losses      -0.113    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.131    │
+│ Steps              1.8M      Env           0ms   0%    value        0.061    │
+│ SPS               30.8K      Copy          0ms   0%    entropy      4.210    │
+│ Epoch                56    Train          54ms   4%    old_kl       0.038    │
+│ Uptime        50s 039ms      Model        54ms   4%    kl           0.039    │
+│ To go      0d 9h 0m 13s      Misc          0ms   0%    clipfrac     0.430    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0       🐡         GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      862ms  94%    Losses      -0.035    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.047    │
+│ Steps              1.9M      Env           0ms   0%    value        0.051    │
+│ SPS               38.0K      Copy          0ms   0%    entropy      4.263    │
+│ Epoch                57    Train          49ms   5%    old_kl       0.042    │
+│ Uptime        50s 901ms      Model        49ms   5%    kl           0.041    │
+│ To go     0d 7h 17m 52s      Misc          0ms   0%    clipfrac     0.455    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0      🐡          GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      895ms  94%    Losses      -0.045    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.060    │
+│ Steps              1.9M      Env           0ms   0%    value        0.056    │
+│ SPS               36.6K      Copy          0ms   0%    entropy      4.223    │
+│ Epoch                58    Train          53ms   5%    old_kl       0.059    │
+│ Uptime        51s 797ms      Model        53ms   5%    kl           0.057    │
+│ To go     0d 7h 34m 49s      Misc          0ms   0%    clipfrac     0.517    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0     🐡           GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      914ms  94%    Losses      -0.021    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.027    │
+│ Steps              1.9M      Env           0ms   0%    value        0.038    │
+│ SPS               35.8K      Copy          0ms   0%    entropy      4.255    │
+│ Epoch                59    Train          54ms   5%    old_kl       0.063    │
+│ Uptime        52s 712ms      Model        53ms   5%    kl           0.066    │
+│ To go     0d 7h 44m 24s      Misc          0ms   0%    clipfrac     0.564    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0    🐡            GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate     1s 059  92%    Losses      -0.104    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.125    │
+│ Steps              2.0M      Env           0ms   0%    value        0.066    │
+│ SPS               30.9K      Copy          0ms   0%    entropy      4.218    │
+│ Epoch                60    Train          90ms   7%    old_kl       0.059    │
+│ Uptime        53s 772ms      Model        90ms   7%    kl           0.060    │
+│ To go      0d 8h 58m 1s      Misc          0ms   0%    clipfrac     0.525    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0   🐡             GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      920ms  94%    Losses      -0.089    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.121    │
+│ Steps              2.0M      Env           0ms   0%    value        0.089    │
+│ SPS               35.6K      Copy          0ms   0%    entropy      4.142    │
+│ Epoch                61    Train          53ms   5%    old_kl       0.050    │
+│ Uptime        54s 693ms      Model        53ms   5%    kl           0.049    │
+│ To go     0d 7h 47m 14s      Misc          0ms   0%    clipfrac     0.467    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0  🐡              GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      915ms  94%    Losses      -0.127    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.160    │
+│ Steps              2.0M      Env           0ms   0%    value        0.091    │
+│ SPS               35.8K      Copy          0ms   0%    entropy      4.149    │
+│ Epoch                62    Train          54ms   5%    old_kl       0.051    │
+│ Uptime        55s 608ms      Model        54ms   5%    kl           0.054    │
+│ To go     0d 7h 44m 43s      Misc          0ms   0%    clipfrac     0.461    │
+│                                                                              │
+│ score                         0.883   perf                          3.533    │
+│ episode_return                6.869   episode_length              250.000    │
+│ hits                          6.336   dealt                        24.964    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.342    │
+│ new_cells                     0.009   from_arch                     0.000    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0 🐡               GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      977ms  95%    Losses       2.155    │
+│ Params           494.6K      Model         0ms   0%    policy       1.309    │
+│ Steps              2.1M      Env           0ms   0%    value        1.716    │
+│ SPS               33.5K      Copy          0ms   0%    entropy      4.047    │
+│ Epoch                63    Train          49ms   4%    old_kl       0.094    │
+│ Uptime        56s 586ms      Model        49ms   4%    kl           0.095    │
+│ To go     0d 8h 16m 29s      Misc          0ms   0%    clipfrac     0.695    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0🐡                GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      766ms  94%    Losses      -0.034    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.050    │
+│ Steps              2.1M      Env           0ms   0%    value        0.058    │
+│ SPS               42.8K      Copy          0ms   0%    entropy      4.219    │
+│ Epoch                64    Train          46ms   5%    old_kl       0.016    │
+│ Uptime        57s 353ms      Model        46ms   5%    kl           0.015    │
+│ To go     0d 6h 28m 56s      Misc          0ms   0%    clipfrac     0.224    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0               🐡 GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      829ms  94%    Losses       0.032    │
+│ Params           494.6K      Model         0ms   0%    policy       0.029    │
+│ Steps              2.1M      Env           0ms   0%    value        0.031    │
+│ SPS               39.5K      Copy          0ms   0%    entropy      4.098    │
+│ Epoch                65    Train          51ms   5%    old_kl       0.012    │
+│ Uptime        58s 183ms      Model        51ms   5%    kl           0.012    │
+│ To go      0d 7h 1m 16s      Misc          0ms   0%    clipfrac     0.180    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ PufferLib 5.0              🐡  GPU: 100%   VRAM:  19.4/24G    RAM:  2.3G     │
+│                                                                              │
+│ Env           hellstone    Evaluate      860ms  94%    Losses      -0.100    │
+│ Params           494.6K      Model         0ms   0%    policy      -0.111    │
+│ Steps              2.2M      Env           0ms   0%    value        0.047    │
+│ SPS               38.1K      Copy          0ms   0%    entropy      4.081    │
+│ Epoch                66    Train          52ms   5%    old_kl       0.013    │
+│ Uptime        59s 043ms      Model        51ms   5%    kl           0.013    │
+│ To go     0d 7h 16m 48s      Misc          0ms   0%    clipfrac     0.165    │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+TIME_BUDGET: 61.019 s wall, 2195456 agent steps, 35980 steps/s, 67 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/arch3/s300_off/ck/hellstone/1792050830016/0000000002195456.bin
+fg_env: 2228224 steps, 8192 episodes, 4798 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 119 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+fg_env: shared tree unchanged

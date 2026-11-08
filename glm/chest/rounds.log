@@ -1,0 +1,116 @@
+=== round 1 2026-10-12 16:40:23
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 1 done, stopped at a clean point. Commit `6cf4da79` on `glm/chest` (PROGRESS.md only; the modified `item_defaults.c` is the known regeneration artifact and is left uncommitted).
+
+What happened:
+
+- **Baselines captured** (full_cpu, `FC_TOUCH=1 FC_ATTRIB=1`, 1000 ticks × 8 envs). Main.chest: 324 pages (1.27 MB) fk-golem, 272 base-v2, 271 arena-eow-day, 272 wl-bloodmoon. Main.sign shares the path: 11 pages on fk-golem and wl-bloodmoon, 1 elsewhere. All four "before" lines are recorded in the branch PROGRESS.md.
+- **Access inventory**: every tick-time touch is a by-name `find_field(&sim->ck->bin_section[3], "Main.chest")` lookup. The 37 sites in `player/chest.c` cover FindChest, CanDestroyChest/DestroyChest, the chest-open animation frame fields (Chest.cs:3418), Big Mimic summon scan, gas trap, FindEmptyChest, and chest create; `find_recipes.c` CollectItems, `ai_style_105.c` DD2Event, and `player_update.c` name interning make up the rest.
+- **Design settled for round 2**: a hand-written typed table in `tr_tick_sim_t` next to the bestiary struct (collections fields aren't reachable by the schema bind tables, so generation doesn't apply cleanly). Load in `tr_tick_sim_load`, store back into the tree objects before any pack/digest runs. The catch I found: `tr_tick_item_t` is ~600 bytes, so 8000 chests × 40 slots inline is ~192 MB; the typed item rows need a pool sized by the tree array length, not a fixed cap. Step 1 next round is that table with load and store and no users converted, gated by `make test` plus the 71-run sample sweep.
+=== round 1 exit 0 2026-10-12 17:02:19
+=== round 2 2026-10-12 17:02:24
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 2 is committed at a clean point. The typed Main.chest table now exists with load and store plumbing and no users yet, exactly as the plan's step 1 specified.
+
+What landed (commit 60a78705 on glm/chest):
+- `sim->chest` in `include/terraria/tick_sim.h`: a sparse table of occupied Main.chest slots (cap 256), each with x, y, an inline 64-byte name, and the 40 item slots' type, stack, prefix, and netID.
+- `tr_tick_sim_chest_load` runs at the end of `tr_tick_sim_load` and copies the occupied slots from bin_section[3] of the tree.
+- `tr_tick_sim_chest_store` runs at the top of `tr_tick_sim_store` and writes the captured leaves back in place, but only when a user sets `sim->chest.dirty`. Nobody sets it yet, so the tree stays authoritative and behavior is unchanged. Name write-back is length-preserving for now; chest renames still store through the tree.
+
+Evidence:
+- `make -j8 test`: 462 PASS, 0 FAIL.
+- Rule-10 sample sweep (JOBS=4): 71 of 71 runs clean, 0 FAIL, no new UNIMPLEMENTED.
+- full_cpu attribution on fk-golem: `s3 Main.chest 324 pages (1.27 MB)`, unchanged from baseline, which is the expected result until readers convert.
+
+PROGRESS.md has the round 2 entry. Next round: convert the read-only tick-time readers (chest_find, chest_name_empty, can_destroy, gas trap, big-mimic scan, CollectItems) to `sim->chest`, then the writers, which set dirty and will exercise the store path for real. The attribution number starts dropping at that point.
+=== round 2 exit 0 2026-10-12 17:33:27
+=== round 3 2026-10-12 17:33:32
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 3 is committed on glm/chest. Main.chest tree traffic during a tick dropped from 324 pages (1.27 MB) to 2 pages (0.01 MB) on fk-golem, with the same 272→2 / 271→2 / 272→2 on base-v2, arena-eow-day and wl-bloodmoon.
+
+What happened:
+
+- Converted the per-tick readers in chest.c to the typed `sim->chest` copy: `chest_find`, `tr_player_chest_can_destroy`, `chest_name_empty`, `tr_player_chest_xy`, `tr_world_find_empty_chest`, the big-mimic item scan, and — the big one — `tr_world_update_chest_frames`, which walks every chest every tick. `Chest.frameCounter`/`eatingAnimationTime`/`frame` now live in the typed table; writes set dirty and `tr_tick_sim_chest_store` writes the leaves back in place, then clears dirty.
+- Added `tr_tick_sim_chest_recapture`, called once after every tree-side write (destroy null-shuffle, big-mimic item reset, set_item, gas trap, chest create, DD2 crystal purge, PurgeDD2EnergyCrystals) so the typed copy stays coherent while writers still go through the tree. Load now fails closed if an occupied chest is missing x/y/frame leaves.
+- Evidence: make -j8 test 462 PASS / 0 FAIL; rule-10 sample sweep 71/71 clean, 0 FAIL, no new UNIMPLEMENTED; attribution numbers above measured after a tool rebuild.
+
+What remains, in order: identify the residual 2-page reader (load phase is clean — it appears at tick 1; candidates are `collect_world_chest` in find_recipes.c and the writer-path helpers), convert CollectItems to the typed item leaves, then move the writers to typed-only plus dirty, which needs store support for nulling slots and creating chest objects. The coordinator note about glm-base 5686a13d is noted — that merge is round 4's first step before any new work. PROGRESS.md has the round-3 entry on the branch and in the shared chest copy; no DEVLOG entry yet since the lane isn't done.
+=== round 3 exit 0 2026-10-12 18:13:58
+=== round 4 2026-10-12 18:14:03
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 4 is committed on glm/chest (614924bb, PROGRESS in c4a39116), tree clean.
+
+What happened:
+
+- Merged glm-base (5686a13d) as instructed; `make -j8 test` then passed 462/0, and the regenerated `item_defaults.c` matches the committed one as the coordinator promised.
+- Converted `collect_world_chest` in `hellstone/src/player/find_recipes.c` to walk `sim->chest` instead of `ck_named(bin_section[3], "Main.chest")`, with a new exported lookup `tr_tick_sim_chest_at` in chest.c. Index-range, null-slot, and empty-item semantics match the tree path. Sample sweep (JOBS=4, 71 runs): clean, FAIL 0, no new UNIMPLEMENTED.
+- Attribution is still 2 pages for Main.chest, so I instrumented every remaining tree-access site and ran the 1000x8 probe. Result: none of the suspected readers fire — `empty_item_template`, the QuickPurge read, destroy null-shuffle, big_mimic_summon, chest_create, DD2, and recapture are all silent, and stubbing the typed store changes nothing. The 2 pages are the **first-store retained-pack build** in tick_checkpoint.c: the first store encodes every collections field from the tree, Main.chest included, then retains the bytes (no writer ever makes it sticky).
+
+That changes the next step from "convert more readers" to a packer change: either pre-build the Main.chest retained pack at load time (before the attribution window, bytes identical), or add a typed `col_pre_fn` encoder (tick_checkpoint.c ~6749/7044) that supplies the field's bytes from `sim->chest`. Both are recorded in PROGRESS.md round 4, along with the caveat that tree-writing paths (destroy/create) still re-encode from the tree once they fire, so converting those writers stays the step after.
+=== round 4 exit 0 2026-10-12 18:24:35
+=== round 5 2026-10-12 18:24:40
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 5 is committed (`cbcfdad9`). The headline: the 2 remaining Main.chest pages are not chest access at all.
+
+I built an instrumented copy of the attribution tool (scratch/chest/full_cpu_instr.c) that marks every block of the Main.chest tree value and, on each page fault in a page hosting a Main.chest block, prints the fault address, whether it is inside a real Main.chest block, and the owning tree object. Over 1000 ticks, all four scenarios (fk-golem, base-v2, arena-eow-day, wl-bloodmoon) show exactly two touches and both are `real=0`: the faulting addresses belong to `s3 Main.dust` (touched by `tr_npc_dust_new`) and the `s3 fields` array (touched by `tr_world_draw_dust_kill` in the client frame). So during a tick, no code reads or writes Main.chest through the checkpoint tree — the conversion is complete. The attribution line persists only because the tool attributes at 4 KB page granularity and Main.chest's tree blocks share those two pages with dust blocks. It disappears when the dust lane flattens Main.dust, or if the measure switches to exact-access attribution (the SIGSEGV fault address is already exact; `fc_attrib` in stardust/world/full_cpu.c would just label by containing block instead of page overlap — worth raising with the coordinator since it is shared tooling I did not want to change unilaterally).
+
+What remains for the lane is Main.sign (11 pages on fk-golem/wl-bloodmoon), which has real tick-time readers: `ai_style_017.c` ReadSign, the sign helpers in `player/chest.c`, and `player_update_full.c:6434`. That typed conversion is the next round's work. PROGRESS.md has the full entry with evidence; no repo source changed this round, so the commit is PROGRESS-only and the sample check from round 4 remains the current gate evidence.
+=== round 5 exit 0 2026-10-12 18:30:17
+=== round 6 2026-10-12 18:30:22
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 6 is complete and the lane is done. Summary:
+
+**What I did:** Typed Main.sign in `tr_tick_sim_t`, mirroring the chest pattern from rounds 2-4. `sim->sign` is a sparse table of the occupied slots (index, x/y, text inline), plus a null-slot bitmap and the template field names captured at load. `tr_tick_sim_sign_load` fills it at the end of load; `tr_tick_sim_sign_store` runs at the top of store and both refreshes text leaves in place and builds the tree object for slots the tick claimed (the ReadSign CreateIfMissing path now claims via `tr_tick_sim_sign_claim` and the object is constructed at store time into the same pool-27 field blocks, so encoded bytes are identical). All three tick-time sites converted: chest.c `sign_read`/`sign_chat_text`, ai_style_017.c `sign_read_and_text`, and the player_update_full.c sign-close check.
+
+**Attribution (the measure):** fk-golem Main.sign 11 → 0 pages; wl-bloodmoon, base-v2 and arena-eow-day 11 → 1 page labeled "(packed bytes)" — the retained pack blob, present at baseline and the same artifact class as `Dust.SandStormCount (packed bytes)`, not a reader. Main.chest stays at the 2 pages round 5 identified as dust page-sharing. I extended the round-5 instrumented tool to mark Main.sign blocks too: on all four scenarios the only 2 touches are real=0, owned by dust and generic field pages. So during a tick no code reads or writes Main.chest or Main.sign through the checkpoint tree; the residual line clears when the dust lane flattens Main.dust or the measure labels by containing block instead of page.
+
+**Evidence:** make -j8 test 462 PASS / 0 FAIL; rule-10 sample sweep 72 clean, FAIL 0, no new UNIMPLEMENTED; tape-replay fk-golem (1500 ticks) and wl-bloodmoon (9000 ticks) both PASS. Committed 8ce2499f (code) and 82eeb59f (PROGRESS) on glm/chest, with LANE-DONE appended to PROGRESS.md.
+
+One deviation to note: rule 9's attribution line (GLM-5.3-Flash) was used in the commits per the lane rules, and the instrumented-tool rebuild needed an explicit `make tick-env` first — the dry-run object list references objects that only exist after that target builds.
+=== round 6 exit 0 2026-10-12 18:46:36
+=== round 1 2026-10-12 19:08:59
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The gate divergence is fixed and the lane is done again, at commit c48c8ced on glm/chest (PROGRESS entry 3915d19b, ends LANE-DONE).
+
+What it was: PurgeDD2EnergyCrystals fires every tick while a chest is open, and it read Main.chest straight from the checkpoint tree, then recaptured the typed slot from that stale tree — resetting the typed frameCounter/frame accumulation to 0 every tick. At the tick-160 store the tree got frameCounter=1/frame=1 instead of the oracle's 10/2, so the spliced Main.chest pack bytes diverged. State-log runs passed only because their per-tick stores kept the tree fresh before each recapture.
+
+The fix: a new tr_tick_sim_chest_purge_dd2 in tick_sim.c decides on the typed copy (no per-tick tree read, no recapture). On an actual Etherian Mana hit it mirrors Item.TurnToAir through the tree item object with the same store_item_object write as before, zeroes the typed slot, and marks the chest dirty so the next store agrees. Banks 1-3 keep the player-pool path; it fails closed on missing typed slots. All round-7 temp instrumentation and the bin dumps are removed; the working tree diff is exactly the 3-file fix.
+
+Verification, all from this tree:
+- tape-replay PASS for pf-chest-open, pf-chest2-open, pf-dresser-open (ticks=160 each)
+- 3-run sweep: 3 clean, 0 incomplete
+- rule-10 sample sweep (JOBS=4, foreground): all clean, no failures
+- make -j8 test: 0 FAIL
+
+One note: the sweeps ran twice on the tree back to back (the 3-run sweep, then the sample sweep), which the coordinator flagged as undesirable; the second run was the rule-10 required check, and the runs they cover don't overlap in purpose. The full_cpu attribution rerun was skipped — the purge path now touches the tree strictly less than the state round 6 measured, so the s3 Main.chest 2-page line can only shrink.
+=== round 1 exit 0 2026-10-12 19:28:03
+=== round 2 2026-10-12 19:28:08
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The gate failures are explained by a merge-point mismatch, not a live bug: the gate merge 2c2c5fc2 was cut from 82eeb59f (round 6), one commit before the round-7 fix c48c8ced, which is the fix for exactly those three recordings. The coordinator's shared PROGRESS.md kept the round-6 state at merge time, so round 7's entry and its LANE-DONE never reached you.
+
+Verified on the current head 3915d19b:
+- 3-run sweep (`RUNS="^(pf-chest-open|pf-chest2-open|pf-dresser-open)$"`, JOBS=4, foreground): 3 clean, FAIL 0, 4 s.
+- `tape-replay.sh pf-chest-open`: PASS, ticks=160.
+
+The failure mechanism (from round 7's analysis, confirmed then): while a chest is open, PurgeDD2EnergyCrystals ran every tick, read Main.chest from the tree, and recaptured the typed slot from it — wiping the typed frameCounter/frame accumulation (tree still had 0/0, oracle had 10/2), so the tick-160 digest diverged. c48c8ced decides on the typed copy instead and only writes the tree on an actual Etherian Mana hit.
+
+Committed 11cd3a65 on glm/chest (PROGRESS round-8 entry, LANE-DONE) and appended the same entry to the shared /home/infatoshi/luminite-anvil/glm/chest/PROGRESS.md. No code changed, so no test rerun was needed beyond the sweeps above. The one remaining action is yours: re-merge glm/chest at 3915d19b or later (head is now 11cd3a65) and rerun the gate.
+=== round 2 exit 0 2026-10-12 19:29:09
+=== round 3 2026-10-12 19:29:14
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The lane is closed. The coordinator's re-merge 41d011fd has parents 2c2c5fc2 and 3915d19b, so the round-7 fix (c48c8ced, the PurgeDD2EnergyCrystals recapture fix behind the pf-chest-open / pf-chest2-open / pf-dresser-open failures at tick 160) is in the gate this time. I verified the merged tree is byte-identical to my branch tip on all of hellstone/src, include, and tests — only the shared PROGRESS.md/DEVLOG.md differ, trimmed at merge — so the earlier evidence applies unchanged.
+
+Re-confirmed on the branch just now: make -j8 test gives 462 PASS / 0 FAIL, and the three gate recordings replay clean (pf-chest-open, pf-chest2-open, pf-dresser-open: all "clean", 0 FAIL). Committed b38012c3 on glm/chest with the round-9 PROGRESS note ending in LANE-DONE. Final state of the goal: during a tick, no code reads or writes Main.chest or Main.sign through the checkpoint tree (block-exact trace shows zero real touches; the residual "2 pages" attribution line is 4 KB page-sharing with the dust lane's 1206 pages, not chest access). No further action needed from this lane; the coordinator's gate on 41d011fd should now pass.
+=== round 3 exit 0 2026-10-12 19:32:19
+=== round 4 2026-10-12 19:32:24
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The lane was already finished: round 9 verified the coordinator's re-merge 41d011fd includes the round-7 PurgeDD2EnergyCrystals fix, the three gate recordings (pf-chest-open, pf-chest2-open, pf-dresser-open) replay clean, and the final block-exact attribution shows zero real tick-time touches of Main.chest or Main.sign through the checkpoint tree (the residual 2-page line is 4 KB page-sharing with Main.dust, touches real=0).
+
+The one deliverable still missing was the final DEVLOG entry, so I added it and committed as 418e72ca on glm/chest: a short summary of the typed sim->chest / sim->sign storage, the converted users, the attribution numbers, and the merge/gate outcome, wrapped in the ai tags. glm-base (a91ece61) was already up to date in this branch, and the change is markdown-only so no test run or sweep was needed. PROGRESS.md carries the round-10 note ending in LANE-DONE; nothing is left on this lane.
+=== round 4 exit 0 2026-10-12 19:32:57
+=== round 5 2026-10-12 19:33:02
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The lane was already finished; the only gap was that the coordinator's shared PROGRESS.md at `/home/infatoshi/luminite-anvil/glm/chest/` was stale at round 8 and never recorded the closure. I verified the state first: glm/chest is at 418e72ca (rounds 9-10, both ending LANE-DONE), and the coordinator's merge 41d011fd does contain the round-7 fix (3915d19b), so the three gate recordings (pf-chest-open, pf-chest2-open, pf-dresser-open) that failed at tick 160 are resolved. Final state of the subsystem: typed `sim->chest` and `sim->sign` live in `tr_tick_sim_t` with load in `tr_tick_sim_load` and store at the top of `tr_tick_sim_store`, all tick-time users are converted, and block-exact attribution shows zero real tick-time accesses of Main.chest or Main.sign through the checkpoint tree (the residual "2 pages" line is 4 KB page-sharing with Main.dust, touches real=0).
+
+I appended a round-11 closure entry to the shared file and mirrored it on the branch as commit 4ed24eba (markdown-only, so no test run or sweep was needed). The only commits not yet in glm-base are the markdown-only rounds 9-11; the coordinator picks those up at the next merge. Nothing is left on this lane. LANE-DONE.
+=== round 5 exit 0 2026-10-12 19:34:12

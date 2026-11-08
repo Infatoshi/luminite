@@ -1,0 +1,34 @@
+You are implementation worker tile_closure for Luminite world generation pass 23.
+
+Work only in this cwd:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/snapshots/tile_closure
+
+Base commit: 3d1202eaef4c2bdd10e3b855eb2c3109cc927b1c
+
+Goal:
+Close and test the shared C tile semantics that MarbleBiome.PlaceSlab needs. Focus on ResetToType with ore preservation, TileFrame with neighbors, SquareWallFrame, Tile.SmoothSlope, SolidTile, SolidOrSlopedTile, and PlaceTight. Match Terraria 1.4.4.9 standard world generation.
+
+Authoritative oracle source is read-only under:
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria
+
+Marble caller:
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria/GameContent/Biomes/MarbleBiome.cs
+
+Authoritative fixtures are read-only:
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024
+
+You may edit only these existing files:
+hellstone/include/terraria/worldgen_tile_core.h
+hellstone/src/worldgen/worldgen_tile_core.c
+hellstone/tests/worldgen_tile_core_test.c
+
+If the test file does not exist, create it at that exact path. Do not edit any other file. Do not edit the Makefile, pass driver, pass 23 files, schema files, or project markdown. Do not write to the canonical tree. Do not allocate memory in a tile operation.
+
+First map each MarbleBiome.PlaceSlab call to existing C behavior. Add only missing behavior. Avoid broad rewrites. Preserve RNG draw order and fail closed on unsupported tile types. Add focused tests for every changed branch. Build the focused test with a direct cc command if the Makefile has no target. Run the existing baseline after the focused test:
+make -C hellstone accept-fast ACCEPT_CONF=/home/infatoshi/dev/luminite/out/hellstone/accept/pass022-standard.conf
+
+Write the final machine-readable result to:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/results/tile_closure.json
+
+The JSON must contain: status, summary, oracle_mapping, files_changed, tests, exact_semantics_closed, remaining_gaps, and commit. Commit your allowed files in your snapshot. Stop after one coherent implementation and test cycle.

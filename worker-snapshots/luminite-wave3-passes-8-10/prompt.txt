@@ -1,0 +1,30 @@
+Implement registered world-generation passes 8 through 10 in Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-passes-8-10.
+Canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs, registered passes "Rocks In Dirt", "Dirt In Rocks", and "Clay" around lines 6857-6940.
+The complete TileRunner owner is already present in this lane. Use it. Do not duplicate it.
+
+Allowed files:
+- hellstone/include/terraria/worldgen_pass_008_rocks_in_dirt.h
+- hellstone/src/worldgen/pass_008_rocks_in_dirt.c
+- hellstone/include/terraria/worldgen_pass_009_dirt_in_rocks.h
+- hellstone/src/worldgen/pass_009_dirt_in_rocks.c
+- hellstone/include/terraria/worldgen_pass_010_clay.h
+- hellstone/src/worldgen/pass_010_clay.c
+- hellstone/tests/worldgen_passes_008_010_test.c
+
+Do not edit the Makefile, pass driver, other owners, schemas, or project markdown. The integrator will add build hooks.
+
+Requirements:
+- Implement each pass as a separate tr_worldgen_sim_t owner.
+- Match C# integer overflow context, floating-point casts, loop bounds, scan order, branch order, and every TileRunner argument exactly.
+- Match all genRand calls, arguments, order, and short-circuit behavior exactly.
+- Implement the remix branches exactly.
+- Validate all required bound state before the first mutation or RNG draw. Fail closed when a required C# range is invalid.
+- Use no heap allocation.
+
+Tests must load the real b008, b009, b010, and b011 checkpoint fixtures. Prove b008 to b009, b009 to b010, and b010 to b011 exact tiles, state, genRand draw count/state, and mainRand draw count/state. Also test remix control flow with focused deterministic fixtures, error atomicity, repeated determinism, and every RNG range.
+
+Run direct -Werror, the focused test, the full lane tests, ASan+UBSan with halt_on_error, and allocator import audit. Write evidence to /home/infatoshi/dev/luminite-wave3-passes-8-10/out/grok/result.json with source hashes and exact boundary results. Oracle RNG transcript comparison remains unavailable. Do not claim it.
+
+You are not done until every gate passes. Print only changed files and results.

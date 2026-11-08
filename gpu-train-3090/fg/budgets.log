@@ -1,0 +1,79 @@
+== eval random 13:37:05 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s1_1s 13:37:06 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 1.593 s wall, 32768 agent steps, 20569 steps/s, 1 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s1_1s/ck/hellstone/1792006626812/0000000000032768.bin
+fg_env: 65536 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+== eval s1_1s 13:37:22 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s1_10s 13:37:24 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 10.178 s wall, 393216 agent steps, 38634 steps/s, 12 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s1_10s/ck/hellstone/1792006644194/0000000000393216.bin
+fg_env: 425984 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ SPS               39.9K      Copy          0ms   0%    entropy      4.649    │
+== eval s1_10s 13:37:48 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s1_60s 13:37:50 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 60.415 s wall, 2424832 agent steps, 40136 steps/s, 74 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s1_60s/ck/hellstone/1792006670128/0000000002424832.bin
+fg_env: 2457600 steps, 8192 episodes, 2295 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ SPS               40.5K      Copy          0ms   0%    entropy      4.576    │
+== eval s1_60s 13:39:04 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s2_1s 13:39:05 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 1.582 s wall, 32768 agent steps, 20717 steps/s, 1 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s2_1s/ck/hellstone/1792006745937/0000000000032768.bin
+fg_env: 65536 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+== eval s2_1s 13:39:21 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s2_10s 13:39:22 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 10.203 s wall, 393216 agent steps, 38541 steps/s, 12 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s2_10s/ck/hellstone/1792006762825/0000000000393216.bin
+fg_env: 425984 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ SPS               39.6K      Copy          0ms   0%    entropy      4.626    │
+== eval s2_10s 13:39:46 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== train s2_60s 13:39:48 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 60.224 s wall, 2457600 agent steps, 40807 steps/s, 75 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s2_60s/ck/hellstone/1792006788514/0000000002457600.bin
+fg_env: 2490368 steps, 8192 episodes, 2041 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ SPS               41.0K      Copy          0ms   0%    entropy      4.560    │
+== eval s2_60s 13:41:02 gpu: 
+fg_env: 1 worlds, 3564 MB of 24176 MB device memory used after setup, 1856 B per world state
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== env only 13:41:04 gpu: 
+fg_env: 2048 worlds, 17708 MB of 24176 MB device memory used after setup, 1856 B per world state
+2048 worlds x 300 steps x 4 ticks: 14350.1 ms, 42815 steps/s, 171260 world-ticks/s
+episodes 2048: kills/episode 0.225, kills per 1000 steps 0.900, return 3.025, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 1.30
+fg_env: 614400 steps, 2048 episodes, 461 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+pass 1: 2048 envs, 614400 env-ticks in 2948.1 ms (208402 env-ticks/s)
+ran all 300 ticks: 2048 envs
+pass 1: 2560 envs, 768000 env-ticks in 3193.3 ms (240504 env-ticks/s)
+ran all 300 ticks: 2560 envs
+BUDGETSDONE 13:42:07

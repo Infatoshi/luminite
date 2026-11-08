@@ -1,0 +1,73 @@
+== eval random 13:42:16 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.216797 perf=0.867188 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 444 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.483   dealt                        18.368    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.277    │
+fg_env: 524288 steps, 2048 episodes, 444 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval untrained 13:42:42 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.215820 perf=0.863281 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 442 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.480   dealt                        18.434    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.334    │
+fg_env: 524288 steps, 2048 episodes, 442 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s1_1s 13:43:08 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.219727 perf=0.878906 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 450 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.515   dealt                        18.571    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.302    │
+fg_env: 524288 steps, 2048 episodes, 450 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s1_10s 13:43:34 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.244141 perf=0.976562 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 500 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.634   dealt                        18.953    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.316    │
+fg_env: 524288 steps, 2048 episodes, 500 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s1_60s 13:44:00 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.410156 perf=1.640625 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 840 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          5.263   dealt                        21.329    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.324    │
+fg_env: 524288 steps, 2048 episodes, 840 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s2_1s 13:44:26 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.178711 perf=0.714844 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 366 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.190   dealt                        17.237    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.329    │
+fg_env: 524288 steps, 2048 episodes, 366 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s2_10s 13:44:52 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.196777 perf=0.787109 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 403 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          4.423   dealt                        18.125    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.318    │
+fg_env: 524288 steps, 2048 episodes, 403 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== eval s2_60s 13:45:18 gpu: 
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+CUDA_EVAL env=hellstone score=0.392578 perf=1.570312 games=2048 params=494592
+fg_env: 524288 steps, 2048 episodes, 804 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+│ hits                          5.199   dealt                        21.060    │
+│ err_rate                      0.000   cold_rate                     0.000    │
+│ died                          0.000   spawns                        1.363    │
+fg_env: 524288 steps, 2048 episodes, 804 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+EVALSDONE 13:45:44

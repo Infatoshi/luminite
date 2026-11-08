@@ -1,0 +1,19 @@
+built ../../out/world/fg_bench
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 7 s
+== archive 0 slots, random actions, 2048 worlds x 1000 steps
+fg_env: 2048 worlds, 19013 MB of 24176 MB device memory used after setup, 1864 B per world state
+2048 worlds x 1000 steps x 4 ticks: 56059.5 ms, 36533 steps/s, 146131 world-ticks/s
+episodes 8192: kills/episode 0.233, kills per 1000 steps 0.933, return 3.036, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 1.33, new cells 0.016, from archive 0.000
+fg_env: 2048000 steps, 8192 episodes, 1911 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 128 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: shared tree unchanged
+== archive 256 slots, random actions, 2048 worlds x 1000 steps
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+fg_env: 2048 worlds, 20891 MB of 24176 MB device memory used after setup, 1864 B per world state
+2048 worlds x 1000 steps x 4 ticks: 99732.8 ms, 20535 steps/s, 82139 world-ticks/s
+episodes 8253: kills/episode 0.292, kills per 1000 steps 1.243, return 2.990, length 241.2, error rate 0.0022 (cold 0.0022), died 0.0632, spawns 1.26, new cells 0.053, from archive 0.376
+fg_env: 2048000 steps, 8253 episodes, 2409 kills; episodes ended by error 18 (cold 18, fail-closed 0), died 522
+fg_env: cells 457 reached (0 visits found the table full); archive saves 457 (0 did not fit, 201 replaced a slot), episodes from the archive 4098 (0 restores failed)
+fg_env: cold       18 episodes  site 424937898 tr_worldgen_kill_tile_basic (host call fflush)
+fg_env: shared tree unchanged
+ARCH1DONE

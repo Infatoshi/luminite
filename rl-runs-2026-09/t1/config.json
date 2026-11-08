@@ -1,0 +1,17 @@
+{
+ "run": "runs/t1",
+ "binary": "../../out/hellstone/tick_env",
+ "envs": 32,
+ "steps": 128,
+ "total": 2000000.0,
+ "reward": "combat_v1",
+ "lr": 0.0003,
+ "gamma": 0.995,
+ "lam": 0.95,
+ "epochs": 4,
+ "minibatches": 4,
+ "ent": 0.01,
+ "max_steps": 2048,
+ "gpu": 3,
+ "seed": 1
+}

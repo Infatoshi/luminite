@@ -1,0 +1,26 @@
+Audit the remaining full TileRunner gap for Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-tile-audit.
+Treat all source as read-only. Write only /home/infatoshi/dev/luminite-wave3-tile-audit/out/grok/tile-runner-gap.json.
+
+Compare these exact sources line by line:
+- Oracle: /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs, method TileRunner around lines 56730-57080.
+- Native: hellstone/src/worldgen/terrain_runners.c and hellstone/include/terraria/worldgen_terrain_runners.h.
+- Native tile rules, world state, RNG, numeric, and query APIs under hellstone/include/terraria and hellstone/src/worldgen.
+- Canonical briefs BT-OWN-TILE-RUNNER and the carving TileRunner owner in /home/infatoshi/dev/luminite/out/cs/grok-worldgen-briefs/20260826.
+
+Produce a machine-readable JSON report with:
+- Every oracle branch in execution order.
+- Whether current C matches, partially matches, or omits it.
+- Exact native file and line evidence.
+- Required wall-core API calls.
+- Required state fields and whether each is already bound.
+- Required tile-set/query helpers and whether each exists.
+- Every RNG draw site in exact order and its current C site ID or missing status.
+- Numeric conversion risks.
+- A minimal edit allowlist for the implementation lane.
+- A synthetic mode-test matrix that covers every branch.
+- Pass IDs unblocked by a complete implementation.
+- Any blocker that cannot be solved inside terrain_runners.c, its header, and tests after the wall core lands.
+
+Do not change source. Do not claim parity. Validate that the JSON parses with jq. At the end, print only the report path and the blocker count.

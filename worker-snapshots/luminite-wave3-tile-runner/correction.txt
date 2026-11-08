@@ -1,0 +1,19 @@
+Correct the independent TileRunner review blockers in /home/infatoshi/dev/luminite-wave3-tile-runner.
+
+Read the current worker result first. Edit only:
+- hellstone/include/terraria/worldgen_terrain_runners.h if required
+- hellstone/src/worldgen/terrain_runners.c
+- hellstone/tests/worldgen_terrain_runners_test.c
+- out/grok/result.json
+
+Required corrections:
+1. After require_runner and before any RNG or mutation, reject every positive type >= TR_TILE_ID_COUNT with TR_WG_ERR_INVAL. Keep all negative types valid carve requests. Do not range-check ignore_tile_type.
+2. Make liquid_lava(false) match Tile.lava(false). Clear bit 0 of the two-bit liquid type. Preserve bit 1, skip bits, and checking bits. A shimmer liquid type 3 must become honey type 2. The true path still sets the liquid type to exactly 1.
+3. Propagate every tr_worldgen_place_wall error. Do not report success after any mud, marble, or granite wall helper failure.
+4. Audit test ownership. Fix any stale-pointer, double-free, leak, or shallow-copy error in test_full_fail_closed_atomicity. Each allocated world must free its own original pointers exactly once.
+
+Add focused tests for the positive type boundary, invalid positive type atomicity over all 15-byte tile records and both RNG streams, shimmer-to-honey lava(false) in addTile and type59 cleanup, and the corrected test ownership. Keep all branch and RNG tests.
+
+Re-run direct C11 Werror, focused test, full lane Werror tests, ASan+UBSan with leak detection and halt_on_error, and allocator import audit. Refresh the branch table, RNG table, source hashes, and commands in out/grok/result.json. Oracle RNG transcript comparison remains unavailable.
+
+You are not done until all gates pass. Print only changed files and results.

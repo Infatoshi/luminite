@@ -1,0 +1,49 @@
+Work only in /home/infatoshi/dev/luminite-wg-runners on Anvil. This is the one
+corrective retry. Do not edit canonical.
+
+The first PASS is rejected. Fix these exact problems:
+
+1. Full TileRunner is not implemented. PlaceWall for walls 15, 64, 178, and
+180, mudWall neighbor guards, SquareWallFrame, and WallFrame RNG are absent.
+Do not omit them and claim parity. Narrow the exported early TileRunner slice
+to the exact registered-pass-4/5 calls: type 53 or type 0 and mudWall false.
+Fail closed before mutation for every other type or mudWall true. State this
+limit in the API name or contract. Keep full TileRunner BLOCKED until the tile
+core provides PlaceWall and framing.
+
+2. Move Main.tileStone, TileID.Sets.Ore, and
+CanBeClearedDuringGeneration into a separate shared immutable tile-rules
+module and test. Move oceanDepths into a separate worldgen query module and
+test. terrain_runners must call those APIs. It must not clone their tables.
+The exact vanilla tables must match this oracle snapshot.
+
+3. Delete tests that require the wrong no-wall behavior. Do not use
+tautologies, draw-count inequalities, or C-to-itself determinism as parity
+proof. Keep precise branch tests as unit evidence. The real proof for the
+early type-53 slice is pass 4 b004 to b005 in the separate pass4 lane. The
+type-0 slice remains provisional until pass 5 matches.
+
+4. Mountinater matches oracle by inspection. Keep it separate from the
+limited TileRunner contract. Add exact pinned tile hashes and RNG state for
+its focused fixtures, but do not call them oracle goldens.
+
+Allowed files for this retry:
+- hellstone/src/worldgen/terrain_runners.c
+- hellstone/include/terraria/worldgen_terrain_runners.h
+- hellstone/tests/worldgen_terrain_runners_test.c
+- hellstone/src/worldgen/worldgen_tile_rules.c
+- hellstone/include/terraria/worldgen_tile_rules.h
+- hellstone/tests/worldgen_tile_rules_test.c
+- hellstone/src/worldgen/worldgen_queries.c
+- hellstone/include/terraria/worldgen_queries.h
+- hellstone/tests/worldgen_queries_test.c
+
+Do not edit sim state, checkpoint binding, pass table, Makefile, numeric, RNG,
+world tile storage, docs, or canonical. Compile every module with -Werror.
+Run normal tests, ASan, UBSan, legacy hashes, and allocator audits with the
+lane TMPDIR.
+
+Replace out/hellstone/terrain-runners/result.json. Verdict PASS can mean only
+the fail-closed early slice plus Mountinater and owner splits pass. It must say
+full TileRunner is BLOCKED on PlaceWall/framing. End after the JSON and test
+summary.

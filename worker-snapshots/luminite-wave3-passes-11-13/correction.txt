@@ -1,0 +1,15 @@
+Close the independent evidence-review blockers in /home/infatoshi/dev/luminite-wave3-passes-11-13.
+
+The six pass source/header files passed exact C# oracle review. Do not change them unless a new focused test proves a real source defect.
+
+Fix these test evidence gaps in hellstone/tests/worldgen_passes_011_013_test.c:
+
+1. The current tenth-anniversary Small Holes test forces y=19 but gen_world_surface=15, so it cannot detect an incorrect 0.2-or-0.8 X predicate. Set gen_world_surface above the forced Y. Use an initial X that satisfies only one X bound. Prove the next pass-level RNG site is strength with no X/Y redraw. This must pin the oracle's impossible AND predicate.
+
+2. Add a tenth-anniversary Small Holes case where the second hole's first candidate meets the normal classic beach or center rejection. Prove an extra SITE_SH_X and SITE_SH_Y pair occurs after the first TileRunner. The tenth special predicate applies only to the first hole.
+
+3. Existing remix tests prove counts and TileRunner entry, but not pass-level strength/step scaling. Add forced-mutation deterministic remix cases for Small Holes, Dirt Layer Caves, and Rock Layer Caves. Pin literal world hashes plus pass RNG draw count, state, and transcript. For the paired Rock Layer Caves branch, prove exact opposite X/Y speeds and noYChange=true through observable output and literal pins.
+
+Update out/grok/result.json so unit_coverage states only what the tests prove. Allowed edits are only hellstone/tests/worldgen_passes_011_013_test.c and out/grok/result.json.
+
+Run direct strict C11 -Werror focused tests, all three real boundary checks, ASan+UBSan with detect_leaks and halt_on_error, allocator audit, and full lane make test. Keep source hashes unchanged. Oracle RNG transcript comparison remains unavailable. Do not claim it.

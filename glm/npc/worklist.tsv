@@ -1,0 +1,90 @@
+count	kind	site	area	subsystem	by_class	examples	first_message
+423	unimplemented	Projectile.cs:9159	npc	NewProjectile	projectile:391 item:21 buff:10 npc:1	npc-206 item-1227 item-1306 item-1802 item-1928 item-2535	unimplemented NewProjectile type=177 Projectile.cs 9159
+230	unimplemented	Player.cs:39548			item:230	item-1122 item-1130 item-1168 item-1178 item-1186 item-1187	UNIMPLEMENTED ItemCheck_Shoot type 1122 Player.cs:39548
+64	unimplemented	Projectile.cs:10385	npc	Hostile projectiles hitting the player (Projectile.Damage player branch, StatusPlayer, CombinedHooks ModifyHitByProjectile)	projectile:58 item:5 npc:1	npc-160 item-2621 item-2749 item-3474 projectile-13 projectile-15	unimplemented Damage hit type=590 Projectile.cs 10385
+50	unimplemented	NPC.cs:66064	npc	VanillaHitEffect (on-hit/death effects, gore, split spawns)	npc:49 projectile:1	npc-8 npc-9 npc-40 npc-41 npc-88 npc-89	unimplemented HitEffect type=8 NPC.cs 66064
+33	unimplemented	Player.cs:8140			buff:32 item:1	item-5131 buff-72 buff-113 buff-153 buff-169 buff-173	UNIMPLEMENTED UpdateBuffs buffType 341 Player.cs:8140
+26	unimplemented	NPC.cs:65313			npc:26	npc-54 npc-107 npc-108 npc-124 npc-142 npc-178	unimplemented GiveTownUniqueData type=54 NPC.cs 65313
+15	unimplemented	Player.cs:39654			item:15	item-3989 item-4242 item-4243 item-4244 item-4245 item-4246	UNIMPLEMENTED ItemCheck_Shoot golf Player.cs:39654
+14	unimplemented	Projectile.cs:38211	npc	Projectile AI 1 Arrow	projectile:13 item:1	item-2223 projectile-267 projectile-344 projectile-357 projectile-407 projectile-408	unimplemented AI_001 type=357 Projectile.cs 38211
+12	unimplemented	NPC.cs:43864	npc	NPC AI 3 Fighter	npc:12	npc-269 npc-270 npc-271 npc-272 npc-273 npc-274	unimplemented AI_003_Fighters NPC.cs 43864
+10	unimplemented	NPC.cs:44852	npc	NPC AI 3 Fighter	npc:10	npc-290 npc-291 npc-292 npc-293 npc-381 npc-382	unimplemented AI_003_Fighters NPC.cs 44852
+9	unimplemented	NPC.cs:44233	npc	NPC AI 3 Fighter	npc:9	npc-430 npc-431 npc-432 npc-433 npc-434 npc-435	unimplemented AI_003_Fighters NPC.cs 44233
+9	unimplemented	Projectile.cs:34373			projectile:9	projectile-841 projectile-847 projectile-848 projectile-849 projectile-912 projectile-913	unimplemented FillWhipControlPoints timeToFlyOut=0 Projectile.cs 34373
+8	unimplemented	NPC.cs:13791			npc:8	npc-172 npc-281 npc-282 npc-283 npc-284 npc-285	unimplemented AI_008 NPC.cs 13791
+8	unimplemented	Projectile.cs:16716	npc	Projectile AI 0 ?	projectile:6 npc:2	npc-395 npc-541 projectile-447 projectile-490 projectile-582 projectile-584	unimplemented VanillaAI aiStyle=79 Projectile.cs 16716
+7	unimplemented	Projectile.cs:16721	npc	Projectile AI 0 ?	projectile:5 npc:1 item:1	npc-453 projectile-21 projectile-93 projectile-520 projectile-583 projectile-589	unimplemented AI_002 type=21 Projectile.cs 16721
+6	unimplemented	NPC.cs:13050			npc:6	npc-76 npc-146 npc-403 npc-404 npc-408 npc-664	UNIMPLEMENTED npc type=76 aiStyle=0 NPC.cs 13050
+6	unimplemented	NPC.cs:50557	npc	VanillaFindFrame (animation frames read by AI/hitbox)	npc:6	npc-230 npc-362 npc-364 npc-593 npc-602 npc-608	unimplemented critter FindFrame type=230 NPC.cs 50557
+6	unimplemented	NPC.cs:57903	npc	VanillaFindFrame (animation frames read by AI/hitbox)	npc:6	npc-385 npc-390 npc-391 npc-524 npc-528 npc-529	unimplemented FindFrame fighter type NPC.cs 57903
+5	unimplemented	NPC.cs:38330	npc	NPC AI 6 Worm	npc:5	npc-455 npc-456 npc-457 npc-458 npc-459	unimplemented AI_006_Worms NPC.cs 38330
+4	unimplemented	NPC.cs:26295			npc:4	npc-392 npc-393 npc-394 npc-492	unimplemented AI_075 HitEffect death NPC.cs 26295
+4	unimplemented	NPC.cs:43979	npc	NPC AI 3 Fighter	npc:4	npc-78 npc-79 npc-80 npc-630	unimplemented AI_003_Fighters NPC.cs 43979
+4	unimplemented	Player.cs:37436			item:4	item-795 item-797 item-798 item-799	UNIMPLEMENTED EmitUseVisuals 795-802 on-screen Player.cs:37436
+3	unimplemented	NPC.cs:37489	npc	NPC AI 37 TheDestroyer	npc:3	npc-134 npc-135 npc-136	unimplemented AI_037_Destroyer NPC.cs 37489
+3	unimplemented	NPC.cs:38347	npc	NPC AI 6 Worm	npc:3	npc-621 npc-622 npc-623	unimplemented AI_006_Worms NPC.cs 38347
+3	unimplemented	NPC.cs:44341	npc	NPC AI 3 Fighter	npc:3	npc-525 npc-526 npc-527	unimplemented AI_003_Fighters NPC.cs 44341
+3	unimplemented	NPC.cs:68320	npc	VanillaHitEffect (on-hit/death effects, gore, split spawns)	npc:2 projectile:1	npc-372 npc-373 projectile-385	unimplemented HitEffect type 372 NPC.cs 68320
+3	unimplemented	Player.cs:17214	player	horizontal_movement_runspeed	buff:2 item:1	item-4792 buff-212 buff-279	UNIMPLEMENTED mount dash CollideWithNPCs Player.cs:17214
+3	unimplemented	Projectile.cs:50708	npc	Projectile.Kill (death effects, item drops, tile placement, explosions)	projectile:3	projectile-400 projectile-401 projectile-402	unimplemented Kill type=400 Projectile.cs 50708
+2	unimplemented	NPC.cs:63087	npc	SpawnNPC biome tables (forest day/night, underground, cavern, desert, ocean, jungle, snow, evil, dungeon, sky, underworld, mushroom, graveyard, events)	npc:2	npc-670 npc-681	UNIMPLEMENTED SpawnNPC_GetGemBunnyToSpawn NPC.cs:63087
+2	unimplemented	NPC.cs:985			npc:2	npc-210 npc-211	unimplemented AI_005 NPC GetTargetData NPC.cs 985
+2	unimplemented	Player.cs:13949	player	biomes_zones	item:2	item-5360 item-5361	UNIMPLEMENTED ForceUpdateBiomes ScanOreFinderData Player.cs:13949
+2	unimplemented	Player.cs:44070			item:2	item-434 item-506	UNIMPLEMENTED IsAmmoFreeThisShot type 434 created mid-run (consumeAmmoOn*ShotOnly) Player.cs:44070
+1	unimplemented	NPC.cs:14254			npc:1	npc-666	unimplemented type 666 ScaledByStrength NPC.cs 14254
+1	unimplemented	NPC.cs:14454			npc:1	npc-289	unimplemented AI_010 type 289 projectile NPC.cs 14454
+1	unimplemented	NPC.cs:15226			npc:1	npc-226	unimplemented AI_014 type 226 NPC.cs 15226
+1	unimplemented	NPC.cs:15647			npc:1	npc-156	unimplemented AI_014 type 156 projectile NPC.cs 15647
+1	unimplemented	NPC.cs:16958			npc:1	npc-169	unimplemented AI_022 type 169 NPC.cs 16958
+1	unimplemented	NPC.cs:21080			npc:1	npc-378	unimplemented AI_041 type 378 NPC.cs 21080
+1	unimplemented	NPC.cs:21882			npc:1	npc-587	unimplemented AI_044 type 587 dust NPC.cs 21882
+1	unimplemented	NPC.cs:24277			npc:1	npc-346	unimplemented AI_061 day despawn NPC.cs 24277
+1	unimplemented	NPC.cs:25797			npc:1	npc-388	unimplemented AI_074 explode death NPC.cs 25797
+1	unimplemented	NPC.cs:27880			npc:1	npc-399	unimplemented Main.StartInvasion(4) NPC.cs 27880
+1	unimplemented	NPC.cs:28266			npc:1	npc-401	unimplemented AI_082 parent index NPC.cs 28266
+1	unimplemented	NPC.cs:33076	npc	NPC AI 122 PiratesCurse	npc:1	npc-662	unimplemented StrikeNPCNoInteraction NPC.cs 33076
+1	unimplemented	NPC.cs:33110	npc	NPC AI 65 Butterfly	npc:1	npc-661	unimplemented AI_065 type 661 NPC.cs 33110
+1	unimplemented	NPC.cs:33462	npc	NPC AI 121 QueenSlime	npc:1	npc-657	unimplemented AI_121_QueenSlime NPC.cs 33462
+1	unimplemented	NPC.cs:37750	npc	NPC AI 5 Flying	npc:1	npc-139	unimplemented AI_005 type=139 NPC.cs 37750
+1	unimplemented	NPC.cs:37799	npc	NPC AI 5 Flying	npc:1	npc-205	unimplemented AI_005 type 205 NPC.cs 37799
+1	unimplemented	NPC.cs:38313	npc	NPC AI 6 Worm	npc:1	npc-117	unimplemented AI_006_Worms NPC.cs 38313
+1	unimplemented	NPC.cs:38325	npc	NPC AI 6 Worm	npc:1	npc-454	unimplemented AI_006_Worms NPC.cs 38325
+1	unimplemented	NPC.cs:38437	npc	NPC AI 6 Worm	npc:1	npc-513	unimplemented AI_006_Worms NPC.cs 38437
+1	unimplemented	NPC.cs:38564	npc	NPC AI 6 Worm	npc:1	npc-510	unimplemented AI_006_Worms NPC.cs 38564
+1	unimplemented	NPC.cs:38649	npc	NPC AI 6 Worm	npc:1	npc-118	unimplemented AI_006_Worms NPC.cs 38649
+1	unimplemented	NPC.cs:42578	npc	NPC AI 3 Fighter	npc:1	npc-586	unimplemented AI_003_Fighters NPC.cs 42578
+1	unimplemented	NPC.cs:42727	npc	NPC AI 3 Fighter	npc:1	npc-383	unimplemented AI_003_Fighters NPC.cs 42727
+1	unimplemented	NPC.cs:42786	npc	NPC AI 3 Fighter	npc:1	npc-631	unimplemented AI_003_Fighters NPC.cs 42786
+1	unimplemented	NPC.cs:43349	npc	NPC AI 3 Fighter	npc:1	npc-591	unimplemented AI_003_Fighters NPC.cs 43349
+1	unimplemented	NPC.cs:43710	npc	NPC AI 3 Fighter	npc:1	npc-199	unimplemented AI_003_Fighters NPC.cs 43710
+1	unimplemented	NPC.cs:44005	npc	NPC AI 3 Fighter	npc:1	npc-287	unimplemented AI_003_Fighters NPC.cs 44005
+1	unimplemented	NPC.cs:44063	npc	NPC AI 3 Fighter	npc:1	npc-386	unimplemented AI_003_Fighters NPC.cs 44063
+1	unimplemented	NPC.cs:44338	npc	NPC AI 3 Fighter	npc:1	npc-520	unimplemented AI_003_Fighters NPC.cs 44338
+1	unimplemented	NPC.cs:44834	npc	NPC AI 3 Fighter	npc:1	npc-389	unimplemented AI_003_Fighters NPC.cs 44834
+1	unimplemented	NPC.cs:45418	npc	NPC AI 3 Fighter	npc:1	npc-109	unimplemented AI_003_Fighters NPC.cs 45418
+1	unimplemented	NPC.cs:45647	npc	NPC AI 3 Fighter	npc:1	npc-624	unimplemented AI_003_Fighters NPC.cs 45647
+1	unimplemented	NPC.cs:45760	npc	NPC AI 3 Fighter	npc:1	npc-120	unimplemented AI_003_Fighters NPC.cs 45760
+1	unimplemented	NPC.cs:45774	npc	NPC AI 3 Fighter	npc:1	npc-460	unimplemented AI_003_Fighters NPC.cs 45774
+1	unimplemented	NPC.cs:45872	npc	NPC AI 1 Slime	npc:1	npc-244	unimplemented rainbow slime AI_001 NPC.cs 45872
+1	unimplemented	NPC.cs:48263	npc	NPC AI 107 DD2Fighter	npc:1	npc-620	unimplemented AI_107_ImprovedWalkers NPC.cs 48263
+1	unimplemented	NPC.cs:56753	npc	VanillaFindFrame (animation frames read by AI/hitbox)	npc:1	npc-634	unimplemented FindFrame type 634 RNG NPC.cs 56753
+1	unimplemented	NPC.cs:58423	npc	VanillaFindFrame (animation frames read by AI/hitbox)	npc:1	npc-619	unimplemented FindFrame style-5 type NPC.cs 58423
+1	unimplemented	NPC.cs:72540	npc	VanillaHitEffect (on-hit/death effects, gore, split spawns)	npc:1	npc-261	unimplemented HitEffect type 261 NPC.cs 72540
+1	unimplemented	Player.cs:20533	player	buffs_debuffs	item:1	item-5095	UNIMPLEMENTED LucyAxeMessage.TryPlayingIdleMessage Player.cs:20533
+1	unimplemented	Player.cs:35811			item:1	item-678	UNIMPLEMENTED type 678 Player.cs:35811
+1	unimplemented	Player.cs:36076			item:1	item-2756	UNIMPLEMENTED potion 2756 Player.cs:36076
+1	unimplemented	Player.cs:36328			item:1	item-4095	UNIMPLEMENTED LocalGolfState.ResetGolfBall Player.cs:36328
+1	unimplemented	Player.cs:37189			item:1	item-787	UNIMPLEMENTED EmitHammush NewProjectile 131 Player.cs:37189
+1	unimplemented	Player.cs:37391			item:1	item-121	UNIMPLEMENTED EmitUseVisuals 121 on-screen Player.cs:37391
+1	unimplemented	Player.cs:37687			item:1	item-1450	UNIMPLEMENTED GetMeleeHitbox 1450 Player.cs:37687
+1	unimplemented	Player.cs:37711			item:1	item-3779	UNIMPLEMENTED GetMeleeHitbox 3779 Player.cs:37711
+1	unimplemented	Player.cs:38095	player	tools_mining_buckets_wiring	item:1	item-4711	UNIMPLEMENTED shovel 4711 Player.cs:38095
+1	unimplemented	Player.cs:41400			item:1	item-4776	UNIMPLEMENTED held 4776 PlotTileArea spread light Player.cs:41400
+1	unimplemented	Player.cs:42609			item:1	item-5	UNIMPLEMENTED TryToResetHungerToNeutral Player.cs:42609
+1	unimplemented	Projectile.cs:16524	npc	Projectile AI 152 SuperStarBeam	projectile:1	projectile-977	unimplemented AI_152 type 977 Projectile.cs 16524
+1	unimplemented	Projectile.cs:18420	npc	Projectile AI 0 ?	projectile:1	projectile-277	unimplemented aiStyle 14 type=277 Projectile.cs 18420
+1	unimplemented	Projectile.cs:31278	npc	Projectile AI 15 Flail	projectile:1	projectile-247	unimplemented AI_015 type=247 NPC chase Projectile.cs 31278
+1	unimplemented	Projectile.cs:31532	npc	Projectile AI 15 Flail	projectile:1	projectile-757	unimplemented AI_015 Dust type=757 Projectile.cs 31532
+1	unimplemented	Projectile.cs:32885	npc	Projectile AI 19 Spear	projectile:1	projectile-130	unimplemented aiStyle 19 type=130 NewProjectile Projectile.cs 32885
+1	unimplemented	Projectile.cs:32890	npc	Projectile AI 19 Spear	projectile:1	projectile-730	unimplemented aiStyle 19 type=730 NewProjectile Projectile.cs 32890
+1	unimplemented	Projectile.cs:47515	npc	Projectile AI 75 HeldProjectile	item:1	item-2795	unimplemented AI_075 type 439 NewProjectile 440 Projectile.cs 47515

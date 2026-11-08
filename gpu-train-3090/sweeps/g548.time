@@ -1,0 +1,1 @@
+Terminated                 flock /tmp/glm-sweep.lock bash -c "time JOBS=16 TICK_SPLICE_SERIAL=1 scripts/run-sweep.sh /home/infatoshi/dev/luminite > ~/luminite-anvil/sweeps/g548.log 2>&1"

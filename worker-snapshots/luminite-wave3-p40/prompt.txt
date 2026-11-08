@@ -1,0 +1,29 @@
+You own registered world-generation pass 40, Clean Up Dirt, for Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-p40.
+The canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs lines 9115-9192.
+The canonical brief is read-only at /home/infatoshi/dev/luminite/out/cs/grok-worldgen-briefs/20260826/cleanup_spawn_final/result.json. Use brief csf-pass-40.
+Canonical fixtures are read-only:
+- input /home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b040
+- output /home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b041
+
+Allowed source files:
+- hellstone/include/terraria/worldgen_clean_up_dirt.h
+- hellstone/src/worldgen/clean_up_dirt_pass.c
+
+For validation only, you may create disposable test code and objects under /home/infatoshi/dev/luminite-wave3-p40/out/hellstone/pass40. Do not add another project source file. Do not edit the driver, Makefile, schema, checkpoint, RNG, numeric, world, simulation, existing pass source, or project markdown. The integrator will wire the pass after review.
+
+Port the C# body exactly. Preserve loop types, scan direction, short-circuit order, wall sets, sand exclusions, repeated wall==40 checks, and every genRand.Next(2) draw. Use existing numeric and RNG helpers. Use existing sim and tile arrays. No heap allocation in the pass path. Fail closed before RNG or mutation on invalid state.
+
+Build a disposable direct harness under out. It must load b040 with the canonical checkpoint loader, create fresh genRand and Main.rand from effective seed 12345, call only the new pass function, and compare every supported field with b041 using the canonical matcher. Print gen and main draw counts and final states. Treat local transcript digests as native evidence only.
+
+Run:
+- A warning-clean -Werror build.
+- The full existing lane test suite.
+- The direct b040 to b041 exact boundary test.
+- The direct test with ASan and UBSan and halt_on_error.
+- An allocator import audit for clean_up_dirt_pass.o.
+
+Write evidence to /home/infatoshi/dev/luminite-wave3-p40/out/hellstone/pass40/result.json. Include source hashes, commands, exit codes, boundary roots, draw counts, final RNG states, sanitizer result, allocator result, and first mismatch or null. Oracle RNG transcripts and oracle RNG draw-count comparison are unavailable. Do not claim them.
+
+You are not done until exact b040 to b041 parity passes. At the end, print only a concise summary of files changed and test results.

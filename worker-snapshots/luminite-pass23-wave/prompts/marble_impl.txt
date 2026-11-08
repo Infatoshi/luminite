@@ -1,0 +1,41 @@
+You are implementation worker marble_impl for Luminite world generation pass 23.
+
+Work only in this cwd:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/snapshots/marble_impl
+
+Base commit: 3d1202eaef4c2bdd10e3b855eb2c3109cc927b1c
+
+Goal:
+Port Terraria 1.4.4.9 MarbleBiome and the pass 23 Marble lambda to C. Match standard seed 12345 from boundary b023 to b024. Keep RNG order exact.
+
+Authoritative oracle files are read-only:
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria/GameContent/Biomes/MarbleBiome.cs
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria/WorldGen.cs lines 7329-7358
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria/GameContent/WorldBuilding/Configuration.json
+
+Authoritative fixtures are read-only:
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p023.json
+
+You may edit only these files:
+hellstone/include/terraria/worldgen_pass_023_marble.h
+hellstone/src/worldgen/pass_023_marble.c
+hellstone/tests/worldgen_pass_023_marble_test.c
+
+Do not edit the Makefile, pass_driver.c, schema files, SPEC.md, DEVLOG.md, or AGENTS.md. Do not write to the canonical tree. Do not allocate memory during pass execution. Use fixed stack data or existing preallocated sim state. Standard seed flags only. Return fail-closed errors for unsupported paths.
+
+Export this exact entry point:
+int tr_worldgen_pass_023_marble(tr_worldgen_sim_t *sim);
+
+Use existing C helpers where their semantics match. Keep private helpers in pass_023_marble.c. Include exact RNG site IDs. Make each draw visible through tr_rng_stream_t. Preserve C# integer division, casts, double math, traversal order, framing order, structure padding, and retry rules.
+
+Build and run a focused test. You may compile directly with cc and the existing source archive. Do not add a Makefile target. Then run the existing fast baseline:
+make -C hellstone accept-fast ACCEPT_CONF=/home/infatoshi/dev/luminite/out/hellstone/accept/pass022-standard.conf
+
+Do not claim pass parity unless an exact b023 to b024 check proves it. If driver registration is needed, report the exact small integration patch. Do not edit driver files.
+
+Write the final machine-readable result to:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/results/marble_impl.json
+
+The JSON must contain: status, summary, files_changed, tests, exact_parity, first_blocker, integration_patch, and commit. Commit your allowed files in your snapshot. Stop after one coherent implementation and test cycle.

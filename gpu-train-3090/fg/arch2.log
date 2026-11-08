@@ -1,0 +1,33 @@
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 7 s
+== liquid check: archive 256, random, 2048 x 500
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+liquid: shared reference of 500 steps (95575 KB, once)
+tiles: base world 72 MB once, 595 KB per env (16384 record slots, 32768 liquid slots)
+2048 worlds x 500 steps x 4 ticks: 42708.9 ms, 23976 steps/s, 95905 world-ticks/s
+episodes 4102: kills/episode 0.285, kills per 1000 steps 1.151, return 3.102, length 248.0, error rate 0.0015 (cold 0.0015), died 0.0224, spawns 1.28, new cells 0.064, from archive 0.244
+fg_env: cells 263 reached (0 visits found the table full); archive saves 263 (0 did not fit, 7 replaced a slot), episodes from the archive 2037 (0 restores failed)
+fg_env: 1222 of 2048 worlds follow the shared liquid reference now
+== train off 01:41:58 gpu: 1280791, 1268 MiB;
+│ SPS               39.2K      Copy          0ms   0%    entropy      4.098    │
+fg_env: 2048 worlds, 19095 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 2195456 steps, 8192 episodes, 4798 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 119 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+EVAL off perf=3.882812 | cells 155 reached
+== train arch 01:43:48 gpu: 1280791, 1268 MiB;
+│ SPS               19.0K      Copy          0ms   0%    entropy      4.487    │
+fg_env: 2048 worlds, 20971 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1376256 steps, 4255 episodes, 1526 kills; episodes ended by error 7 (cold 7, fail-closed 0), died 186
+fg_env: cells 361 reached (0 visits found the table full); archive saves 361 (0 did not fit, 105 replaced a slot), episodes from the archive 2107 (0 restores failed)
+fg_env: 1147 of 2048 worlds follow the shared liquid reference now
+EVAL arch perf=2.300781 | cells 81 reached
+== train arch_cell 01:45:38 gpu: 1280791, 1268 MiB;
+│ SPS               22.2K      Copy          0ms   0%    entropy      4.445    │
+fg_env: 2048 worlds, 19981 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1409024 steps, 4260 episodes, 1585 kills; episodes ended by error 3 (cold 3, fail-closed 0), died 208
+fg_env: cells 399 reached (0 visits found the table full); archive saves 399 (0 did not fit, 143 replaced a slot), episodes from the archive 2112 (0 restores failed)
+fg_env: 1095 of 2048 worlds follow the shared liquid reference now
+EVAL arch_cell perf=2.642578 | cells 74 reached
+== random policy eval
+EVAL random perf=0.867188 | cells 100 reached
+ARCH2DONE

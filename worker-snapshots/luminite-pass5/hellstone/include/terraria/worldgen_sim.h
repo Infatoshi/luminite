@@ -1,0 +1,364 @@
+// Worldgen simulation state owned by the registered-pass driver and Reset.
+// B3 fills this through tr_worldgen_register_loader. This file is not a
+// checkpoint parser.
+
+#ifndef TERRARIA_WORLDGEN_SIM_H
+#define TERRARIA_WORLDGEN_SIM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "terraria/checkpoint.h"
+#include "terraria/rng_stream.h"
+#include "terraria/world.h"
+
+enum {
+    TR_WG_OK = 0,
+    TR_WG_ERR_INVAL = -1,
+    TR_WG_ERR_NO_LOADER = -2,
+    TR_WG_ERR_UNIMPLEMENTED = -3,
+    TR_WG_ERR_RANGE = -4,
+    TR_WG_ERR_NO_MATRIX = -5,
+    TR_WG_ERR_OVERFLOW = -6,
+    TR_WG_ERR_MISMATCH = -7
+};
+
+enum {
+    TR_WG_PASS_RESET = 0,
+    TR_WG_PASS_TERRAIN = 1,
+    TR_WG_PASS_DUNES = 2,
+    TR_WG_PASS_COUNT = 107
+};
+
+enum {
+    TR_WG_HELL_CHEST_ITEMS = 5,
+    TR_WG_STATUE_LIST_MAX = 80,
+    TR_WG_TREE_TOPS = 13,
+    TR_WG_RNG_CALL_CAP = 1048576,
+    TR_WG_PYR_CAP = 32,
+    /* GenVars.maxTunnels is initonly 50. tunnelX is new int[maxTunnels]. */
+    TR_WG_TUNNEL_CAP = 50,
+    /* GenVars.mCaveX/Y are new int[30]. There is no named maxMCaves. */
+    TR_WG_MCAVE_CAP = 30,
+    TR_WG_STRUCT_CAP = 4096,
+    TR_WG_TILE_SOLID_MAX = 1024,
+    /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
+    TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024
+};
+
+typedef struct {
+    int16_t x;
+    int16_t y;
+} tr_point16_t;
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} tr_rect_i32_t;
+
+typedef struct {
+    double x;
+    double y;
+} tr_vec2d_t;
+
+typedef struct {
+    int32_t effective_seed;
+    int32_t max_tiles_x;
+    int32_t max_tiles_y;
+    int32_t game_mode;
+    int32_t evil;
+    int32_t calendar_year;
+    int32_t calendar_month;
+    int32_t calendar_day;
+    bool dedicated_server;
+    bool remix;
+    bool drunk;
+    bool dont_starve;
+    bool tenth_anniversary;
+    bool not_the_bees;
+    bool for_the_worthy;
+    bool no_traps;
+    bool zenith;
+    bool force_xmas;
+    bool force_halloween;
+    bool use_reduced_max_liquids;
+} tr_worldgen_identity_t;
+
+typedef struct {
+    int32_t skip_count;
+    int32_t stuck_count;
+    int32_t stuck_amount;
+    int32_t cycles;
+    int32_t cur_max_liquid;
+    int32_t num_liquid;
+    int32_t max_liquid;
+    bool stuck;
+    bool quick_fall;
+    bool quick_settle;
+    int32_t wet_counter;
+    int32_t panic_counter;
+    bool panic_mode;
+    int32_t panic_y;
+} tr_liquid_state_t;
+
+typedef struct {
+    uint64_t gen_draw_count;
+    uint64_t main_draw_count;
+    uint64_t gen_state_digest;
+    uint64_t main_state_digest;
+    uint64_t gen_transcript_digest;
+    uint64_t main_transcript_digest;
+    bool valid;
+} tr_worldgen_pass_rng_evidence_t;
+
+typedef struct tr_worldgen_sim {
+    tr_worldgen_identity_t identity;
+    tr_world_t *world;
+
+    tr_rng_stream_t gen_rand;
+    tr_rng_stream_t main_rand;
+    tr_rng_call_t *gen_calls;
+    tr_rng_call_t *main_calls;
+    bool verify;
+    int32_t last_pass_id;
+
+    bool crimson_left;
+    int32_t num_ocean_cave_treasure;
+    bool skip_desert_tile_check;
+    bool grow_grass_underground;
+    bool gen;
+    bool generating_world;
+    bool no_tile_actions;
+    bool skip_framing_during_gen;
+
+    tr_liquid_state_t liquid;
+
+    int32_t num_clouds;
+    float wind_speed_current;
+    float wind_speed_target;
+    float cloud_alpha;
+    float max_raining;
+    bool raining;
+    int32_t heart_count;
+    double slime_rain_time;
+    float cloud_bg_active;
+    int32_t world_id;
+    int32_t moon_type;
+    bool xmas;
+    bool halloween;
+    bool tile_solid_659;
+
+    int32_t extra_bast_statue_count;
+    int32_t extra_bast_statue_count_max;
+
+    int32_t copper;
+    int32_t iron;
+    int32_t silver;
+    int32_t gold;
+    int32_t copper_bar;
+    int32_t iron_bar;
+    int32_t silver_bar;
+    int32_t gold_bar;
+    int32_t saved_copper;
+    int32_t saved_iron;
+    int32_t saved_silver;
+    int32_t saved_gold;
+    bool crimson;
+    uint16_t jungle_hut;
+
+    int32_t num_ore_patch;
+    int32_t num_tunnels;
+    int32_t *tunnel_x;
+    int32_t tunnel_cap;
+    int32_t num_lakes;
+    int32_t num_mushroom_biomes;
+    int32_t num_oasis;
+    bool mud_wall;
+    int32_t hell_chest;
+    int32_t jungle_x;
+    int32_t num_mcaves;
+    int32_t *m_cave_x;
+    int32_t *m_cave_y;
+    int32_t m_cave_cap;
+    int32_t num_island_houses;
+    int32_t sky_island_house_count;
+    int32_t d_enterance_x;
+    int32_t num_d_rooms;
+    int32_t num_d_doors;
+    bool generated_shadow_key;
+    int32_t num_dungeon_platforms;
+    int32_t num_j_chests;
+    int32_t jungle_item_count;
+    tr_vec2d_t last_dungeon_hall;
+
+    tr_rect_i32_t underground_desert_location;
+    tr_rect_i32_t underground_desert_hive_location;
+    int32_t num_larva;
+
+    int32_t hell_chest_item[TR_WG_HELL_CHEST_ITEMS];
+    int32_t hell_chest_item_count;
+    tr_point16_t statue_list[TR_WG_STATUE_LIST_MAX];
+    int32_t statue_count;
+
+    int32_t beach_borders_width;
+    int32_t beach_sand_random_center;
+    int32_t beach_sand_random_width_range;
+    int32_t beach_sand_dungeon_extra_width;
+    int32_t beach_sand_jungle_extra_width;
+    int32_t ocean_water_start_random_min;
+    int32_t ocean_water_start_random_max;
+    int32_t ocean_water_forced_jungle_length;
+    int32_t evil_biome_beach_avoidance;
+    int32_t evil_biome_avoidance_mid_fixer;
+    int32_t lakes_beach_avoidance;
+    int32_t small_holes_beach_avoidance;
+    int32_t surface_caves_beach_avoidance;
+    int32_t surface_caves_beach_avoidance2;
+    int32_t left_beach_end;
+    int32_t right_beach_start;
+    int32_t jungle_origin_x;
+    int32_t jungle_min_x;
+    int32_t jungle_max_x;
+    int32_t snow_origin_left;
+    int32_t snow_origin_right;
+    int32_t snow_top;
+    int32_t snow_bottom;
+    int32_t *snow_min_x;
+    int32_t *snow_max_x;
+    int32_t dungeon_side;
+    int32_t dungeon_location;
+    int32_t sky_lakes;
+    int32_t log_x;
+    int32_t log_y;
+    int32_t desert_hive_high;
+    int32_t desert_hive_low;
+    int32_t desert_hive_left;
+    int32_t desert_hive_right;
+    int32_t shell_start_x_left;
+    int32_t shell_start_y_left;
+    int32_t shell_start_x_right;
+    int32_t shell_start_y_right;
+    int32_t num_pyr;
+
+    int32_t tree_bg1;
+    int32_t tree_bg2;
+    int32_t tree_bg3;
+    int32_t tree_bg4;
+    int32_t corrupt_bg;
+    int32_t jungle_bg;
+    int32_t snow_bg;
+    int32_t hallow_bg;
+    int32_t crimson_bg;
+    int32_t desert_bg;
+    int32_t ocean_bg;
+    int32_t mushroom_bg;
+    int32_t underworld_bg;
+
+    int32_t tree_mnt_bg_set1[2];
+    int32_t tree_mnt_bg_set2[2];
+    int32_t tree_mnt_bg_set3[2];
+    int32_t tree_mnt_bg_set4[2];
+    int32_t tree_bg_set1[3];
+    int32_t tree_bg_set2[3];
+    int32_t tree_bg_set3[3];
+    int32_t tree_bg_set4[3];
+    int32_t main_corrupt_bg[3];
+    int32_t main_jungle_bg[3];
+    int32_t snow_mnt_bg[2];
+    int32_t main_snow_bg[3];
+    int32_t main_hallow_bg[3];
+    int32_t main_crimson_bg[3];
+    int32_t main_desert_bg[3];
+    int32_t main_mushroom_bg[3];
+    int32_t main_ocean_bg;
+    int32_t main_underworld_bg[5];
+
+    int32_t tree_x[4];
+    int32_t tree_style[4];
+    int32_t cave_back_x[4];
+    int32_t cave_back_style[4];
+    int32_t ice_back_style;
+    int32_t hell_back_style;
+    int32_t jungle_back_style;
+    int32_t tree_tops[TR_WG_TREE_TOPS];
+
+    double main_world_surface;
+    double main_rock_layer;
+    double gen_world_surface;
+    double gen_world_surface_low;
+    double gen_world_surface_high;
+    double gen_rock_layer;
+    double gen_rock_layer_low;
+    double gen_rock_layer_high;
+    int32_t water_line;
+    int32_t lava_line;
+    int32_t gen_rand_seed;
+    int32_t last_seed;
+
+    int32_t *pyr_x;
+    int32_t *pyr_y;
+    int32_t pyr_len;
+    int32_t pyr_cap;
+
+    uint8_t *tile_solid;
+    int32_t tile_solid_len;
+
+    tr_rect_i32_t *structures;
+    int32_t structure_count;
+    int32_t structure_cap;
+    tr_rect_i32_t *protected_structures;
+    int32_t protected_structure_count;
+    int32_t protected_structure_cap;
+
+    tr_worldgen_pass_rng_evidence_t pass_rng[3];
+
+    tr_world_t owned_world;
+    int world_owned;
+
+    int has_checkpoint;
+    tr_checkpoint_t checkpoint;
+    void *load_arena_mem;
+    size_t load_arena_bytes;
+    tr_ck_arena_t load_arena;
+} tr_worldgen_sim_t;
+
+void tr_worldgen_identity_default(tr_worldgen_identity_t *id);
+
+int  tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *id);
+void tr_worldgen_sim_free(tr_worldgen_sim_t *sim);
+void tr_worldgen_sim_attach_world(tr_worldgen_sim_t *sim, tr_world_t *world);
+
+/* Oracle Tunnels: tunnelX[numTunnels] = x; numTunnels++. Overflow if
+ * numTunnels >= maxTunnels. The pass body also stops at maxTunnels-1. */
+int tr_worldgen_append_tunnel(tr_worldgen_sim_t *sim, int32_t x);
+/* Oracle Mount Caves starts with numMCaves = 0. Array slots stay. */
+int tr_worldgen_clear_mcaves(tr_worldgen_sim_t *sim);
+/* Oracle Mount Caves: mCaveX[n] = x; mCaveY[n] = y; numMCaves++. */
+int tr_worldgen_append_mcave(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/* Prepare-equivalent defaults, including jungleHut = UnifiedRandom(seed).Next(5).
+ * Not a checkpoint load. Pass streams stay unseeded for run_range. */
+int tr_worldgen_sim_apply_prepare_defaults(tr_worldgen_sim_t *sim);
+
+uint64_t tr_worldgen_reset_fields_digest(const tr_worldgen_sim_t *sim);
+
+typedef struct {
+    int (*load_boundary)(tr_worldgen_sim_t *sim, const char *path);
+    int (*match_boundary)(const tr_worldgen_sim_t *sim, const char *path, FILE *diff);
+} tr_worldgen_loader_t;
+
+void tr_worldgen_register_loader(const tr_worldgen_loader_t *loader);
+int  tr_worldgen_load_boundary(tr_worldgen_sim_t *sim, const char *path);
+int  tr_worldgen_match_boundary(const tr_worldgen_sim_t *sim, const char *path, FILE *diff);
+int  tr_worldgen_loader_present(void);
+void tr_worldgen_attach_b3_loader(void);
+
+/* Test the fail-closed field bindings and exact ordered structure matcher.
+ * This does not load a checkpoint or run a pass. */
+int tr_worldgen_matcher_selftest(FILE *out);
+
+#endif

@@ -1,0 +1,27 @@
+load 1.98, gpu: 
+build full_gpu (no change)                                   3.13 s  rc 0
+build fg_bench (no change)                                   2.47 s  rc 0
+build full_cpu (no change)                                   1.11 s  rc 0
+build trainer (no change)                                    2.67 s  rc 0
+parity GPU 32 x 300 (two passes)                             8.61 s  rc 0
+device memory after upload: 3184 MB used of 24176 MB (heap 70 MB, stack 16 KB per thread reserved)
+pass 1: 32 envs, 9600 env-ticks in 2214.8 ms (4335 env-ticks/s)
+parity CPU cmp 32 x 300                                      1.53 s  rc 0
+FULL_PARITY same 32/32 envs, 9600 ticks compared
+parity GPU 256 x 1000                                       37.53 s  rc 0
+pass 1: 256 envs, 256000 env-ticks in 7623.4 ms (33581 env-ticks/s)
+parity CPU cmp 256 x 1000 (256 jobs)                        20.79 s  rc 0
+FULL_PARITY same 256/256 envs, 256000 ticks compared
+fg_bench 2048 x 100 random                                  16.77 s  rc 0
+2048 worlds x 100 steps x 4 ticks: 4543.6 ms, 45075 steps/s, 180299 world-ticks/s
+trainer 10 s, 2048 worlds                                   22.61 s  rc 0
+│ SPS               35.0K      Copy          0ms   0%    entropy      4.607    │
+== CPU path: full_cpu census, one world per process, headless
+liquid 1,  1 worlds x 20000 ticks:   0.96 s wall, load alone 0.57 s,    50530 world-ticks/s after load
+liquid 1, 16 worlds x 20000 ticks:   1.72 s wall, load alone 0.57 s,   278988 world-ticks/s after load
+liquid 1, 32 worlds x 20000 ticks:   3.05 s wall, load alone 0.57 s,   258582 world-ticks/s after load
+liquid 0,  1 worlds x 20000 ticks:   0.90 s wall, load alone 0.57 s,    61645 world-ticks/s after load
+liquid 0, 16 worlds x 20000 ticks:   1.54 s wall, load alone 0.56 s,   327030 world-ticks/s after load
+liquid 0, 32 worlds x 20000 ticks:   2.95 s wall, load alone 0.57 s,   269214 world-ticks/s after load
+census load proj 0 npc 1 item 0 dust 0 liquid 11212 buffer 0 | peak 20000 ticks proj 1 npc 6 item 4 dust 43 liquid 11212 buffer 0
+LEDGERDONE

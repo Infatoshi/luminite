@@ -1,0 +1,19 @@
+Work only in /home/infatoshi/dev/luminite-pass42 on Anvil. Do not edit
+/home/infatoshi/dev/luminite.
+
+Read canonical AGENTS.md, SPEC.md, DEVLOG.md, WALLS-P-042 in
+out/cs/grok-worldgen-briefs/20260826/walls/result.json, and the exact oracle
+symbols listed there. Implement pass 42 Dirt Rock Wall Runner and its private
+DirtyRockRunner exactly.
+
+Create only the five files in the brief allowed_new_c_files list. Do not edit
+shared files. Load canonical b042, reseed both RNG streams, run only pass 42,
+and match b043 with the strict matcher. Expected output root:
+29333f399b054a78779077fa3c1fe37eea476bf11516693fdb6334b0d3099a86.
+
+Compile with -Werror. Run focused tests, exact isolated match, ASan, UBSan,
+canonical existing tests, legacy hashes, and allocator import audit with the
+lane TMPDIR. Do not claim oracle RNG transcript comparison.
+
+Write /home/infatoshi/dev/luminite-pass42/out/hellstone/pass42/result.json.
+PASS requires exact b042 to b043 parity.

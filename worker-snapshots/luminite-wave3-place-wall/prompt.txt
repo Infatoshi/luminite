@@ -1,0 +1,30 @@
+Implement the WorldGen.PlaceWall owner for Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-place-wall.
+Canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs, method PlaceWall around lines 55423-55438.
+The merged wall-frame API is in hellstone/include/terraria/wall_frame.h and hellstone/src/worldgen/wall_frame.c.
+
+Allowed source files:
+- hellstone/include/terraria/worldgen_place_wall.h
+- hellstone/src/worldgen/place_wall.c
+- hellstone/tests/place_wall_test.c
+
+Do not edit existing source, headers, Makefile, driver, schemas, or project markdown. The integrator will add build hooks.
+
+Implement exact dedicated-server behavior:
+- Signature must take tr_worldgen_sim_t *, i, j, wall type, and mute.
+- Oracle bounds i<=1, j<=1, i>=width-2, or j>=height-2 return success with no mutation or RNG.
+- True out-of-world coordinates return TR_WG_ERR_RANGE before mutation or RNG.
+- If the target wall is nonzero, return success with no mutation, framing, or RNG.
+- If the target wall is zero, write the requested ushort wall and call tr_worldgen_square_wall_frame(i,j,true) in that order.
+- Preserve all wall-frame RNG and neighbor mutation order.
+- The training oracle is dedicated-server. mute=true is the TileRunner call. If mute=false and dedicated_server=true, SoundEngine is presentation and has no simulation effect. If mute=false and dedicated_server=false, fail closed before mutation because client audio is outside this owner.
+- Validate sim, world, arrays, type range, and coordinate state before mutation.
+- If a downstream frame call can fail after the wall write for any accepted input, preflight or roll back the complete 15-byte affected 3x3 state and both RNG streams. Prefer a proof that accepted inputs cannot fail.
+- No heap allocation.
+
+Tests must cover legal border no-op, true OOB error, occupied target no-op, successful walls 15, 64, 178, and 180, exact 3x3 frame effects, exact RNG draw count/order, mute true, dedicated-server mute false, non-dedicated mute false fail-close, invalid sim/arrays/type, repeated determinism, and unchanged tiles plus both RNG streams on every error.
+
+Run direct -Werror, full lane tests, ASan+UBSan with halt_on_error, and allocator import audit. Write evidence to /home/infatoshi/dev/luminite-wave3-place-wall/out/grok/result.json with source hashes and limits. Oracle RNG transcript comparison is unavailable.
+
+You are not done until every gate passes. Print only changed files and results.

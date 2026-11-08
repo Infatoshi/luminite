@@ -1,0 +1,27 @@
+Work only in /home/infatoshi/dev/luminite-wg-state on Anvil. The canonical
+repo is /home/infatoshi/dev/luminite. Read canonical AGENTS.md, SPEC.md,
+DEVLOG.md, out/hellstone/final-worldgen/result.json, the carving brief result,
+and the format-2 schema. Do not edit canonical.
+
+Implement the shared fixed world-state owner needed by registered passes 5
+Tunnels and 6 Mount Caves. Determine the exact oracle declarations, initial
+values, lengths, field types, and mutation order for GenVars.tunnelX,
+GenVars.mCaveX, and GenVars.mCaveY. Add fixed-capacity C storage. Bind it at
+worldgen initialization. Load and compare it through the strict checkpoint
+path. Do not allocate during pass execution. Lifecycle can allocate one fixed
+block before passes. Fail closed on capacity overflow.
+
+You may edit only worldgen simulation state, initialization/teardown,
+checkpoint binding, one dedicated state test, and required generated schema
+mapping inputs. Do not edit pass bodies, pass table, RNG, numeric, tile code,
+Makefile, docs, or canonical generated tables by hand. If table generation is
+missing, stop with an exact BLOCKED result. Do not weaken matcher coverage or
+mark fields invariant.
+
+Run a warning-clean explicit build and state test. Load b005 and b006 and
+prove the arrays and counts match their format-2 fields. Run ASan and UBSan.
+Audit allocator imports on hot pass objects. Preserve existing legacy hashes.
+
+Write result JSON to
+/home/infatoshi/dev/luminite-wg-state/out/hellstone/world-state/result.json.
+List exact changed files, commands, capacities, schema fields, and blockers.

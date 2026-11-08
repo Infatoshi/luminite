@@ -1,0 +1,19 @@
+Correct the reviewed PlaceWall blocker in /home/infatoshi/dev/luminite-wave3-place-wall.
+
+Read the current three PlaceWall files and the oracle. Edit only:
+- hellstone/src/worldgen/place_wall.c
+- hellstone/tests/place_wall_test.c
+- out/grok/result.json
+
+Blocker:
+- The current code validates type before coordinate classification.
+- Oracle coordinate precedence comes first.
+- A true out-of-world coordinate must return TR_WG_ERR_RANGE even when type is invalid.
+- An in-world legal border coordinate must return TR_WG_OK with no change even when type is invalid.
+- Only an interior coordinate reaches type validation.
+
+Move coordinate classification before type validation. Add mixed true-OOB plus invalid-type tests. Add mixed legal-border plus invalid-type tests. Prove complete tile and both RNG streams stay unchanged.
+
+Re-run direct -Werror, focused tests, full lane tests, ASan+UBSan with halt_on_error, and allocator import audit. Refresh all hashes and evidence in out/grok/result.json. Oracle RNG transcript comparison remains unavailable.
+
+You are not done until all gates pass. Print only changed files and results.

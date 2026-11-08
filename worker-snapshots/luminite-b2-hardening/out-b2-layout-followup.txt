@@ -1,0 +1,14 @@
+Continue the same B2 review in /home/infatoshi/dev/luminite-b2-hardening. Keep current source edits for missing, duplicate, and unknown nested instance fields. Keep all work on Anvil. No docs. No commit.
+
+B3 proved one more release blocker before the expensive rerun: the schema lists included instance fields by declaring_type, but it does not encode the concrete runtime type inheritance graph. C cannot reconstruct the exact field list that C# IncludedInstanceFields(type) produces. Add generated, hash-covered object layout metadata.
+
+Required design:
+
+1. Add a deterministic object_layouts table to both schema JSON and schema binary. Each serializable concrete runtime type entry must include its wire type full name, base type evidence, and the exact ordered fields that WriteObject writes after inheritance flattening. Each field must include declaring_type, name, kind, and clr_type. Include empty layouts explicitly. Sort all keys and entries with ordinal rules.
+2. Build the layout set from reflection and the transitive closure of every included encodable root/instance field type, collection element type, dictionary key/value type, tuple type, allowed TileEntity subtype, and other runtime-polymorphic allowed type. Do not derive it from one fixture. Do not hand-write type names. Fail schema freeze if WriteObject sees an allowed object type with no exact layout.
+3. Make WriteObject use and validate the frozen layout entry. Make ReadObject reject a wire type that is not assignable to the expected declared type, then validate missing, duplicate, and unknown fields against that same exact layout.
+4. Add self-tests for wrong concrete wire type and a schema object layout miss. Keep the current missing/duplicate/unknown nested tests.
+5. Remove the wrongly copied cs/tModLoader/src/tModLoader/Terraria/luminite-worldgen.sh. The strip patch must contain only tModLoader source paths. Keep the real harness at cs/luminite-worldgen.sh as a separate durable repo file. Regenerate cs/strip/0037-worldgen-checkpoint-schema.patch without any shell script hunk. Prove standard git apply --check on canonical pilot and standard reverse check on this lane. Do not use --unsafe-paths.
+6. Rerun Release build, two-process schema determinism, selftest, all 108 byte roundtrips, and fresh suffix smoke 0,1,2,3,50,79,98,106 once after the layout change. Update result.json. PASS only if all gates and both patch checks pass.
+
+The B3 loader will consume object_layouts. State the new schema hash and exact object layout count.

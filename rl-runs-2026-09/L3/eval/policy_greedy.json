@@ -1,0 +1,1 @@
+{"policy": "runs/L3/policy.pt", "greedy": true, "episodes": 128, "full_length": 127, "kills_per_1000_steps": 4.79153313427236, "kills_mean_full": 4.803149606299213, "kills_max": 9.0, "hits_per_1000_steps": 9.614332390138665, "err_rate": 0.0078125}

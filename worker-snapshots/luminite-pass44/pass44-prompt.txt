@@ -1,0 +1,23 @@
+Work only in /home/infatoshi/dev/luminite-pass44 on Anvil. Do not edit
+/home/infatoshi/dev/luminite.
+
+Read canonical AGENTS.md, SPEC.md, DEVLOG.md, WALLS-P-044 in
+out/cs/grok-worldgen-briefs/20260826/walls/result.json, and the exact oracle
+Wood Tree Walls body. Implement pass 44 exactly.
+
+Create only:
+- hellstone/include/terraria/worldgen_wood_tree_walls.h
+- hellstone/src/worldgen/wood_tree_walls.c
+- hellstone/tests/wood_tree_walls_test.c
+
+Do not edit shared files. Load canonical b044, reseed both RNG streams, run
+only pass 44, and match b045 with the strict matcher. Expected output root:
+87adc35e0eab6db86147b71f7e6df5a1a3ceb55cfd0b1dffa61a01aa95a2dcf0.
+The pass consumes zero RNG draws.
+
+Compile with -Werror. Run focused tests, exact isolated match, ASan, UBSan,
+canonical existing tests, legacy hashes, and allocator import audit with the
+lane TMPDIR. Do not claim oracle RNG transcript comparison.
+
+Write /home/infatoshi/dev/luminite-pass44/out/hellstone/pass44/result.json.
+PASS requires exact b044 to b045 parity.

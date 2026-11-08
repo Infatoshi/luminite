@@ -1,0 +1,30 @@
+Work only in /home/infatoshi/dev/luminite-pass3 on Anvil. The canonical repo
+is /home/infatoshi/dev/luminite. Read canonical AGENTS.md, SPEC.md, DEVLOG.md,
+the final worldgen result, the registry, and the old base_terrain category
+map. Inspect the exact oracle body for registered pass 3 Ocean Sand at
+cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs around lines 6613-6698.
+
+Implement pass 3 exactly in C. You may create only:
+- hellstone/src/worldgen/pass_ocean_sand.c
+- hellstone/include/terraria/worldgen_ocean_sand.h
+- hellstone/tests/worldgen_ocean_sand_test.c
+
+Do not edit the driver, simulation state, checkpoint binding, generated
+tables, Makefile, shared tile code, numeric code, RNG code, docs, or canonical
+repo. Use the existing worldgen sim, tile arrays, RNG stream, surface, beach,
+and pyramid state. If a required field or helper is absent, stop and write a
+BLOCKED result. Do not duplicate a shared helper inside the pass module.
+
+The test must load canonical b003, run only pass 3 with fresh pass RNG streams,
+and match canonical b004 with the existing strict matcher. Use:
+/home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b003/manifest.json
+/home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all/b004/manifest.json
+It must report the first field on mismatch. Compile the test with an explicit
+warning-clean cc command because you cannot edit Makefile. Also run it with
+ASan and UBSan. Preserve all existing tests and legacy hashes.
+
+Write result JSON to
+/home/infatoshi/dev/luminite-pass3/out/hellstone/pass3/result.json. Include
+verdict, changed files, exact test commands, RNG draw count and final states,
+first mismatch, and blockers. You are not done until the isolated pass test
+matches or you prove one exact missing shared dependency.

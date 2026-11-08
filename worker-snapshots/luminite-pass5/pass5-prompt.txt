@@ -1,0 +1,33 @@
+Work only in /home/infatoshi/dev/luminite-pass5 on Anvil. The canonical repo
+is /home/infatoshi/dev/luminite. Do not edit canonical.
+
+Read canonical AGENTS.md, SPEC.md, DEVLOG.md, the carving brief for pass 5 in
+out/cs/grok-worldgen-briefs/20260826/carving/result.json, and the exact oracle
+Tunnels body at WorldGen.cs:6722-6768. Implement registered pass 5 Tunnels
+exactly.
+
+You may create only:
+- hellstone/src/worldgen/pass_tunnels.c
+- hellstone/include/terraria/worldgen_tunnels.h
+- hellstone/tests/worldgen_tunnels_test.c
+
+Do not edit the driver, simulation state, checkpoint binding, generated
+tables, Makefile, terrain_runners, tile rules, queries, numeric code, RNG code,
+docs, or canonical. Call tr_worldgen_tile_runner_early with the supported type
+0, addTile true, and mudWall false path. Do not copy TileRunner.
+
+The isolated test must load canonical b005, reseed both pass RNG streams, run
+only pass 5, and match canonical b006 with the strict matcher and first-field
+diagnostic. Verify numTunnels and tunnelX exact values from b006.
+
+Input root: 0fb08c40b3fc6049ce424e7ad4699f7c7286ad8e9e4114ee716e7ff8cd1bbfad
+Output root: 03e68a2a81dd3f340c72659dc61de88b6bb6bb20b580b45844f34ec9eb25c04e
+
+Compile with -Werror. Run the isolated match, ASan, UBSan, existing tests,
+legacy hashes, and allocator import audit with the lane TMPDIR. Fail closed on
+capacity or helper failure. Do not claim oracle RNG transcript comparison.
+
+Write result JSON to
+/home/infatoshi/dev/luminite-pass5/out/hellstone/pass5/result.json. Verdict
+PASS only if b005 to b006 matches exactly. Otherwise report the first mismatch
+and its owner.

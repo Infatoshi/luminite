@@ -1,0 +1,36 @@
+Work only in /home/infatoshi/dev/luminite-wg-state on Anvil. This is the one
+corrective retry. Do not edit canonical.
+
+The first result is rejected. Keep only work that survives these findings:
+
+1. schema_bind.inc, schema_writable.inc, and schema_invariant.inc were edited
+by hand. That violates AGENTS.md. Revert those direct edits. Add a durable
+declarative mapping input and a deterministic generator that emits all four
+schema_*.inc tables. Migrate the current canonical table content into the one
+mapping input, then classify GenVars.tunnelX, GenVars.mCaveX, and
+GenVars.mCaveY as writable and bound there. Add a Make target. Generate twice
+and prove byte identity. Unknown or duplicate schema names must fail closed.
+Do not use an emitted .inc file as its own source of truth.
+
+2. The census missed array-element stores. Record durable source-audit
+evidence for these three fields in the mapping input. The generator must not
+silently infer invariant from the stale written=false bit. Matcher coverage
+must become 158 native and 400 invariant only from the generated tables.
+
+3. Add canonical b007 to the state test. Prove the real nonzero mCaveX and
+mCaveY length, order, and values after Mount Caves. b005 and b006 are not
+enough.
+
+4. Rebuild and actually run a standalone UBSan binary. Its log must be from
+an existing executable and exit zero. Re-run -Werror, normal, ASan, UBSan,
+root test, test-san, and allocator import audit with the lane TMPDIR.
+
+The correct capacities remain tunnelX 50 and mCaveX/mCaveY 30. The fixed
+110-int lifecycle block and exact checkpoint bindings can stay if they pass.
+Pass execution must not allocate. Do not weaken or bypass matcher checks.
+
+Replace
+/home/infatoshi/dev/luminite-wg-state/out/hellstone/world-state/result.json
+with an honest result. Verdict PASS only if every item above passes. Otherwise
+use BLOCKED with the exact missing generator or oracle evidence. End after the
+JSON and test summary.

@@ -1,0 +1,16 @@
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 3 s
+== train s300_liqoff_arch_p25 11:21:20 gpu: 
+│ SPS               20.1K      Copy          0ms   0%    entropy      2.775    │
+fg_env: 2048 worlds, 19698 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 7372800 steps, 29163 episodes, 33208 kills; episodes ended by error 109 (cold 109, fail-closed 0), died 1002
+fg_env: cells 11536 reached (0 visits found the table full); archive saves 8047 (0 did not fit, 7791 replaced a slot), episodes from the archive 7231 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+EVAL s300_liqoff_arch_p25 perf=6.939453 | cells 287 reached
+== train s300_liqoff 11:26:59 gpu: 
+│ SPS               44.1K      Copy          0ms   0%    entropy      2.483    │
+fg_env: 2048 worlds, 17822 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 11534336 steps, 45056 episodes, 63717 kills; episodes ended by error 13 (cold 13, fail-closed 0), died 0
+fg_env: cells 583 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+EVAL s300_liqoff perf=6.697266 | cells 277 reached
+FID1DONE

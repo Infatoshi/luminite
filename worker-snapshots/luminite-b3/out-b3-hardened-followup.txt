@@ -1,0 +1,14 @@
+Continue B3 in /home/infatoshi/dev/luminite-b3. Keep all work on Anvil. Do not edit SPEC.md, DEVLOG.md, or AGENTS.md. No commit.
+
+Refresh the C checkpoint loader from the pilot format to the current hardened B2 artifacts in /home/infatoshi/dev/luminite-b2-hardening/out/cs/b2-hardening. The current schema hash is 9c3f12fca854e0948776e476c24f9666ee5b669fd9bebfb9e9ffb5aac642b110. Use the hardened checkpoints under smoke-capture/b000, b001, b002, b003, and b107. Do not use /home/infatoshi/dev/luminite-b2 or the old B3 oracle fixtures for acceptance.
+
+Required gates:
+
+1. Accept the hardened manifest schema_sha256 key. Reject a missing, malformed, unknown, or different schema hash before state use.
+2. Regenerate top-level section field tables from the hardened schema artifact. Do not hand-maintain them.
+3. Validate nested object fields against generated schema evidence. Reject unknown, duplicate, and missing required nested fields. The current pilot parser accepts arbitrary nested object field names. Fix that. If the current schema artifact cannot express exact concrete object layouts and inheritance, prove the exact missing metadata and return BLOCKED. Do not weaken the check or report PASS.
+4. Load and hash-check hardened b000, b001, b002, b003, and b107. Reconstruct all five tile arrays. Keep caller-owned arena and world-init-only allocation. No pass-time allocation.
+5. Add negative tests for manifest schema hash mismatch, unknown nested name, duplicate nested name, and missing required nested name. Existing unknown top-level and malformed input tests must remain.
+6. Run warning-clean tests and ASan/UBSan. Write out/hellstone/b3-hardened/result.json with PASS only if every gate passes. Record the schema hash, loaded boundary roots, generated table source, commands, and any blocker.
+
+Review every changed file. Preserve unrelated lane content.

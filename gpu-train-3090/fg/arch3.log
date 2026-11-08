@@ -1,0 +1,47 @@
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 9 s
+== liquid check: archive 256, random, 2048 x 500
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+liquid: shared reference of 500 steps (95575 KB, once)
+tiles: base world 72 MB once, 595 KB per env (16384 record slots, 32768 liquid slots)
+2048 worlds x 500 steps x 4 ticks: 42655.8 ms, 24006 steps/s, 96024 world-ticks/s
+episodes 4096: kills/episode 0.285, kills per 1000 steps 1.150, return 3.107, length 248.3, error rate 0.0012 (cold 0.0012), died 0.0212, spawns 1.29, new cells 0.064, from archive 0.243
+fg_env: cells 263 reached (0 visits found the table full); archive saves 121 (0 did not fit, 0 replaced a slot), episodes from the archive 2033 (0 restores failed)
+fg_env: 2030 of 2048 worlds follow the shared liquid reference now
+== train s60_arch_p25 01:50:07 gpu: 2220234, 1270 MiB;
+│ SPS               20.1K      Copy          0ms   0%    entropy      4.433    │
+fg_env: 2048 worlds, 20973 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1474560 steps, 4109 episodes, 1482 kills; episodes ended by error 1 (cold 1, fail-closed 0), died 21
+fg_env: cells 308 reached (0 visits found the table full); archive saves 111 (0 did not fit, 0 replaced a slot), episodes from the archive 1045 (0 restores failed)
+fg_env: 1522 of 2048 worlds follow the shared liquid reference now
+EVAL s60_arch_p25 perf=2.916016 | cells 66 reached
+== train s60_arch_p50 01:51:58 gpu: 2220234, 1270 MiB;
+│ SPS               18.2K      Copy          0ms   0%    entropy      4.480    │
+fg_env: 2048 worlds, 20973 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1409024 steps, 4125 episodes, 1444 kills; episodes ended by error 1 (cold 1, fail-closed 0), died 51
+fg_env: cells 304 reached (0 visits found the table full); archive saves 115 (0 did not fit, 0 replaced a slot), episodes from the archive 2042 (0 restores failed)
+fg_env: 1044 of 2048 worlds follow the shared liquid reference now
+EVAL s60_arch_p50 perf=2.335938 | cells 77 reached
+== train s300_off 01:53:49 gpu: 2220234, 1270 MiB;
+│ SPS               38.1K      Copy          0ms   0%    entropy      4.081    │
+fg_env: 2048 worlds, 19097 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 2228224 steps, 8192 episodes, 4798 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: cells 119 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+EVAL s300_off perf=4.166016 | cells 147 reached
+== train s300_arch_p25 01:55:40 gpu: 2220234, 1270 MiB;
+│ SPS               19.1K      Copy          0ms   0%    entropy      4.466    │
+fg_env: 2048 worlds, 20973 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1474560 steps, 4119 episodes, 1493 kills; episodes ended by error 3 (cold 3, fail-closed 0), died 24
+fg_env: cells 287 reached (0 visits found the table full); archive saves 110 (0 did not fit, 0 replaced a slot), episodes from the archive 1052 (0 restores failed)
+fg_env: 1525 of 2048 worlds follow the shared liquid reference now
+EVAL s300_arch_p25 perf=2.640625 | cells 68 reached
+== train s300_arch_p50 01:57:30 gpu: 2220234, 1270 MiB;
+│ SPS               16.9K      Copy          0ms   0%    entropy      4.496    │
+fg_env: 2048 worlds, 20973 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 1376256 steps, 4113 episodes, 1475 kills; episodes ended by error 5 (cold 5, fail-closed 0), died 43
+fg_env: cells 287 reached (0 visits found the table full); archive saves 112 (0 did not fit, 0 replaced a slot), episodes from the archive 2042 (0 restores failed)
+fg_env: 1326 of 2048 worlds follow the shared liquid reference now
+EVAL s300_arch_p50 perf=2.351562 | cells 77 reached
+== random policy eval
+EVAL random perf=0.867188 | cells 100 reached
+ARCH3DONE

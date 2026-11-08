@@ -1,0 +1,35 @@
+You are the wall-frame owner for Luminite world generation.
+
+Work only in /home/infatoshi/dev/luminite-wave3-wall.
+The canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader.
+The canonical brief is read-only at /home/infatoshi/dev/luminite/out/cs/grok-worldgen-briefs/20260826/walls/result.json. Use owner TILE-H-WALL-FRAME.
+
+Implement exact empty-mod, dedicated-server world-generation behavior for:
+- WorldGen.SquareWallFrame, WorldGen.cs lines 59380-59391.
+- Framing.WallFrame, Framing.cs lines 320-400.
+- WallLoader.WallFrame empty-mod behavior, WallLoader.cs lines 522-537.
+- WorldGen.SkipFramingBecauseOfGen, WorldGen.cs lines 965-972.
+
+Allowed source files:
+- hellstone/include/terraria/wall_frame.h
+- hellstone/src/worldgen/wall_frame.c
+- hellstone/tests/wall_frame_test.c
+
+Do not edit any existing source, header, Makefile, schema table, driver, or project markdown. Use the existing world and simulation ABI. The integrator will add the Makefile hook after review.
+
+Requirements:
+- Match the exact 3x3 call order. Only the center receives reset_frame=true.
+- Preserve RNG draw order and wall 21 extra draw.
+- Implement wall merge bits, invisible-wall behavior, wall large-frame lookup behavior, center lookup, frame number, frame X, and frame Y.
+- Copy required vanilla lookup constants into this owner. Do not modify schema_invariant.inc.
+- Empty mod set means WallLoader.WallFrame returns true.
+- UpdateMapTile is presentation and stays absent.
+- Return a clear error for invalid sim, world, arrays, coordinates, or unsupported state before RNG or mutation.
+- No heap allocation in the owner or pass path.
+- Use C11. Keep -ffp-contract=off. Keep warnings clean under -Werror.
+
+Build a direct test binary with an explicit cc command. Cover all 16 neighbor masks, reset true and false, border rejection, zero wall cleanup, wall 21 extra RNG, large frame modes, invisible neighbors, skip-framing, and deterministic repeated runs. Run the existing full test suite from the lane. Run the direct test with ASan and UBSan. Compile wall_frame.c to an object and prove nm has no malloc, calloc, realloc, or free import.
+
+Write evidence to /home/infatoshi/dev/luminite-wave3-wall/out/grok/result.json. Include the source hashes, commands, exit codes, RNG checks, sanitizer result, allocator result, and limitations. Oracle RNG transcripts are unavailable. Do not claim an oracle RNG transcript comparison.
+
+You are not done until every required test passes. At the end, print only a concise summary of files changed and test results.

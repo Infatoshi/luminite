@@ -1,0 +1,65 @@
+#include "terraria/random.h"
+
+#define MBIG  2147483647  // Int32.MaxValue
+#define MSEED 161803398   // golden ratio scaled
+
+static int32_t internal_sample(tr_random_t *r);
+
+void tr_random_init(tr_random_t *r, int32_t seed) {
+    // Match .NET: Math.Abs(seed), with int.MinValue special-cased to int.MaxValue
+    // (the reference impl actually throws on int.MinValue; we soft-handle it).
+    int32_t subtraction = (seed == INT32_MIN) ? INT32_MAX
+                        : (seed < 0 ? -seed : seed);
+    int32_t mj = MSEED - subtraction;
+    int32_t mk = 1;
+
+    r->seed_array[55] = mj;
+    for (int i = 1; i < 55; i++) {
+        int ii = (21 * i) % 55;
+        r->seed_array[ii] = mk;
+        mk = mj - mk;
+        if (mk < 0) mk += MBIG;
+        mj = r->seed_array[ii];
+    }
+    for (int k = 1; k < 5; k++) {
+        for (int i = 1; i < 56; i++) {
+            r->seed_array[i] -= r->seed_array[1 + (i + 30) % 55];
+            if (r->seed_array[i] < 0) r->seed_array[i] += MBIG;
+        }
+    }
+    r->inext  = 0;
+    r->inextp = 21;
+}
+
+static int32_t internal_sample(tr_random_t *r) {
+    int32_t loc_inext  = r->inext  + 1; if (loc_inext  >= 56) loc_inext  = 1;
+    int32_t loc_inextp = r->inextp + 1; if (loc_inextp >= 56) loc_inextp = 1;
+
+    int32_t ret = r->seed_array[loc_inext] - r->seed_array[loc_inextp];
+    if (ret == MBIG) ret--;
+    if (ret <  0)    ret += MBIG;
+
+    r->seed_array[loc_inext] = ret;
+    r->inext  = loc_inext;
+    r->inextp = loc_inextp;
+    return ret;
+}
+
+int32_t tr_random_next(tr_random_t *r) {
+    return internal_sample(r);
+}
+
+double tr_random_next_double(tr_random_t *r) {
+    return internal_sample(r) * (1.0 / MBIG);
+}
+
+int32_t tr_random_next_max(tr_random_t *r, int32_t max_exclusive) {
+    return (int32_t)(tr_random_next_double(r) * max_exclusive);
+}
+
+int32_t tr_random_next_range(tr_random_t *r, int32_t min_inclusive, int32_t max_exclusive) {
+    int64_t range = (int64_t)max_exclusive - (int64_t)min_inclusive;
+    // Single-sample path (range fits in int32). Large-range path not yet ported;
+    // Terraria's call sites all stay inside int32. Add the two-sample variant if needed.
+    return (int32_t)((int64_t)(tr_random_next_double(r) * (double)range)) + min_inclusive;
+}

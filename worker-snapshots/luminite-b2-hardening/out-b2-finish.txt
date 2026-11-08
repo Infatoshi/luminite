@@ -1,0 +1,15 @@
+Work only in /home/infatoshi/dev/luminite-b2-hardening on Anvil. Finish the existing B2 checkpoint schema format-2 object-layout implementation. Do not ask questions. Do not use subagents.
+
+Current source has partial object_layouts support. Preserve it and fix these verified defects:
+1. Deduplicate schema fields by canonical FieldInfo identity: declaring type full name, field name, and static flag. Census short paths such as NPC.ai and reflection paths such as Terraria.NPC.ai currently add the same field twice. Use one canonical instance path. Add an invariant that each concrete layout has unique wire field keys.
+2. Seed the layout transitive closure from every encodable Action Include field and every dedicated ReasonOtherSection root. This must cover UnifiedRandom, StructureMap, Chest, Sign, NPC, Item, Projectile, Liquid, and TileEntity concrete subtypes.
+3. Preserve exact flattened inherited layouts per concrete runtime type. The schema must include wire_type, base_type, ordered fields, declaring_type, name, kind, and clr_type in deterministic JSON and binary format 2.
+4. The object wire format currently writes only field.Name. Either prove all flattened layouts have unique names and fail schema freeze on a collision, or use one canonical declaring-type plus name key consistently in C# encode/decode and schema. Prefer the smallest stable change.
+5. ReadObject must reject an unknown wire type, a known but unassignable concrete type, an unknown field, a duplicate field, a missing field, and a missing schema layout. WriteObject must require the frozen exact layout.
+6. Existing wrong-wire-type and layout-miss helpers must be called by LuminiteCheckpointSelfTest.cs and included in JSON and the final match gate.
+7. Remove cs/tModLoader/src/tModLoader/Terraria/luminite-worldgen.sh. The real harness stays at cs/luminite-worldgen.sh.
+8. Regenerate cs/strip/0037-worldgen-checkpoint-schema.patch. It may contain only src/tModLoader/Terraria/*.cs paths. Verify forward apply to a clean 0035 tree and reverse apply to the current tree.
+
+Run these gates exactly once after the code is complete: Release build; deterministic schema generation twice; inspect nonempty layouts for UnifiedRandom, NPC, and WorldFileData; selftest; all 108 byte-identical roundtrips; fresh suffix smoke at boundaries 0,1,2,3,50,79,98,106. Do not rerun expensive gates during editing.
+
+Write a fresh /home/infatoshi/dev/luminite-b2-hardening/out/cs/b2-hardening/result.json with format version, schema SHA-256, field counts, object layout count, named sample layout sizes, selftest cases, roundtrip count, suffix boundaries, patch checks, and PASS only if every gate passed. Return concise evidence and exact artifact paths.

@@ -1,0 +1,14 @@
+Correct the reviewed fail-closed defect in /home/infatoshi/dev/luminite-wave3-passes-8-10.
+
+An independent source review found one blocker. These three entry guards check only tile_type and state:
+- hellstone/src/worldgen/pass_008_rocks_in_dirt.c
+- hellstone/src/worldgen/pass_009_dirt_in_rocks.c
+- hellstone/src/worldgen/pass_010_clay.c
+
+Full TileRunner also requires wall_type, liquid, and visibility. A missing array currently permits outer RNG draws before TileRunner returns TR_WG_ERR_INVAL. Add wall_type, liquid, and visibility null checks to every pass entry guard before any RNG draw or mutation.
+
+Add focused tests that set each required array null one at a time and prove each owner returns TR_WG_ERR_INVAL with unchanged genRand, mainRand, and world data. Do not change oracle behavior, loop bodies, RNG order, boundary pins, headers, other owners, the Makefile, driver, schemas, or markdown.
+
+Allowed edits are only the three pass source files, hellstone/tests/worldgen_passes_008_010_test.c, and out/grok/result.json.
+
+Run direct strict C11 -Werror focused tests, all three real boundary checks, ASan+UBSan with detect_leaks and halt_on_error, allocator import audit, and the full lane make test. Update result.json with new hashes and results. Oracle RNG transcript comparison remains unavailable. Do not claim it.

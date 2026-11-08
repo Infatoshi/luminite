@@ -1,0 +1,10 @@
+env scratch globals: 125 KB per env
+liquid: shared reference of 500 steps (95575 KB, once)
+sim: 9 of 11 2 MB granules shared (4 MB per env instead of 22 MB)
+tiles: base world 72 MB once, 595 KB per env (16384 record slots, 32768 liquid slots)
+tree: shared 486 MB once, 578 private blocks per env (2277 KB)
+fg_env: 2048 worlds, 17790 MB of 24176 MB device memory used after setup, 1856 B per world state
+hellstone: 2048 worlds, blob /home/infatoshi/dev/luminite-lanes/gpu/out/world/train_base.blob, max_steps 250, frame_skip 4, random_actions 0
+TIME_BUDGET: 1.593 s wall, 32768 agent steps, 20569 steps/s, 1 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/s1_1s/ck/hellstone/1792006626812/0000000000032768.bin
+fg_env: 65536 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged

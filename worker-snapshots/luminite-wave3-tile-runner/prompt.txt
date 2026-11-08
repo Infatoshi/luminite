@@ -1,0 +1,29 @@
+Complete the Terraria WorldGen.TileRunner owner in Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-tile-runner.
+Canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs. Use the complete TileRunner method as the authority.
+Read the independent branch and RNG audit at /home/infatoshi/dev/luminite-wave3-tile-audit/out/grok/tile-runner-gap.json before editing.
+The merged PlaceWall and wall-frame owners are in this lane. Use tr_worldgen_place_wall for every oracle PlaceWall call.
+
+Allowed files:
+- hellstone/include/terraria/worldgen_terrain_runners.h
+- hellstone/src/worldgen/terrain_runners.c
+- hellstone/tests/worldgen_terrain_runners_test.c
+
+Do not edit the Makefile, driver, other owners, schemas, or project markdown.
+Preserve the existing early TileRunner wrapper behavior. Complete all audited missing and partial branches in the full owner.
+
+Requirements:
+- Match every oracle branch, loop condition, assignment order, tile and wall mutation, liquid change, slope and half-block reset, and neighbor read.
+- Match every oracle RNG call, stream, argument evaluation order, short-circuit condition, and discarded result.
+- Preserve type < 0 behavior: clear active state only. Do not clear the wall or unrelated tile data.
+- Use the bound worldgen state. Fail closed before mutation or RNG when required state is unavailable or invalid.
+- Keep legal oracle border behavior. Return a range error only for true invalid coordinates that the oracle cannot accept safely.
+- Use no heap allocation.
+- Do not mark any branch exact without a focused test that forces it.
+
+Tests must cover every branch and every RNG site named in tile-runner-gap.json. Add exact mutation and RNG draw/state assertions. Add error atomicity tests. Add repeated determinism tests. Keep all current tests.
+
+Run direct -Werror, the focused test, the full lane test suite, ASan+UBSan with halt_on_error, and allocator import audit. Write evidence to /home/infatoshi/dev/luminite-wave3-tile-runner/out/grok/result.json. Include a machine-readable branch table with every audit branch marked covered and every RNG site marked covered. Oracle RNG transcript comparison remains unavailable. Do not claim it.
+
+You are not done until every gate passes. Print only changed files and results.

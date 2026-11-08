@@ -1,0 +1,42 @@
+Fix sparse-pass acceptance in Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-sparse-accept.
+The canonical repo state in this lane supports registered passes 0-7, 42, 44, and 96. The proven contiguous prefix is [0,8).
+
+Allowed files:
+- hellstone/tests/worldgen_accept_lib.c
+- hellstone/tests/worldgen_accept_test.c
+
+Do not edit headers, pass drivers, Makefile, production source, schemas, generated tables, or project markdown.
+
+Current bug:
+- worldgen_accept_lib.c requires every pass [0,start) to be supported.
+- It runs [0,start) and [0,end), so an exact sparse pass such as 42 cannot use unified acceptance while pass 8 is missing.
+
+Required behavior:
+- The isolated requested range [start,end) must contain only supported passes.
+- Find the largest contiguous supported prefix starting at pass 0 and ending no later than start.
+- For the current driver and start 42, 44, or 96, that prefix is [0,8).
+- Require fixtures for boundary 0, the proven prefix end, start, and end. Deduplicate equal boundaries.
+- Run and compare isolated [start,end).
+- Run and compare prefix [0,prefix_end).
+- If prefix_end equals start, also run and compare [0,end), preserving the current contiguous-pass behavior and output.
+- Never claim a prefix across an unsupported pass.
+- Keep unsupported requested ranges fail-closed.
+- Keep unknown config keys, missing fixtures, and malformed values fail-closed.
+- Keep native RNG evidence. Keep oracle RNG transcript and oracle RNG draw-count comparison UNAVAILABLE.
+
+Tests must cover:
+- Existing contiguous pass 7 behavior with boundaries 0, 7, and 8.
+- Sparse supported pass 42 with boundaries 0, 8, 42, and 43.
+- Pass 42 output must say prefix [0,8), never [0,42) or [0,43).
+- Unsupported pass 8 remains rejected.
+- Missing boundary 8 for sparse pass 42 is rejected.
+- Existing config rejection tests remain green.
+
+Use the existing canonical fixtures at /home/infatoshi/dev/luminite/out/cs/b2-hardening/capture-all.
+Run warning-clean make -C hellstone test with -Werror. Build and run worldgen_accept_test and a live sparse pass-42 worldgen_accept config. Run ASan and UBSan for the acceptance test and live sparse config. You are not done until all pass.
+
+Write evidence to /home/infatoshi/dev/luminite-wave3-sparse-accept/out/grok/result.json. Include changed source hashes, commands, exit codes, and the exact prefix claims observed.
+
+At the end, print only a concise summary of files changed and tests.

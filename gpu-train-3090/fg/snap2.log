@@ -1,0 +1,17 @@
+units: 498 logs, 0 with errors
+== map id, 600 + 1000 ticks
+ran all 1000 ticks: 255 envs
+FULL_PARITY same 256/256 envs, 409485 ticks compared
+== map rev, 600 + 1 ticks
+ran all 1 ticks: 256 envs
+env 146 DIFF after 601 ticks at sim+36914 (world[-1]+36906) cpu 96 gpu 16
+FULL_PARITY same 255/256 envs, 153255 ticks compared
+== map rev, 600 + 50 ticks
+ran all 50 ticks: 256 envs
+env 146 DIFF after 650 ticks at sim+36914 (world[-1]+36906) cpu 96 gpu 16
+FULL_PARITY same 255/256 envs, 165750 ticks compared
+== map rev, 600 + 300 ticks
+ran all 300 ticks: 256 envs
+env 146 DIFF after 900 ticks at sim+36914 (world[-1]+36906) cpu 96 gpu 16
+FULL_PARITY same 255/256 envs, 229500 ticks compared
+SNAP2DONE

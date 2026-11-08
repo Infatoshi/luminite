@@ -1,0 +1,1 @@
+{"policy": "random", "greedy": false, "episodes": 128, "full_length": 127, "kills_per_1000_steps": 2.7506016941205886, "kills_mean_full": 2.7401574803149606, "kills_max": 6.0, "hits_per_1000_steps": 5.571531272465852, "err_rate": 0.0078125}

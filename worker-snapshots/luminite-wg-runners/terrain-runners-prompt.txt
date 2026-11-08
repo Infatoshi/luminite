@@ -1,0 +1,31 @@
+Work only in /home/infatoshi/dev/luminite-wg-runners on Anvil. The canonical
+repo is /home/infatoshi/dev/luminite. Read canonical AGENTS.md, SPEC.md,
+DEVLOG.md, out/hellstone/final-worldgen/result.json, the base_terrain and
+carving brief results, and the exact oracle WorldGen TileRunner and
+Mountinater bodies. Do not edit canonical.
+
+Implement the shared terrain-runner owner that unblocks passes 4 Sand
+Patches, 5 Tunnels, and 6 Mount Caves. Add one owned terrain_runners C module,
+header, and dedicated tests. Match C# casts, double math, tile active/type/wall
+and liquid writes, early exits, mode branches, and exact genRand draw order.
+Use the current worldgen sim, numeric core, RNG stream, and tile arrays. Do not
+duplicate helpers owned by another module.
+
+You may create only:
+- hellstone/src/worldgen/terrain_runners.c
+- hellstone/include/terraria/worldgen_terrain_runners.h
+- hellstone/tests/worldgen_terrain_runners_test.c
+
+Do not edit simulation state, checkpoint binding, pass table, Makefile, tile
+core, numeric core, RNG core, docs, or canonical. If the current API lacks a
+required field or shared tile operation, stop with a precise BLOCKED result.
+Do not hide it inside this module.
+
+Use focused deterministic tests that cover every branch available without
+the pass modules. Compile with -Werror. Run ASan and UBSan. Verify no allocator
+imports. Preserve all existing tests and legacy hashes.
+
+Write result JSON to
+/home/infatoshi/dev/luminite-wg-runners/out/hellstone/terrain-runners/result.json.
+List exact oracle symbols, changed files, commands, RNG evidence, coverage,
+and blockers.

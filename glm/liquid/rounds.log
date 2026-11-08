@@ -1,0 +1,31 @@
+=== round 1 2026-10-12 16:40:23
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+=== round 1 exit 124 2026-10-12 17:30:23
+=== round 2 2026-10-12 17:30:28
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The liquid lane is at a clean stopping point with two commits on glm/liquid: `e9157b62` (the typed state) and `e0cde60c` (DEVLOG entry).
+
+Main.liquid and Main.liquidBuffer now live as typed copies in `tr_tick_sim_t` (`liquid_state`, with the load-time tree lengths). `tr_tick_sim_load` copies the arrays in once, `tr_tick_sim_store` writes them back before the statelog or collections pack re-encodes the section, and the whole Liquid update path (Update, AddWater, DelWater, AddBuffer) touches fields directly. `wu_liq_field`/`wu_set_liq_field` are gone; `wu_liq_obj`/`wu_lbuf_obj` return typed pointers. The only remaining `Main.liquid` reference in tick code is the attach-time schema name check in `liquid.c`, which reads a field name, not the arrays.
+
+Attribution, 1000 ticks, 8 envs, before numbers re-measured from a build of the parent commit rather than taken from the task text: s4 Main.liquid touched pages went 692 to gone in fk-golem, 691 to gone in base-v2, 692 to 1 page in arena-eow-day and wl-bloodmoon. I chased that residual 1 page: it is constant from tick 1 to 1000 and survives even with the store write-back disabled, so it is the statelog encode path reading the tree at a store inside the measurement window, not tick-time access. Removing it means the encoder reads the typed copy, which is shared `tick_checkpoint.c` code the dust, chest, and gore lanes also live in, so I did not touch it. I did not write LANE-DONE because the attribution still shows the line in two of the four scenarios; the PROGRESS entry names this as the coordinator's call, either accept the 1-page encode floor or schedule the encoder follow-up.
+
+Evidence: `make -j8 test` passes, liq-gap-800 replays PASS, and the rule-10 sample check is 71/71 clean with 0 FAIL and 0 new UNIMPLEMENTED. The temp worktree and scratch binaries from the before-measurement are deleted; `~/luminite-anvil/scratch/liquid/full_cpu` is left in place for re-measurement.
+=== round 2 exit 0 2026-10-12 17:55:08
+=== round 3 2026-10-12 17:55:13
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round done at commit a91ece61 on glm/liquid. The 1-page residual is root-caused and it is not liquid.
+
+**What I found:** I added a temporary fault backtrace to the attribution tool and re-ran the measurement. The two residual pages attributed to `s4 Main.liquid`/`Main.liquidBuffer` are touched by the dust lane's code — `tr_world_draw_dust_kill`/`dust_pool` (dust_update.c) under `tr_client_frame_before_tick` — reading the still-untyped Main.dust tree pool, which shares those 4 KB pages with the liquid blocks. The faulting addresses fall outside every field-17/18 block; no fault ever lands inside the Main.liquid or Main.liquidBuffer tree arrays. Gating my store write-back off changes nothing (re-confirmed). This replaces the "encode path" hypothesis from the 5:53 pm entry.
+
+**State:** s4 Main.liquid/liquidBuffer show 1 page (0.00 MB) or nothing on all four scenarios, down from 691-692 pages (2.70 MB). The labels will vanish when glm-dust types Main.dust, since the pages are only shared.
+
+**Evidence:** glm-base (5686a13d) merged; `make -j8 test` PASS; rule-10 sample check 71/71 clean, 0 FAIL, 0 stale, 0 unimpl (69 s). All debug instrumentation reverted; worktree clean; scratch keeps only the clean `full_cpu`.
+
+**Next:** nothing left in the lane — LANE-DONE awaits the coordinator accepting the shared-page floor, or a re-measure after glm-dust lands (happy to run it). PROGRESS.md has the full entry.
+=== round 3 exit 0 2026-10-12 18:20:00
+=== round 4 2026-10-12 18:20:05
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+The liquid lane is closed. The coordinator accepted the 1-page residual at 6:20 pm (it is dust's page sharing, not liquid code), glm-base 5686a13d was already merged into HEAD a91ece61 with nothing new on the base branch, and the final rg sweep confirms the only remaining `Main.liquid` / `Main.liquidBuffer` hits in `hellstone/src` are the attach-time schema name check, the load/store plumbing, and schema tables — no tick-time tree access.
+
+Final state, for the record: typed `Main.liquid` / `Main.liquidBuffer` in `tr_tick_sim_t` (commits e9157b62, e0cde60c), attribution down from 691–692 pages (2.70 MB) to 1 page (0.00 MB) or absent on all four target scenarios, `make -j8 test` PASS, rule-10 sample check 71/71 clean. I appended the closure entry with the line LANE-DONE to `/home/infatoshi/luminite-anvil/glm/liquid/PROGRESS.md`. The worktree is clean and ready for the coordinator to merge and gate.
+=== round 4 exit 0 2026-10-12 18:20:28

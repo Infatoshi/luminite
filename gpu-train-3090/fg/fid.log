@@ -1,0 +1,33 @@
+built ../../out/world/full_gpu_dr
+built ../../out/world/fg_bench
+built ../../out/world/full_cpu_fg
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 6 s
+builds 18 s
+== vanilla 32x300: 32 envs, 9600 env-ticks in 2210.9 ms (4342 env-ticks/s) | ran all 300 ticks: 32 | FULL_PARITY same 32/32 envs, 9600 ticks compared | 11 s
+== liquid off 32x300: 32 envs, 9600 env-ticks in 2091.0 ms (4591 env-ticks/s) | ran all 300 ticks: 32 | FULL_PARITY same 32/32 envs, 9600 ticks compared | 10 s
+== liquid off 256x1000: 256 envs, 256000 env-ticks in 7294.1 ms (35097 env-ticks/s) | ran all 1000 ticks: 256 | FULL_PARITY same 256/256 envs, 256000 ticks compared | 57 s
+== liquid off, devreset 600, 256x1000: 256 envs, 256000 env-ticks in 7333.0 ms (34910 env-ticks/s) | ran all 1000 ticks: 256 | FULL_PARITY same 256/256 envs, 256000 ticks compared | 67 s
+== liquid off, cpu vanilla (must differ) 32x300: 32 envs, 9600 env-ticks in 2082.6 ms (4610 env-ticks/s) | ran all 300 ticks: 32 | FULL_PARITY same 0/32 envs, 0 ticks compared | 10 s
+== bench liquid_off 0 arch_slots 0, 2048 x 500 random
+2048 worlds x 500 steps x 4 ticks: 23603.8 ms, 43383 steps/s, 173531 world-ticks/s
+episodes 4096: kills/episode 0.230, kills per 1000 steps 0.921, return 3.041, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 1.32, new cells 0.028, from archive 0.000
+fg_env: cells 114 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+== bench liquid_off 1 arch_slots 0, 2048 x 500 random
+2048 worlds x 500 steps x 4 ticks: 22820.1 ms, 44873 steps/s, 179491 world-ticks/s
+episodes 4096: kills/episode 0.230, kills per 1000 steps 0.921, return 3.041, length 250.0, error rate 0.0000 (cold 0.0000), died 0.0000, spawns 1.32, new cells 0.028, from archive 0.000
+fg_env: cells 114 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+== bench liquid_off 0 arch_slots 256, 2048 x 500 random
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+2048 worlds x 500 steps x 4 ticks: 36761.4 ms, 27855 steps/s, 111421 world-ticks/s
+episodes 4102: kills/episode 0.287, kills per 1000 steps 1.167, return 3.105, length 248.1, error rate 0.0015 (cold 0.0015), died 0.0224, spawns 1.28, new cells 0.063, from archive 0.244
+fg_env: cells 260 reached (0 visits found the table full); archive saves 260 (0 did not fit, 4 replaced a slot), episodes from the archive 2036 (0 restores failed)
+fg_env: 1221 of 2048 worlds follow the shared liquid reference now
+== bench liquid_off 1 arch_slots 256, 2048 x 500 random
+fg_env: state archive of 256 slots, 7496 KB each (1874 MB), arch_p 0.50, cells of 8 tiles
+2048 worlds x 500 steps x 4 ticks: 24967.2 ms, 41014 steps/s, 164055 world-ticks/s
+episodes 4103: kills/episode 0.286, kills per 1000 steps 1.153, return 3.103, length 248.0, error rate 0.0015 (cold 0.0015), died 0.0224, spawns 1.28, new cells 0.064, from archive 0.244
+fg_env: cells 263 reached (0 visits found the table full); archive saves 263 (0 did not fit, 7 replaced a slot), episodes from the archive 2038 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+FIDDONE

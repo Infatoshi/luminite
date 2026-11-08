@@ -1,0 +1,26 @@
+You are the read-only audit worker for Luminite world generation pass 23 Marble.
+
+Work from this physical snapshot:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/snapshots/oracle_audit
+
+Base commit: 3d1202eaef4c2bdd10e3b855eb2c3109cc927b1c
+
+Do not edit source files. Do not commit. Do not run a Grok transcript reader.
+
+Goal:
+Produce an exact dependency and RNG-order audit for the Terraria 1.4.4.9 pass 23 Marble lambda plus MarbleBiome. Compare every oracle operation with the current C implementation. Identify missing or non-exact behavior that can block b023 to b024 parity.
+
+Oracle source is read-only under:
+/home/infatoshi/dev/luminite/cs/tModLoader/src/Terraria/Terraria
+
+Fixtures and RNG evidence:
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024
+/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/sidecars-a/p023.json
+
+Inspect current C source in the snapshot. Trace these items: pass Count scaling and GetRandom, RandomRectanglePoint, center rejection, BiomeTileCheck, IsGroupSolid, slab dimensions and state transitions, all Next and NextDouble calls, double to int casts, ResetToType and ore table, tile active and wall writes, tile and wall framing, SmoothSlope, both PlaceTight checks, and StructureMap.AddStructure padding.
+
+Write only this result file:
+/home/infatoshi/dev/luminite/out/agents/autopilot/runs/worldgen-pass23-v1-20260901/results/oracle_audit.json
+
+The JSON must contain: status, oracle_control_flow, ordered_rng_sites, expected_rng_total, existing_exact_helpers, missing_helpers, suspect_helpers, state_writes, integration_order, and highest_risk_items. Cite exact source paths and line numbers. Stop after the audit.

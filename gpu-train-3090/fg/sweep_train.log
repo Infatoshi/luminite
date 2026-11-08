@@ -1,0 +1,27 @@
+== s1_lr0.003_ent0.01 23:51:54 gpu: 
+│ SPS               41.0K      Copy          0ms   0%    entropy      4.477    │
+RESULT s1_lr0.003_ent0.01  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.003_ent0.003 23:53:09 gpu: 
+│ SPS               41.0K      Copy          0ms   0%    entropy      3.793    │
+RESULT s1_lr0.003_ent0.003  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.01_ent0.01 23:54:23 gpu: 
+│ SPS               29.7K      Copy          0ms   0%    entropy      4.328    │
+RESULT s1_lr0.01_ent0.01  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.01_ent0.003 23:55:37 gpu: 
+│ SPS               39.3K      Copy          0ms   0%    entropy      3.995    │
+RESULT s1_lr0.01_ent0.003  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.015_ent0.01 23:56:52 gpu: 
+│ SPS               39.2K      Copy          0ms   0%    entropy      4.508    │
+RESULT s1_lr0.015_ent0.01  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.015_ent0.003 23:58:06 gpu: 
+│ SPS               38.5K      Copy          0ms   0%    entropy      4.182    │
+RESULT s1_lr0.015_ent0.003  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.03_ent0.01 23:59:20 gpu: 
+│ SPS               37.7K      Copy          0ms   0%    entropy      4.432    │
+RESULT s1_lr0.03_ent0.01  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s1_lr0.03_ent0.003 00:00:35 gpu: 
+│ SPS               39.9K      Copy          0ms   0%    entropy      4.436    │
+RESULT s1_lr0.03_ent0.003  fg_env: 0 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+sort: separator must be exactly one character long: ''
+Try 'sort --help' for more information.
+== s2_lr_ent 00:01:51 gpu: 

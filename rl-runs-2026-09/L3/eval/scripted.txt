@@ -1,0 +1,1 @@
+scripted kills/1000=4.78 frac_steps_within_3_tiles=0.024 use_rate_when_close=0.52 median_dist=59.8

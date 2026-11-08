@@ -1,0 +1,23 @@
+Work only in /home/infatoshi/dev/luminite-pass6 on Anvil. Do not edit
+canonical or any file outside the three pass-6 files.
+
+The first pass matched b006 to b007, but independent review found two exact
+fail-closed defects. Fix both without changing valid-fixture RNG or mutation
+order.
+
+1. At pass entry, require non-null m_cave_x and m_cave_y and positive
+m_cave_cap. Missing arrays or cap <= 0 must return TR_WG_ERR_INVAL before RNG
+or mutation. Replace the current test that accepts success for cap 0. Add a
+deterministic capacity test that proves overflow when append exceeds a short
+positive cap. Do not keep an unused seed-sweep flag.
+
+2. sand_nearby must not silently skip an out-of-world cell. The oracle would
+throw. Native must fail closed with TR_WG_ERR_RANGE and propagate the error.
+Use a status return plus an output flag, or an equivalent exact design. Add a
+focused bounds test.
+
+Re-run Werror, exact b006 to b007, ASan, UBSan, full existing tests, legacy
+hashes, and allocator audit. Refresh
+/home/infatoshi/dev/luminite-pass6/out/hellstone/pass6/result.json. Do not
+claim PASS unless capacity and bounds tests are strict and the exact match is
+unchanged.

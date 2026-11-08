@@ -1,0 +1,12 @@
+RESULT s1_lr0.003_ent0.01 perf=2.945312 fg_env: 524288 steps, 2048 episodes, 1508 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.003_ent0.003 perf=3.746094 fg_env: 524288 steps, 2048 episodes, 1918 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.01_ent0.01 perf=3.652344 fg_env: 524288 steps, 2048 episodes, 1870 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.01_ent0.003 perf=3.820312 fg_env: 524288 steps, 2048 episodes, 1956 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.015_ent0.01 perf=3.226562 fg_env: 524288 steps, 2048 episodes, 1652 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.015_ent0.003 perf=3.802734 fg_env: 524288 steps, 2048 episodes, 1947 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.03_ent0.01 perf=2.990234 fg_env: 524288 steps, 2048 episodes, 1531 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+RESULT s1_lr0.03_ent0.003 perf=3.427734 fg_env: 524288 steps, 2048 episodes, 1755 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+== s2_lr0.01_ent0.003 00:06:34 gpu: 
+│ SPS               39.8K      Copy          0ms   0%    entropy      4.051    │
+RESULT s2_lr0.01_ent0.003 perf=3.863281 fg_env: 524288 steps, 2048 episodes, 1978 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+SWEEPDONE 00:08:12

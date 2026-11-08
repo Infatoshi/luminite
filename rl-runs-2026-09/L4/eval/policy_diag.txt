@@ -1,0 +1,2 @@
+runs/L4/policy.pt kills/1000=5.78 frac_steps_within_3_tiles=0.038 use_rate_when_close=0.52 median_dist=50.6
+ aim dist [0.05 0.04 0.33 0.05 0.05 0.04 0.37 0.04 0.04]  move [0.04 0.47 0.49]

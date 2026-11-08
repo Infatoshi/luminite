@@ -1,0 +1,31 @@
+Implement registered world-generation passes 11 through 13 in Luminite.
+
+Work only in /home/infatoshi/dev/luminite-wave3-passes-11-13.
+Canonical oracle source is read-only at /home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs, registered passes "Small Holes", "Dirt Layer Caves", and "Rock Layer Caves" around lines 6942-7065.
+The complete TileRunner owner is already present in this lane. Use it. Do not duplicate it.
+
+Allowed files:
+- hellstone/include/terraria/worldgen_pass_011_small_holes.h
+- hellstone/src/worldgen/pass_011_small_holes.c
+- hellstone/include/terraria/worldgen_pass_012_dirt_layer_caves.h
+- hellstone/src/worldgen/pass_012_dirt_layer_caves.c
+- hellstone/include/terraria/worldgen_pass_013_rock_layer_caves.h
+- hellstone/src/worldgen/pass_013_rock_layer_caves.c
+- hellstone/tests/worldgen_passes_011_013_test.c
+
+Do not edit the Makefile, pass driver, other owners, schemas, or project markdown. The integrator will add build hooks.
+
+Requirements:
+- Implement each pass as a separate tr_worldgen_sim_t owner.
+- Match C# integer overflow context, floating-point casts, loop bounds, rejection-loop predicates, scan order, branch order, and every TileRunner argument exactly.
+- Match all genRand calls, arguments, order, short-circuit behavior, and discarded values exactly.
+- Implement remix and tenth-anniversary branches exactly. Preserve the oracle predicate even if a condition appears impossible.
+- Validate all required bound state and every random range before the first mutation or RNG draw. Fail closed on invalid state.
+- Prevent nontermination on malformed inputs without changing valid oracle behavior.
+- Use no heap allocation.
+
+Tests must load the real b011, b012, b013, and b014 checkpoint fixtures. Prove b011 to b012, b012 to b013, and b013 to b014 exact tiles, state, genRand draw count/state, and mainRand draw count/state. Also test remix and tenth-anniversary control flow with focused deterministic fixtures, rejection-loop behavior, error atomicity, repeated determinism, and every RNG range.
+
+Run direct -Werror, the focused test, the full lane tests, ASan+UBSan with halt_on_error, and allocator import audit. Write evidence to /home/infatoshi/dev/luminite-wave3-passes-11-13/out/grok/result.json with source hashes and exact boundary results. Oracle RNG transcript comparison remains unavailable. Do not claim it.
+
+You are not done until every gate passes. Print only changed files and results.

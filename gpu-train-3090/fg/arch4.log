@@ -1,0 +1,16 @@
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 3 s
+== train s300_off 02:00:44 gpu: 2220234, 1270 MiB;
+│ SPS               24.0K      Copy          0ms   0%    entropy      2.357    │
+fg_env: 2048 worlds, 19097 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 9633792 steps, 36864 episodes, 49694 kills; episodes ended by error 7 (cold 7, fail-closed 0), died 0
+fg_env: cells 565 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 2048 of 2048 worlds follow the shared liquid reference now
+EVAL s300_off perf=6.968080 | cells 224 reached
+== train s300_arch_p25 02:06:37 gpu: 3127029, 1270 MiB;
+│ SPS               19.2K      Copy          0ms   0%    entropy      2.472    │
+fg_env: 2048 worlds, 20973 MB of 24176 MB device memory used after setup, 1864 B per world state
+fg_env: 6356992 steps, 24640 episodes, 28523 kills; episodes ended by error 73 (cold 73, fail-closed 0), died 36
+fg_env: cells 1569 reached (0 visits found the table full); archive saves 156 (0 did not fit, 0 replaced a slot), episodes from the archive 6056 (0 restores failed)
+fg_env: 1722 of 2048 worlds follow the shared liquid reference now
+EVAL s300_arch_p25 perf=6.734375 | cells 295 reached
+ARCH4DONE

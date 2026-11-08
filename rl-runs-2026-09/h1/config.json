@@ -1,0 +1,20 @@
+{
+ "run": "runs/h1",
+ "binary": "../../out/hellstone/tick_env_v4",
+ "envs": 256,
+ "steps": 128,
+ "total": 60000000.0,
+ "reward": "hunt_v3",
+ "hidden": 256,
+ "lr": 0.0003,
+ "gamma": 0.995,
+ "lam": 0.95,
+ "epochs": 4,
+ "minibatches": 4,
+ "ent": 0.01,
+ "max_steps": 1000,
+ "gpu": 0,
+ "seed": 1,
+ "no_graph": false,
+ "init": ""
+}

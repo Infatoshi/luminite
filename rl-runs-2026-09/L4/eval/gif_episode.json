@@ -1,0 +1,1 @@
+{"policy": "runs/L4/policy.pt", "greedy": false, "episodes": 1, "full_length": 1, "kills_per_1000_steps": 8.0, "kills_mean_full": 8.0, "kills_max": 8.0, "hits_per_1000_steps": 16.0, "err_rate": 0.0, "seed": 3}

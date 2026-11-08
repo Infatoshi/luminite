@@ -1,0 +1,29 @@
+Close the final TileRunner evidence blockers in /home/infatoshi/dev/luminite-wave3-tile-runner.
+
+The corrected source is stable. Do not change it unless a new focused test proves a real implementation defect. Edit only:
+- hellstone/tests/worldgen_terrain_runners_test.c
+- out/grok/result.json
+
+The integrator has fixed the lane Makefile link dependencies. Do not edit the Makefile.
+
+Evidence blockers:
+1. B13 must force and assert all four box clamps: lower X, upper X, lower Y, and upper Y. Assert the excluded border rows and columns stay byte-identical and the interior changes.
+2. B29 must force both outcomes of the type 59 over existing type 1 threshold. Assert the blocked tile stays type 1 above worldSurface+Next(-50,50). Assert the allowed tile becomes 59 below the threshold. Pin the SITE_TR_STONE59 call and result.
+3. B37 must force drunk extra X acceleration and assert its observable walk effect. B38 must force both +1 and -1 X clamps and assert the observable walk direction or exact affected tiles.
+4. B39 must force !noYChange Y acceleration and both +1 and -1 clamps. Assert observable affected tiles or exact world hashes.
+5. B40 must force noYChange, type != 59, strength < 3, with initial speed_y above +1 and below -1. Assert the clamped walk effect. A zero speed does not cover this branch.
+6. Add at least one fixed expected full-owner pin with literal world hash, gen draw_count, gen state digest, gen transcript digest, and main draw_count/state. Derive it from a stable seeded vector after the focused branch assertions pass. A repeated-native equality check alone is not enough.
+
+Each new test must assert return code, full 15-byte tile effects or a literal world hash, exact relevant site calls/results, gen RNG draw/state/transcript, and unchanged main RNG. Keep all current tests.
+
+Run:
+- direct C11 -Werror focused build and test
+- direct ASan+UBSan with leak detection and halt_on_error
+- allocator import audit
+- forced `make -B -C hellstone test` under Werror using the fixed Makefile
+- forced `make -B -C hellstone test-san`
+- pass 4 b004 to b005 and pass 5 b005 to b006 exact boundary regressions
+
+Refresh result.json. Its branch table may mark exact only branches with a forcing mutation assertion. Record the forced Makefile commands and exit codes. Oracle RNG transcript comparison remains unavailable.
+
+You are not done until every gate passes. Print only changed files and results.

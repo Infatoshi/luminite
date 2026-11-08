@@ -1,0 +1,12 @@
+load 4.72, cores 32
+liquid 1,  1 worlds x 200000 ticks:   2.55 s wall (0 ran all),   101084 world-ticks/s after a 0.57 s load
+liquid 1,  8 worlds x 200000 ticks:   3.55 s wall (0 ran all),   536840 world-ticks/s after a 0.57 s load
+liquid 1, 16 worlds x 200000 ticks:   3.93 s wall (0 ran all),   951782 world-ticks/s after a 0.57 s load
+liquid 1, 24 worlds x 200000 ticks:   5.36 s wall (0 ran all),  1001912 world-ticks/s after a 0.57 s load
+liquid 1, 32 worlds x 200000 ticks:   6.87 s wall (0 ran all),  1015698 world-ticks/s after a 0.57 s load
+liquid 0,  1 worlds x 200000 ticks:   2.08 s wall (0 ran all),   132330 world-ticks/s after a 0.57 s load
+liquid 0,  8 worlds x 200000 ticks:   2.43 s wall (0 ran all),   860695 world-ticks/s after a 0.57 s load
+liquid 0, 16 worlds x 200000 ticks:   2.78 s wall (0 ran all),  1447188 world-ticks/s after a 0.57 s load
+liquid 0, 24 worlds x 200000 ticks:   4.25 s wall (0 ran all),  1303836 world-ticks/s after a 0.57 s load
+liquid 0, 32 worlds x 200000 ticks:   5.87 s wall (0 ran all),  1207825 world-ticks/s after a 0.57 s load
+CPU2DONE

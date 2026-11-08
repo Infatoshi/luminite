@@ -1,0 +1,13 @@
+Continue the existing B3 work in /home/infatoshi/dev/luminite-b3 on Anvil. Do not ask questions. Do not use subagents. Do not commit. Final B2 artifacts are now in /home/infatoshi/dev/luminite-b2-hardening/out/cs/b2-hardening. Schema binary format is 2. Schema SHA-256 is d8fd6c8ca70ded4f97a783f99846191122d29402e6a003736772326f65e6fbbe. It has 29 object layouts. B2 passed selftest, all 108 roundtrips, and suffix smoke.
+
+Finish the exact nested-layout validation that blocked your prior result:
+1. gen_section_fields.c must accept only format 2 and schema version 1. After existing fields parse u32 layout_count; each layout has string wire_type, string base_type, u32 field_count; each field has string declaring_type, string name, u8 kind, string clr_type. Preserve top-level clr_type.
+2. Generate deterministic concrete layout tables. Emit wire type, direct base type, ordered names, kinds, and CLR types. Keep top-level section tables and schema hash generated. Do not hand-write schema tables.
+3. checkpoint.c must require an exact known concrete layout after an object wire type. Enforce expected-type assignability through base_type links. Require encoded field count and ordered field keys to equal the layout. Validate recursive value kind and CLR type. Reject unknown types, known but unassignable types, unknown, reordered, duplicate, or missing fields, wrong value kinds, and trailing bytes.
+4. Top-level decode must use schema kind and CLR type. Preserve dedicated other_section packed roots and explicit synthetic scalars without weakening validation.
+5. Replace format-1 blocker accessors with format-2 readiness.
+6. Add positive layout tests and negative mutations with correct manifest rehash for unknown wire type, wrong known type, unknown or reordered field, duplicate field, missing field, and wrong kind. Reuse the existing raw section, pack, and rehash helpers.
+7. Regenerate section_fields.inc from the final B2 schema. Load final B2 hardened b000, b001, b002, b003, and b107. Require manifest schema_sha256. Run warning-clean and Werror builds, make test, and ASan plus UBSan.
+8. Replace out/hellstone/b3-hardened/result.json. Set PASS only when all nested validation and load gates pass. Record schema hash, layout count, table counts, commands, hashes, and boundary roots.
+
+Do not edit B4 or canonical. Return exact changed files and evidence only after the work is complete.

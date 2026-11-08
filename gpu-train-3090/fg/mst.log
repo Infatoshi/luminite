@@ -1,0 +1,24 @@
+== train mix3 11:42:18 gpu: 
+│ SPS               21.8K      Copy          0ms   0%    entropy      2.294    │
+fg_env: cells 1035 reached (0 visits found the table full); archive saves 0 (0 did not fit, 0 replaced a slot), episodes from the archive 0 (0 restores failed)
+fg_env: 677 of 2048 worlds follow the shared liquid reference now
+fg_env: changed tiles per world now: records mean 0 max 0, liquid slots mean 0 max 0
+fg_env: worlds by start now: 677 670 701
+== train mix3_arch 11:47:32 gpu: 
+│ SPS               17.4K      Copy          0ms   0%    entropy      2.708    │
+fg_env: cells 11183 reached (0 visits found the table full); archive saves 7779 (0 did not fit, 7523 replaced a slot), episodes from the archive 5600 (0 restores failed)
+fg_env: 716 of 2048 worlds follow the shared liquid reference now
+fg_env: changed tiles per world now: records mean 0 max 0, liquid slots mean 0 max 0
+fg_env: worlds by start now: 716 609 723
+EVAL base_on_train_base perf=6.697266 | cells 277 reached | 27 s
+EVAL base_on_arena-eoc perf=20.431641 | cells 94 reached | 68 s
+EVAL base_on_arena-night perf=5.150391 | cells 251 reached | 79 s
+EVAL mix3_on_train_base perf=6.892578 | cells 230 reached | 26 s
+EVAL mix3_on_arena-eoc perf=20.910156 | cells 144 reached | 68 s
+EVAL mix3_on_arena-night perf=5.939453 | cells 287 reached | 76 s
+EVAL mix3_arch_on_train_base perf=6.691406 | cells 312 reached | 25 s
+EVAL mix3_arch_on_arena-eoc perf=20.501953 | cells 103 reached | 68 s
+EVAL mix3_arch_on_arena-night perf=5.531250 | cells 259 reached | 78 s
+EVAL random_on_arena-eoc perf=19.410156 | 62 s
+EVAL random_on_arena-night perf=0.003906 | 83 s
+MSTDONE

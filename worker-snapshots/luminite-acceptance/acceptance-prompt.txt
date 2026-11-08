@@ -1,0 +1,32 @@
+Work only in /home/infatoshi/dev/luminite-acceptance on Anvil.
+
+The canonical repo is /home/infatoshi/dev/luminite. Read its AGENTS.md,
+SPEC.md, DEVLOG.md, and out/hellstone/final-worldgen/result.json. The lane has
+a copy of canonical hellstone. Do not edit the canonical repo. Do not edit
+project markdown.
+
+Implement builder launch gate 10 in the lane. Add one command for a worldgen
+pass worker. The command must fail closed. It must take explicit absolute
+oracle boundary fixtures and a pass or prefix range. It must run a
+warning-clean build, native unit tests, the isolated native range, the
+earlier native prefix when one exists, exact boundary matching with the
+first-field diagnostic, final RNG state and draw-count checks already
+performed by the matcher, and ASan plus UBSan on the affected worldgen path.
+It must reject missing fixtures, unsupported passes, unknown config keys,
+relative paths, and missing evidence. It must not claim oracle RNG transcript
+comparison because that evidence is unavailable.
+
+Use the current format-2 loader, worldgen_range, worldgen_pilot, Makefile,
+and final matrix fixtures. Keep runtime knobs in a flat config. Do not use
+environment variables for behavior. Preserve the two legacy hashes. Do not
+change pass behavior.
+
+Add tests for config rejection and for one passing current case. The current
+implementation supports passes 0 through 2 only. Future pass modules must be
+able to join the same command without rewriting it.
+
+Run the new acceptance command on the canonical hardened boundary 0 through
+3 fixtures. Run make -C hellstone test and the relevant sanitizer gate. You
+are not done until all pass. Write a short result JSON to
+/home/infatoshi/dev/luminite-acceptance/out/hellstone/builder-acceptance/result.json.
+In your final response list changed files and exact commands and results.

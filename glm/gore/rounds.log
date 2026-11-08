@@ -1,0 +1,97 @@
+=== round 1 2026-10-12 16:40:23
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Step 1 of the gore flatten is committed. Summary of this round:
+
+**Before-numbers (the target):** Main.gore touches 158 pages (0.62 MB) on all four targets — fk-golem, base-v2, arena-eow-day, wl-bloodmoon — matching the task's stated baseline. For context, on fk-golem that's fourth after Main.dust (1206 pg), Main.liquid (692 pg), and Main.chest (324 pg).
+
+**Commit 52cb3f51 on glm/gore:** typed storage plus loader, no users yet.
+- `tr_tick_gore_t gores[601]` in `include/terraria/tick_sim.h` covering every schema "include" field of Terraria.Gore: active/sticky/behindTiles, type/realType/timeLeft/alpha, rotation/scale/light, position/velocity/drawOffset, and the SpriteFrame subfields.
+- `load_gore_pool()` in `src/tick/tick_sim.c` fills it once per `tr_tick_sim_load` from the tree's Main.gore array. The tree stays the live copy, so behavior is unchanged by construction until users move over.
+
+**Evidence:** `make -j8 UV_PYTHON=true test` passes and the rule-10 sample sweep shows 72 clean, 0 FAIL. One snag hit and fixed: plain `make` regenerated `src/tables/item_defaults.c` and dropped a hand-written function, exactly as the task warned; I reverted that file and re-ran with UV_PYTHON=true.
+
+**Next step (in PROGRESS.md):** convert the creation path first (gore_new_slot and friends in npc/combat.c, the Item.cs gore path in item_update.c) to dual-write typed fields and tree, then batch-convert the remaining ~50 sites by file, then add the typed-to-tree store-back at the repack site and re-measure until Main.gore disappears from the attribution.
+=== round 1 exit 0 2026-10-12 17:11:11
+=== round 2 2026-10-12 17:11:16
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round done, two commits on glm/gore, both with clean evidence.
+
+**What happened**
+
+1. **4a073b2e — dual-write creation path.** The per-slot mirror in `load_gore_pool` is now an exported helper, `tr_tick_gore_slot_load()`, and every gore creation site calls it after its tree writes: `gore_new_slot` (the Gore.NewGore port), `gore_new_perfect_slot`, the smoke/muladd/flask wrappers, the generic `tr_npc_gore_set_vec2`/`set_i32` setters, and the Item.cs gore path in item_update.c. The typed pool now tracks the tree exactly after every creation, while the tree stays the live copy, so digests are unchanged.
+2. **116ac1bd — first reader conversion.** `player/extra_jumps.c`'s two gore helpers now read `sim->gores[slot]` and write back through the shared setters (which re-sync typed). The spare-slot bound is verified against Main.cs 1274 (`new Gore[601]`), so the typed `slot <= 600` check matches the tree's old bounds check exactly.
+
+**Evidence:** `make -j8 UV_PYTHON=true test` PASS and the rule-10 sample sweep (71 runs) 0 FAIL after each commit. PROGRESS.md has the round entry and the next steps: merge glm-base again for 5686a13d (then plain `make -j16 test`), convert the mid-size reader files (buffs.c, ai_style_089.c, dash.c, hurt.c, melee_hit.c), then the big `tr_npc_gore_update` cluster, then the typed→tree store-back in tick_checkpoint.c and the re-measure against the 158-page baseline.
+=== round 2 exit 0 2026-10-12 17:38:40
+=== round 3 2026-10-12 17:38:45
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 3 done, stopped at a clean point with two commits on glm/gore.
+
+**What happened:** I merged glm-base (the hair-dye fix is in; plain `make -j16 test` works now, no UV_PYTHON workaround needed), then extended the dual-write invariant — every tick-time gore tree write now re-syncs the typed `sim->gores` pool via `tr_tick_gore_slot_load` — to every remaining writer site except npc/combat.c:
+
+- `b302a1b1` — buffs.c gore_new + love-strike post-patch, dash.c, hurt.c (ninja gore + patch), melee_hit.c (gore_new + two post-patches), mount.c (new + velocity patch), ai_style_089.c.
+- `b3d833cc` — the projectile Gore.NewGore/NewGorePerfect ports: ai_styles 117/145/153/163/189 and projectile_update.c, including the slot-600 dummy path in 189 and the chum-splash callers in 163 (gore_new_chum now reports the slot index so callers can refresh after their velocity writes).
+
+**Evidence:** after each commit, `make -j16 test` PASS and the rule-10 sample sweep (JOBS=4, 71 runs) showed 0 FAIL and 0 UNIMPLEMENTED. All changes are pure tree-read refreshes into the typed pool, so behavior is unchanged by construction, and the sweep confirms it.
+
+**Next round:** the ~20 `gore_add_vel`/`gore_mul_vel` helper call sites in projectile_update.c, then the big npc/combat.c update path; after that, flip reads to typed, add the store-back at the checkpoint repack, and re-measure the four attribution targets. PROGRESS.md has the full entry.
+=== round 3 exit 0 2026-10-12 18:05:31
+=== round 4 2026-10-12 18:05:36
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round done. Summary of what happened:
+
+**Three commits on glm/gore**, completing the dual-write invariant: every tick-time `Main.gore` tree write now re-syncs the typed `sim->gores` pool via `tr_tick_gore_slot_load`.
+
+1. **92dec7cc** — projectile_update.c: all 22 `gore_slot_obj` mutation groups (rocket/cluster blasts, happy grenade, scarab bomb, Electrosphere, melee-enchant and Prime/HappyGrenade patch blocks) end with a typed-slot refresh.
+2. **fe698217** — npc/combat.c: `gore_tweak`, `gore_mul_add`, the windy 66203 patch, `gore_spin`, the Dutchman position patch, Golden Slime velocity, worm-head rotation, `tr_npc_gore_new_scaled_vel`, the 648 goo post-patch, and every `tr_npc_gore_update` mutation exit (both `gore_update_full` call sites, `gore_puff_step`, the three `active=0` deactivations, the new-Gore reset block) now refresh the typed slot.
+3. Last commit — ai_style_026.c's 43987 frame patch, which the audit showed was the remaining unwrapped tree writer.
+
+**Evidence per commit:** `make -j16 test` PASS (462 PASS, 0 FAIL); rule-10 sample sweep (JOBS=4, 71 runs) 0 FAIL, 0 UNIMPLEMENTED. glm-base merge at round start was a no-op (5686a13d already in), and plain `make test` worked with no item_defaults.c drift.
+
+**Next round:** flip the tick-time readers to the typed pool, then the typed→tree store-back at `tick_checkpoint.c:6226`, then re-measure the four attribution targets (Main.gore: 158 pages / 0.62 MB at baseline). PROGRESS.md has the full round-4 entry.
+=== round 4 exit 0 2026-10-12 18:21:57
+=== round 5 2026-10-12 18:22:02
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 5 complete, stopped at a clean point with three commits on glm/gore:
+
+1. **bfe373a7** — `tr_npc_gore_get_vec2` now reads the typed `sim->gores` pool instead of the tree. This one helper carried ~39 tick-time tree reads (38 velocity, 1 position call sites across 15 files).
+2. **7432d67f** — dual-write invariant repairs: six sites wrote Main.gore through raw tree pointers without re-syncing the typed pool (PoofOfSmoke scale, both ai_style_082 kill-gore patches, ai_style_039, ai_style_077 lunar deactivation, Empress blade patch, and one `gore_update` leaf path). Each now ends with `tr_tick_gore_slot_load`, which the typed reader depends on.
+3. **e639294a** — the five free-slot scans (first inactive slot in each Gore.NewGore port) read typed `active` after I verified every `active` writer refreshes the pool.
+
+Evidence for each commit: `make -j16 test` 462 PASS / 0 FAIL, and the rule-10 sample sweep (JOBS=4, 71 runs) 72 clean, 0 FAIL, 0 UNIMPLEMENTED.
+
+What this round did not change: tree writes still happen (store-through), so the attribution still shows Main.gore's 158 pages. Next round is the writer flip to typed-only plus the typed→tree store-back at `tick_checkpoint.c:6226`, then the re-measure on the four targets. PROGRESS.md has the dated entry.
+=== round 5 exit 0 2026-10-12 18:36:02
+=== round 6 2026-10-12 18:36:07
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Round 6 stopped at a clean point with two commits on glm/gore:
+
+1. **88354dd6** — `store_gore_state(sim)` in tick_sim.c writes the typed `sim->gores` pool back into the checkpoint's Main.gore array, called in the store path right after the liquid lane's `store_liquid_state`. While the dual-write invariant holds this is behavior-neutral, which the sweep confirms.
+2. **14ba4-ish** (`tr_tick_gore_slot` accessor commit) — exported `tr_tick_gore_slot(sim, slot)`, the typed-pointer accessor the writer flip will use.
+
+Evidence: `make -j16 test` PASS (462 PASS / 0 FAIL) after each commit, rule-10 sample sweep 71 clean / 0 FAIL / 0 UNIMPLEMENTED, glm-base merged at round start (which brought in the liquid lane's typed Main.liquid commit — the load/store pattern I mirrored).
+
+The round's main outcome beyond the store-back is the coupling analysis, now recorded in PROGRESS.md: the tick runs creation/patch sites first and the `tr_npc_gore_update` loop last, so the next round's single safe conversion unit is the update path (`gore_update_full`/`leaf`/`puff`, combat.c 12800–13830, ~700 lines of `ck_get_*`/`ck_set_*` on tree objects) plus the tree read-modify-write helpers (`gore_tweak`, `gore_mul_add`, `balloon_gore`, `new_perfect_slot`, `new_smoke`/`_muladd`/`_flask`, the Golden Slime and alpha patches) flipped to typed reads and writes in the same commit. Pure-write sites elsewhere (projectile_update.c's `gore_slot_obj` users, player/*, buffs.c, ai_styles, item_update.c) can keep dual-writing until after that, then drop their tree writes. Attribution re-measure comes once only `store_gore_state` touches Main.gore (before: 158 pages / 0.62 MB).
+=== round 6 exit 0 2026-10-12 18:47:08
+=== round 7 2026-10-12 18:47:13
+[claude-code:unrecognized_model] {"model":"GLM-5.3-Flash-NVFP4","query_source":"sdk"}
+Previously converted files compile clean (all tick objects build; only the link step needs coordinator config, as before). Waiting on the three conversion batches; the build, test sweep, attribution re-measure, commit, and PROGRESS.md entry follow once they report.
+
+Batch 2 (player files: mount.c, melee_hit.c, hurt.c, dash.c) is converted and syntax-clean, with zero `"Main.gore"` hits left in those four files. Waiting on batches 1 and 3 before building and testing.
+
+The conversions are faithful — RNG order preserved, citations kept, failures dropped only where the typed lookup cannot fail. Waiting on batch 1 (the seven projectile ai_style files) before the full build.
+
+The lane is done. Commit 7c77a3a6 on glm/gore flips all remaining tick-time Main.gore access to the typed pool: 22 files, +888/−2098, including all 25 leftover mid-tick `tr_tick_gore_slot_load` calls in projectile_update.c that would have clobbered the typed pool with stale tree values after the flip.
+
+Attribution, before → after (full_cpu rebuilt from the lane, `FC_TOUCH=1 FC_ATTRIB=1 writes`):
+- fk-golem: 158 pages / 0.62 MB → 1 page / 0.00 MB
+- base-v2: → 0 pages
+- arena-eow-day: → 1 page / 0.00 MB
+- wl-bloodmoon: → 1 page / 0.00 MB
+
+The single residual page on three targets is the sanctioned typed→tree store-back at the checkpoint boundary (`store_gore_state`), not tick-time access; the array itself no longer appears as an attributed tree path. Main.gore is now touched only at load (`load_gore_pool`) and store.
+
+Evidence: `make -j16 test` 462 PASS / 0 FAIL, and the rule-10 sample sweep (JOBS=4, 71 runs) came back 71 clean / 0 FAIL. Both ran before the commit. Three parallel subagents did the mechanical conversions across disjoint file sets; I reviewed the diffs and did the projectile_update.c slot-load removal myself.
+
+PROGRESS.md has the dated entry wrapped in the `<!-- ai: GLM-5.3 -->` tags and ends with LANE-DONE. Nothing was pushed or merged — that stays with the coordinator.
+=== round 7 exit 0 2026-10-12 19:12:39

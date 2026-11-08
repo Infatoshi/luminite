@@ -1,0 +1,22 @@
+units: 498 logs, 0 with errors
+built ../../out/world/full_gpu_dr
+units: 498 logs, 0 with errors
+built ../../out/world/fg_bench
+built /home/infatoshi/dev/pufferlib-lum/puffer_hellstone in 9 s
+B2DONE 24s
+== plain 32x300: 32 envs, 9600 env-ticks in 2430.5 ms (3950 env-ticks/s) | ran all: 32 | pass 2: wrote /home/infatoshi/luminite-anvil/fg/gate.res (0 envs replayed differently) | FULL_PARITY same 32/32 envs, 9600 ticks compared
+== devreset 150, 32x300: 32 envs, 9600 env-ticks in 2552.4 ms (3761 env-ticks/s) | ran all: 32 | pass 2: wrote /home/infatoshi/luminite-anvil/fg/gate.res (0 envs replayed differently) | FULL_PARITY same 32/32 envs, 9600 ticks compared
+== devreset 600, 256x1000: 256 envs, 256000 env-ticks in 8757.6 ms (29232 env-ticks/s) | ran all: 256 | pass 2: wrote /home/infatoshi/luminite-anvil/fg/gate.res (0 envs replayed differently) | FULL_PARITY same 256/256 envs, 256000 ticks compared
+== cold test (every 4th world goes cold at step 10)
+fg_env: 256 worlds, 6529 MB of 24176 MB device memory used after setup, 1856 B per world state
+256 worlds x 40 steps x 4 ticks: 1496.0 ms, 6845 steps/s, 27380 world-ticks/s
+episodes 256: kills/episode 0.000, kills per 1000 steps 0.000, return -0.856, length 10.0, error rate 1.0000 (cold 1.0000), died 0.0000, spawns 0.06
+fg_env: 10240 steps, 256 episodes, 0 kills; episodes ended by error 256 (cold 256, fail-closed 0), died 0
+fg_env: cold      256 episodes  site 999999 
+fg_env: shared tree unchanged
+== trainer smoke 10 s, 512 worlds
+fg_env: 512 worlds, 8389 MB of 24176 MB device memory used after setup, 1856 B per world state
+TIME_BUDGET: 10.623 s wall, 106496 agent steps, 10025 steps/s, 13 epochs, checkpoint /home/infatoshi/luminite-anvil/fg/runs/smoke/ck/hellstone/1792007930326/0000000000106496.bin
+fg_env: 114688 steps, 0 episodes, 0 kills; episodes ended by error 0 (cold 0, fail-closed 0), died 0
+fg_env: shared tree unchanged
+GATEDONE

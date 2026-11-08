@@ -1,0 +1,2 @@
+runs/L3/policy.pt kills/1000=6.06 frac_steps_within_3_tiles=0.038 use_rate_when_close=0.55 median_dist=51.4
+ aim dist [0.05 0.07 0.09 0.06 0.2  0.28 0.07 0.14 0.05]  move [0.05 0.47 0.48]

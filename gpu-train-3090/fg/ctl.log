@@ -1,0 +1,6 @@
+pass 1: 256 envs, 409485 env-ticks in 16278.4 ms (25155 env-ticks/s)
+ran all 1600 ticks: 255 envs
+cold     1 envs  site 424937898 tr_worldgen_kill_tile_basic (host call fflush)
+pass 2: wrote /dev/shm/ctl.res (0 envs replayed differently)
+FULL_PARITY same 256/256 envs, 409485 ticks compared
+CTLDONE
