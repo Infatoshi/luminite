@@ -1,5 +1,5 @@
 # cs: oracle workspace. Bootstrap tooling only; the oracle itself is dotnet,
-# not Make. Decompiled trees are gitignored (see docs/BOOTSTRAP.md).
+# not Make. Decompiled trees are gitignored (see SPEC.md (appendix "Bootstrap the oracle")).
 
 DOTNET ?= $(shell if command -v dotnet >/dev/null 2>&1; then \
 	command -v dotnet; \

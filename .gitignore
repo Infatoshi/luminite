@@ -2,7 +2,7 @@
 out/
 
 # Decompiled game source: NEVER commit (legal). Regenerate from your own
-# Steam install; see docs/BOOTSTRAP.md.
+# Steam install; see SPEC.md (appendix "Bootstrap the oracle").
 cs/tModLoader/
 cs/src/
 cs/src.raw/

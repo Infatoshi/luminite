@@ -1,20 +1,34 @@
 # luminite
 
-Native C/CUDA port of Terraria, hash-verified against the decompiled C# game,
-plus a batched simulation and RL tier. Structural sibling of
-[netherite](https://github.com/Infatoshi/netherite) (Minecraft 1.11.2).
+Native C port of Terraria 1.4.4.9 (single player, dedicated-server and
+client-faithful tick), verified bit for bit against the decompiled C# game,
+plus a batched CPU environment and a PPO trainer for agents that play it.
+Hellstone is the C port; stardust is the environment and trainer.
 
-- `cs/` - decompiled-game oracle workspace (gitignored, regenerated locally)
-- `hellstone/` - playable C engine tier (CPU reference, CUDA/Metal later)
-- `stardust/` - batched sim + RL trainer tier <!-- ai: Claude -->(CPU worlds, GPU policy; the retired GPU tick is on branch `gpu`)<!-- /ai -->
-- `verify/` - parity harness and gates
-- `docs/` - bootstrap, gates, scope, history
+- `hellstone/` - the C port: world generation (all 107 passes), the tick, tools and tests
+- `stardust/` - tick_env batching and the PyTorch PPO trainer (`train/`), with the
+  latest policies in `stardust/train/runs/cpu1` and `cpu2`
+- `verify/` - parity harnesses, census scanners, and `golden/`, three recorded
+  oracle runs that `make test` replays
+- `cs/` - oracle workspace scripts and the client harness (the decompiled game
+  itself is never committed)
+- `scripts/` - sweep, lane and coverage tooling that needs the oracle data
 
-You must own Terraria on Steam. No decompiled game source, game assets, or
-extracted content is committed to this repo; the oracle is regenerated from
-your own install. See `docs/BOOTSTRAP.md`.
+Build and test on Linux x86-64 (gcc or clang, make, OpenSSL and zstd headers,
+`uv`, `zstd`):
 
-Quickstart: `make test` (native selftests pass without the oracle), then
-`docs/BOOTSTRAP.md` to bring the oracle up.
+```bash
+make test TOWN_NAMES_JSON=/path/to/Town.json
+```
 
-Agent entry: `AGENTS.md`. Product contract: `SPEC.md`.
+`Town.json` is game text, so it is not in git: take
+`Terraria/Localization/Content/en-US/Town.json` from your own tModLoader
+1.4.4.9 install or decompile. `make test` unpacks the small oracle data in
+`verify/golden` (70 MB: table dumps, the standard world's worldgen capture,
+three recorded tick runs) into `out/`, runs about 475 native tests and
+replays the tick runs against the oracle's records (about 40 s at -j8).
+The rest of the oracle data (tick fixtures, all recorded runs) is listed in
+DEVLOG.md under "Cold storage". You must own Terraria to rebuild the oracle.
+
+Agent entry: `AGENTS.md`. Product contract: `SPEC.md`. State and history:
+`DEVLOG.md`. Goal: `GOAL.md`.

@@ -569,7 +569,7 @@ $(TILE_QUERY_FUZZ_TEST): tests/tile_query_fuzz_test.c $(LIB)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/tile_query_fuzz_test.c $(WHOLE_LIB) $(LDLIBS)
 
-# Pinned oracle-verified goldens (docs/DEVLOG.md seed entry, from the
+# Pinned oracle-verified goldens (early DEVLOG seed entry in git history, from the
 # terraria.c archive three-way parity runs: raw headless oracle == C == runner).
 # rc=0 pass, rc=1 real divergence. A hash that changed without an oracle
 # re-derivation is a bug until proven otherwise.

@@ -759,8 +759,8 @@ $(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
 
 # Town NPC name lists (NPC.getNewNPCName) from tModLoader's en-US Town.json,
 # generated into $(OUT)/gen at build time so the game text stays out of git.
-# The build fails closed when the file is missing (docs/BOOTSTRAP.md
-# regenerates the tML tree). Hosts without the tML tree (the 3090 box) pass a copy
+# The build fails closed when the file is missing (the SPEC.md bootstrap
+# appendix regenerates the tML tree). Hosts without the tML tree pass a copy
 # kept outside git: make TOWN_NAMES_JSON=/path/to/Town.json.
 TOWN_NAMES_JSON ?= $(LUMINITE_ROOT)/cs/tModLoader/src/tModLoader/Terraria/Localization/Content/en-US/Town.json
 TOWN_NAMES_INC := $(OUT)/gen/town_npc_names.inc

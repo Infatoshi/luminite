@@ -3,7 +3,7 @@
 # 1.4.4 pipeline and build it. Default: vanilla baseline. --strip: apply the
 # strip patch series from cs/strip/ (gitignored; lives in the private archive)
 # and build the offline autoplay variant.
-# Everything this produces under cs/ is gitignored. See docs/BOOTSTRAP.md.
+# Everything this produces under cs/ is gitignored. See SPEC.md (appendix "Bootstrap the oracle").
 
 set -euo pipefail
 
