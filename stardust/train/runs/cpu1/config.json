@@ -1,0 +1,21 @@
+{
+ "run": "runs/cpu1",
+ "binary": "../../out/hellstone/tick_env",
+ "envs": 512,
+ "steps": 128,
+ "total": 50000000.0,
+ "reward": "hunt_v5",
+ "hidden": 256,
+ "lr": 0.0003,
+ "gamma": 0.995,
+ "lam": 0.95,
+ "epochs": 4,
+ "minibatches": 4,
+ "ent": 0.01,
+ "max_steps": 1000,
+ "gpu": 0,
+ "seed": 1,
+ "no_graph": false,
+ "init": "",
+ "env_args": "--tile-updates 0 --arena 1"
+}
