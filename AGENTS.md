@@ -46,13 +46,48 @@ table dumps, tick schema, codec selftest checkpoints, asset metadata
 (`worldgen-standard.tar.zst.part*`), and points the checkpoint manifests at
 their unpacked chunk stores. `verify/golden/run.sh` then replays three
 oracle tick runs. The parity pytest suite skips (26) until `cs/` is
-bootstrapped. Restoring the cold-storage data (DEVLOG.md) under `out/`
-enables the tick fixture gates and the whole-cache sweep. Data paths start
-at the repo root:
+bootstrapped. Unpacking the cold data (next section) under `out/` enables
+the whole-cache sweep and the tick fixture gates. Data paths start at the
+repo root:
 `hellstone/Makefile` passes `LUMINITE_ROOT` (default: the checkout) to C,
 Python finds it from `__file__` or `LUMINITE_ROOT`, shell scripts default
 to `${LUMINITE_ROOT:-$HOME/dev/luminite}`, and tick gate confs name
 fixtures as `out/cs/tick/...`.
+
+## Cold data
+
+The oracle fixtures, the recorded oracle runs, the decompiled oracle tree
+and the lane outputs are not in git. They are packed in one restic
+repository on the 4-GPU box, `~/cold/packed/luminite` (restic 0.19 or
+newer, no password; 102 GB for 2.8 TB of files), and that pack is the only
+copy. The recordings name their inputs by absolute path, so the checkout
+goes at `~/dev/luminite`. After one `make test`:
+
+```bash
+export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
+mkdir -p ~/cold/mnt-luminite
+restic --insecure-no-password mount ~/cold/mnt-luminite &   # read-only; files are decompressed as they are read
+sleep 10
+M=~/cold/mnt-luminite/tags
+rm -rf out/cs/tick out/cs/schema-v2-20260827                # the small copies make test unpacked
+ln -s $M/tick-image/latest out/cs/tick
+ln -s $M/cs-image/latest/schema-v2-20260827 out/cs/schema-v2-20260827
+ln -s $M/cold/latest/luminite-lanes ~/dev/luminite-lanes
+# the sweep writes beside the recorded runs, so those go to disk (87 GB, 4 minutes):
+restic --insecure-no-password restore latest --tag cs-image --target out/cs --include /statelog-dev
+restic --insecure-no-password restore latest --tag cs-image --target out --include /oracle-determinism
+restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
+JOBS=16 scripts/run-sweep.sh $PWD
+```
+
+Measured this way on 2026-11-09: 2,102 runs in 894 s, 2,061 clean, 0 FAIL
+(DEVLOG.md "Cold storage" has the 41 other rows). When done, `fusermount -u
+~/cold/mnt-luminite`, remove the links and delete what was restored. Never
+`restic restore` the whole `tick-image` snapshot (2.33 TB as plain files),
+never write into the repository by hand, and never run `forget` or `prune`
+on it. DEVLOG.md "Cold storage" lists every snapshot, how the pack was made
+and checked, how to restore one fixture family for a checkout elsewhere,
+and how to recheck a restore against the sha256 lists.
 
 ## Gates
 

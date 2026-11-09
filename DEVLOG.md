@@ -20,7 +20,10 @@ Work stopped on 2026-10-21. Nothing is running and nothing is half-merged.
   `verify/golden` and its tests run in `make test`.
 - **The tick is exact where it has been exercised.** The whole-cache gate
   replayed all 2,102 recorded oracle runs on e0d3d3bb: 2,102 clean, 0 FAIL,
-  0 stale, 0 unimplemented, 1,246 s (old DEVLOG 2026-10-12). A full
+  0 stale, 0 unimplemented, 1,246 s (old DEVLOG 2026-10-12). On main
+  90a6a65f, from a fresh clone and the packed cold data on 2026-11-09, the
+  same gate gave 2,061 clean, 0 FAIL, 22 stale, 19 unimplemented (see
+  "Packed form" under Cold storage for the 41 rows). A full
   54,000-tick day (v3-full-day-54000) replays with no divergence against the
   client-faithful oracle (2026-10-07). About 2,200 fail-closed
   `UNIMPLEMENTED` sites remain, each classified: data guards and dead code,
@@ -162,6 +165,140 @@ contents of a 2 TB fixture tree is a job for the cold-storage copy itself;
 record the archive's own sha256 when it is written. Restore paths are
 relative to a checkout.
 
+### Packed form (2026-11-09)
+
+Every row of the table below is now inside one deduplicated, compressed
+restic repository on the 4-GPU box, `~/cold/packed/luminite`: 102.03 GB
+holding 2,804.10 GB of files (2,778,368 files). The two btrfs images, the
+raw folders and their fstab entries were deleted after the check below, so
+the "Host path" column is where each item came from, not where it is. The
+pack has five snapshots, picked by tag:
+
+| tag | files | bytes | was | goes to |
+|---|---:|---:|---|---|
+| `tick-image` | 799,990 | 2,327,852,066,340 | contents of `luminite-tick.btrfs` | `out/cs/tick/` |
+| `cs-image` | 387,608 | 170,136,740,163 | contents of `luminite-cs.btrfs`: `schema-v2-20260827/`, `statelog-dev/`, `oracle-determinism/` | `out/cs/schema-v2-20260827`, `out/cs/statelog-dev`, `out/oracle-determinism` |
+| `cold` | 1,483,889 | 174,946,123,307 | `~/cold/luminite`: `out/`, `cs/`, `luminite-lanes/`, `lists/` | `out/` and `cs/` into the checkout; `luminite-lanes/` at `~/dev/luminite-lanes` (the sweep reads 27 tapes from it) |
+| `lanes-bulk` | 106,492 | 131,164,444,022 | `/data/luminite/lanes-bulk` | optional (`luminite-lanes/bulk` is a link to it) |
+| `mac-archive` | 389 | 3,662,573 | the last Mac leftovers: kit hash list, a Terraria world-model sketch | records only |
+
+Why 2.8 TB fits in 102 GB: a tick fixture stores the whole world state
+before and after one operation as `collections.bin`, 264.5 MB each, and
+there are 8,315 of them in the tick tree alone. They are the same world; a
+spread sample of 40 differed from the first by a median of 127 bytes. btrfs
+compresses each 128 KB piece on its own and cannot go below 4 KB a piece
+(87 GB for the tree). restic cuts files into chunks and stores each distinct
+chunk once, so the whole tick tree added about 3 GB. The 49 GB of per-tick
+state and RNG logs in the cs image (`state.zst`, `rng.zst`) were already
+zstd and stay that size.
+
+How it was packed (restic 0.19.0, no password, zstd at max), once per
+snapshot from inside the source directory (for the two images, their mount
+points):
+
+```
+export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
+restic --insecure-no-password init
+cd SOURCE_DIR && restic --insecure-no-password backup . --tag TAG --host cold --compression max
+```
+
+How it was checked. `restic check --read-data` read every stored byte with
+no errors. `cold` was restored in full to a scratch directory; the other
+four snapshots were read in full through `restic mount` (the fixture tree
+in 531 s, 4.4 GB/s with 24 readers). In both cases every file's sha256 and
+every entry's type, mode, owner, size, mtime and link target were compared
+with lists taken from the source during the backup: 0 differences in
+2,778,368 files and 3,018,304 entries. Not stored: 7 dead Unix socket files
+(restic skips sockets). The source lists are
+`~/cold/packed/manifests/luminite/TAG.src.sha256.zst` and `.src.meta.zst`
+(the sha256 lists' own sha256 start: tick-image 6a15037d70718607, cs-image
+acc668fe6f22130a, cold f1a9bd0e6874c29a, lanes-bulk a5d365104425e6dd,
+mac-archive eadbbc539d416c7f).
+
+How to get the normal working form back. The pack is the only copy: never
+edit the repository by hand and never run `forget` or `prune` on it.
+
+1. Fixtures, read-only, nothing unpacked (the usual way). `restic mount`
+   serves the files and decompresses them as they are read:
+
+   ```
+   export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
+   mkdir -p ~/cold/mnt-luminite
+   restic --insecure-no-password mount ~/cold/mnt-luminite &
+   sleep 10    # until ~/cold/mnt-luminite/tags exists; stop later with: fusermount -u ~/cold/mnt-luminite
+   M=~/cold/mnt-luminite/tags
+   rm -rf out/cs/tick out/cs/schema-v2-20260827          # the small copies make test unpacked
+   ln -s $M/tick-image/latest out/cs/tick
+   ln -s $M/cs-image/latest/schema-v2-20260827 out/cs/schema-v2-20260827
+   ln -s $M/cold/latest/luminite-lanes ~/dev/luminite-lanes
+   ```
+
+   Run `make test` first, then swap its small copies for the links as
+   shown: linking only the missing families beside them leaves the small
+   `out/cs/tick/store` in place of the full chunk store, and 973 of the
+   2,102 sweep replays then fail with "cannot open .../store/...". The
+   recordings name their inputs by the absolute paths of the tree that
+   recorded them: `~/dev/luminite/out/cs/...` for chunk stores and
+   scenarios and `~/dev/luminite-lanes/...` for 27 runs' tapes, under the
+   same user name. So the checkout goes at `~/dev/luminite` and the lanes
+   link is needed for the sweep.
+2. One fixture family as plain writable files (the two measured were 1.2
+   and 12.4 GB), for a checkout anywhere:
+
+   ```
+   restic --insecure-no-password restore latest --tag tick-image \
+       --target out/cs/tick --include /npc-style8-v2
+   python3 -I verify/golden/relocate_stores.py $PWD out/cs/tick/npc-style8-v2
+   ```
+3. The recorded oracle runs for the whole-cache sweep must be writable (the
+   sweep keeps caches beside them), so restore them to disk (87 GB, 4
+   minutes), with the strip patches the sweep reads patch levels from:
+
+   ```
+   restic --insecure-no-password restore latest --tag cs-image --target out/cs --include /statelog-dev
+   restic --insecure-no-password restore latest --tag cs-image --target out --include /oracle-determinism
+   restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
+   ```
+
+   The other `cold` folders restore the same way (`--include /out`,
+   `--include /cs`); the game text `make test` needs is in it at
+   `/cs/tModLoader/src/Terraria/Terraria/Localization/Content/en-US/Town.json`.
+4. Do not `restic restore` the whole `tick-image` snapshot: it is 2.33 TB
+   as plain files, and restoring into a compressing btrfs image does not
+   help, because restic preallocates each file and btrfs stores preallocated
+   extents uncompressed (measured: one 264.5 MB dump took 265 MB restored,
+   10.8 MB copied). If the old writable image is wanted back, make a btrfs
+   image, mount it with `compress-force=zstd:3`, and `cp -a` the families
+   into it from the mount of step 1 (measured on one family: 1.17 GB took
+   61 MB).
+5. To recheck anything restored: `cd DIR && zstd -dc
+   ~/cold/packed/manifests/luminite/TAG.src.sha256.zst | sha256sum -c
+   --quiet` (`grep` the folder out of the list first for a partial restore).
+
+Checked end to end on 2026-11-09 with the old images unmounted: a fresh
+clone of main 90a6a65f at `~/dev/luminite`, `make test` (rc 0, 475 PASS)
+with `Town.json` taken from the pack, steps 1 and 3, then
+`JOBS=16 scripts/run-sweep.sh ~/dev/luminite`: rc 0, 2,102 runs replayed in
+894 s, 2,061 clean, 0 FAIL, 22 stale, 19 unimpl, 0 incomplete. The 41 rows
+that are not clean, none looked into further:
+
+- 7 stale rows stop at "snapshot write" (tick 10,000 or 100,000): long runs
+  that write snapshots, which the read-only links refuse.
+- 15 stale rows (`v3-*`) whose tape replay itself prints PASS.
+- 19 unimpl rows stop at "more than 4096 per-frame lights"
+  (`hellstone/src/tick/light.c`).
+
+The last all-clean table in the pack is the `gate2` lane's, on e2eb644b
+(an ancestor of main, 623 commits back): 2,102 clean
+(`luminite-lanes/out-runsweep/gate2/table.txt`).
+
+Per-fixture gates: 13 `tick-accept-fast` confs sampled across families all
+exit 2 on main, 12 with a `collections` digest mismatch and one for a
+missing snapshot under `out/agents/` (in `cold`, not restored for the
+test). The outputs were identical, line for line, with the fixtures read
+from the original image and from the pack, so this is not a storage
+effect; the cause was not looked into.
+
 | Host path (the 4-GPU box) | Size | sha256 | What | Restore |
 |---|---|---|---|---|
 | `/data/luminite/luminite-tick.btrfs` | 87 GB (200 GB sparse) | `852bbd839e0cad43162b53ea75608131231e4ee208699fffb9ac687bbcbe4705` (image file, 2026-11-07) | btrfs image (zstd:3) of `out/cs/tick`: the oracle fixtures of every tick gate (the 2,673 confs in hellstone/tick/confs), the tile chunk store, scenarios, tapes. 799,990 files. Irreplaceable. | Loop-mount it and bind or link it at `out/cs/tick` |
@@ -175,7 +312,8 @@ The cpu1 and cpu2 policies (677 KB each) are in git, so no checkpoint over
 50 MB exists. On 2026-11-08 every other copy was deleted (the Mac archive
 copies, the old git trees and worker copies on the 4-GPU box, everything
 under the 3090 box's `/data/luminite`): their hand-written files are in git
-or in the archive tags. The tick bind mount stays at
-`~/dev/luminite/out/cs/tick` (fstab), and `~/luminite-steam` (the game
-install), `~/luminite-scratch` and `~/luminite-tick-copy` (cutover logs)
-were left on the 4-GPU box.
+or in the archive tags. On 2026-11-09 the two images, the raw cold folders
+and the three fstab lines that mounted the images went too, once the pack
+above was checked (the fstab backup is `/etc/fstab.bak-20261109-luminite`).
+`~/luminite-steam` (the game install), `~/luminite-scratch` and
+`~/luminite-tick-copy` (cutover logs) were left on the 4-GPU box.
