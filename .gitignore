@@ -37,3 +37,6 @@ __pycache__/
 .tmp/
 .DS_Store
 out-runsweep/
+
+# Link to the bulk folder /data/luminite (the packed cold data); see AGENTS.md "Cold data".
+/data

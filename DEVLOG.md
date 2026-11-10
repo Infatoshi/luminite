@@ -159,7 +159,7 @@ sections; they are records, not used for loading.
 
 Everything below stays out of git. Sizes are allocated bytes on disk;
 "list sha256" is the sha256 of a sorted `size mtime path` listing (kept as
-`~/cold/luminite/lists/` on the 4-GPU box, with `SHA256SUMS` and
+`lists/` in the pack's `cold` snapshot, with `SHA256SUMS` and
 `IN_PLACE.txt`), since hashing the
 contents of a 2 TB fixture tree is a job for the cold-storage copy itself;
 record the archive's own sha256 when it is written. Restore paths are
@@ -168,8 +168,9 @@ relative to a checkout.
 ### Packed form (2026-11-09)
 
 Every row of the table below is now inside one deduplicated, compressed
-restic repository on the 4-GPU box, `~/cold/packed/luminite`: 102.04 GB
-holding 2,804.16 GB of files (2,784,020 files). The two btrfs images, the
+restic repository on the 4-GPU box, `data/pack` in the checkout (see
+"Where the pack lives" below): 102.04 GB holding 2,804.16 GB of files
+(2,784,020 files). The two btrfs images, the
 raw folders and their fstab entries were deleted after the check below, so
 the "Host path" column is where each item came from, not where it is. The
 pack has six snapshots, picked by tag:
@@ -198,7 +199,7 @@ snapshot from inside the source directory (for the two images, their mount
 points):
 
 ```
-export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
+export RESTIC_REPOSITORY=PACK_DIR      # then ~/cold/packed/luminite, now data/pack
 restic --insecure-no-password init
 cd SOURCE_DIR && restic --insecure-no-password backup . --tag TAG --host cold --compression max
 ```
@@ -211,13 +212,27 @@ every entry's type, mode, owner, size, mtime and link target were compared
 with lists taken from the source during the backup: 0 differences in
 2,778,368 files and 3,018,304 entries. Not stored: 7 dead Unix socket files
 (restic skips sockets). The source lists are
-`~/cold/packed/manifests/luminite/TAG.src.sha256.zst` and `.src.meta.zst`
+`data/manifests/TAG.src.sha256.zst` and `.src.meta.zst`
 (the sha256 lists' own sha256 start: tick-image 6a15037d70718607, cs-image
 acc668fe6f22130a, cold f1a9bd0e6874c29a, lanes-bulk a5d365104425e6dd,
 mac-archive eadbbc539d416c7f). `leftovers` was added later the same day and
 checked the same way by a full restore: 0 differences in 5,652 files (list
 c5be98e60cb76a45), and the 54 files from the Mac matched hashes taken on the
 Mac before they were deleted there.
+
+Where the pack lives (2026-11-10). The project's bulk folder is
+`/data/luminite`, reached from the checkout as `data` (an ignored link,
+`ln -sfn /data/luminite data` after a clone). While the project is parked
+the folder sits on the 4-GPU box's cold SATA drive,
+`/mnt/sata-bulk/data/luminite`, and `/data/luminite` is a link to it. It
+holds `pack/` (the restic repository), `manifests/`, `verify.txt` (the
+check record), `logs/` (the scripts that made and checked the pack, the
+sweep tables) and an empty `mnt/` to mount the pack on. Until 2026-11-10
+the pack was `~/cold/packed/luminite` on the home drive. The move:
+`rsync -a` to the SATA drive, the copy's page cache dropped, sha256 of
+every repository file on both sides (5,821 files, 0
+differences), `restic check --read-data` on the copy with no errors, the
+same six snapshot IDs, then the old folder deleted.
 
 How to get the normal working form back. The pack is the only copy: never
 edit the repository by hand and never run `forget` or `prune` on it.
@@ -226,11 +241,11 @@ edit the repository by hand and never run `forget` or `prune` on it.
    serves the files and decompresses them as they are read:
 
    ```
-   export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
-   mkdir -p ~/cold/mnt-luminite
-   restic --insecure-no-password mount ~/cold/mnt-luminite &
-   sleep 10    # until ~/cold/mnt-luminite/tags exists; stop later with: fusermount -u ~/cold/mnt-luminite
-   M=~/cold/mnt-luminite/tags
+   ln -sfn /data/luminite data            # once per clone
+   export RESTIC_REPOSITORY=$PWD/data/pack
+   restic --insecure-no-password mount data/mnt &
+   sleep 10    # until data/mnt/tags exists; stop later with: fusermount -u data/mnt
+   M=$PWD/data/mnt/tags
    rm -rf out/cs/tick out/cs/schema-v2-20260827          # the small copies make test unpacked
    ln -s $M/tick-image/latest out/cs/tick
    ln -s $M/cs-image/latest/schema-v2-20260827 out/cs/schema-v2-20260827
@@ -255,12 +270,16 @@ edit the repository by hand and never run `forget` or `prune` on it.
    python3 -I verify/golden/relocate_stores.py $PWD out/cs/tick/npc-style8-v2
    ```
 3. The recorded oracle runs for the whole-cache sweep must be writable (the
-   sweep keeps caches beside them), so restore them to disk (87 GB, 4
-   minutes), with the strip patches the sweep reads patch levels from:
+   sweep keeps caches beside them), so restore them to the scratch drive
+   (115 GB on disk, 108 s; the home drive is not for bulk) and link them in, with the strip
+   patches the sweep reads patch levels from:
 
    ```
-   restic --insecure-no-password restore latest --tag cs-image --target out/cs --include /statelog-dev
-   restic --insecure-no-password restore latest --tag cs-image --target out --include /oracle-determinism
+   W=~/scratch/luminite; mkdir -p $W
+   restic --insecure-no-password restore latest --tag cs-image --target $W \
+       --include /statelog-dev --include /oracle-determinism
+   ln -s $W/statelog-dev out/cs/statelog-dev
+   ln -s $W/oracle-determinism out/oracle-determinism
    restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
    ```
 
@@ -276,7 +295,7 @@ edit the repository by hand and never run `forget` or `prune` on it.
    into it from the mount of step 1 (measured on one family: 1.17 GB took
    61 MB).
 5. To recheck anything restored: `cd DIR && zstd -dc
-   ~/cold/packed/manifests/luminite/TAG.src.sha256.zst | sha256sum -c
+   ~/dev/luminite/data/manifests/TAG.src.sha256.zst | sha256sum -c
    --quiet` (`grep` the folder out of the list first for a partial restore).
 
 Checked end to end on 2026-11-09 with the old images unmounted: a fresh
@@ -291,6 +310,17 @@ that are not clean, none looked into further:
 - 15 stale rows (`v3-*`) whose tape replay itself prints PASS.
 - 19 unimpl rows stop at "more than 4096 per-frame lights"
   (`hellstone/src/tick/light.c`).
+
+Checked again on 2026-11-10 after the pack moved to the cold drive: a fresh
+clone of main da7d83d8 at `~/dev/luminite`, `make test` (rc 0), steps 1 and
+3 as written above (on 2026-11-09 step 3 restored into the checkout, not
+the scratch drive), then the same sweep: rc 0, 2,102 runs replayed in 451 s,
+2,061 clean, 0 FAIL, 22 stale, 19 unimpl, 0 incomplete, with the same status
+on each of the 2,102 rows as the day before. The 451 s does not compare with
+the 894 s: `restic check` had read the whole pack minutes earlier, so much
+of it was probably still in the page cache (not measured), and the recorded
+runs sat on the faster scratch drive. Both tables are kept:
+`data/logs/sweep-table.txt` and `data/logs/sweep-table-20261110.txt`.
 
 The last all-clean table in the pack is the `gate2` lane's, on e2eb644b
 (an ancestor of main, 623 commits back): 2,102 clean
@@ -323,5 +353,7 @@ The same day `~/luminite-scratch` and `~/luminite-tick-copy` went into the
 pack's `leftovers` snapshot, and the game install moved from
 `~/luminite-steam` to `/data/games/Terraria` (`terraria/Content` and
 `tModLoaderDev`, 979 MB, 20,164 files, same sha256 after the move), beside
-the other games' disc dumps. Nothing of the project is left in a home
-directory on any machine except `~/cold/packed`.
+the other games' disc dumps. On 2026-11-10 the pack moved off the home
+drive (see "Where the pack lives"). On the 4-GPU box the project is now
+`~/dev/luminite` (a clone), `/data/luminite` (the pack, parked on the cold
+drive) and `/data/games/Terraria`; no other machine holds any of it.

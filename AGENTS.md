@@ -58,31 +58,49 @@ fixtures as `out/cs/tick/...`.
 
 The oracle fixtures, the recorded oracle runs, the decompiled oracle tree
 and the lane outputs are not in git. They are packed in one restic
-repository on the 4-GPU box, `~/cold/packed/luminite` (restic 0.19 or
-newer, no password; 102 GB for 2.8 TB of files), and that pack is the only
-copy. The recordings name their inputs by absolute path, so the checkout
-goes at `~/dev/luminite`. After one `make test`:
+repository on the 4-GPU box (restic 0.19 or newer, no password; 102 GB for
+2.8 TB of files), and that pack is the only copy. The project's bulk folder
+is `/data/luminite`, reached from the checkout as `data` (an ignored link).
+While the project is parked that folder sits on the box's cold SATA drive,
+`/mnt/sata-bulk/data/luminite`, with `/data/luminite` linking to it:
+
+```
+data/pack/        the restic repository
+data/manifests/   sha256 and metadata lists of every packed file, per snapshot
+data/verify.txt   the check record
+data/logs/        the scripts that made and checked the pack, sweep tables
+data/mnt/         empty; where the pack is mounted
+```
+
+The recordings name their inputs by absolute path, so the checkout goes at
+`~/dev/luminite`. After one `make test`:
 
 ```bash
-export RESTIC_REPOSITORY=$HOME/cold/packed/luminite
-mkdir -p ~/cold/mnt-luminite
-restic --insecure-no-password mount ~/cold/mnt-luminite &   # read-only; files are decompressed as they are read
+ln -sfn /data/luminite data                                 # once per clone
+export RESTIC_REPOSITORY=$PWD/data/pack
+restic --insecure-no-password mount data/mnt &              # read-only; files are decompressed as they are read
 sleep 10
-M=~/cold/mnt-luminite/tags
+M=$PWD/data/mnt/tags
 rm -rf out/cs/tick out/cs/schema-v2-20260827                # the small copies make test unpacked
 ln -s $M/tick-image/latest out/cs/tick
 ln -s $M/cs-image/latest/schema-v2-20260827 out/cs/schema-v2-20260827
 ln -s $M/cold/latest/luminite-lanes ~/dev/luminite-lanes
-# the sweep writes beside the recorded runs, so those go to disk (87 GB, 4 minutes):
-restic --insecure-no-password restore latest --tag cs-image --target out/cs --include /statelog-dev
-restic --insecure-no-password restore latest --tag cs-image --target out --include /oracle-determinism
+# the sweep writes beside the recorded runs, so those go to the scratch drive (115 GB, 2 minutes):
+W=~/scratch/luminite; mkdir -p $W
+restic --insecure-no-password restore latest --tag cs-image --target $W \
+    --include /statelog-dev --include /oracle-determinism
+ln -s $W/statelog-dev out/cs/statelog-dev
+ln -s $W/oracle-determinism out/oracle-determinism
 restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
 JOBS=16 scripts/run-sweep.sh $PWD
 ```
 
-Measured this way on 2026-11-09: 2,102 runs in 894 s, 2,061 clean, 0 FAIL
-(DEVLOG.md "Cold storage" has the 41 other rows). When done, `fusermount -u
-~/cold/mnt-luminite`, remove the links and delete what was restored. Never
+Measured this way on 2026-11-10 with the pack on the cold drive: 2,102 runs
+in 451 s, 2,061 clean, 0 FAIL (DEVLOG.md "Cold storage" has the 41 other
+rows). The sweep writes its table and per-run logs to
+`~/dev/out-runsweep/luminite`. When done, `fusermount -u data/mnt`, remove
+the five links, `rm -rf ~/scratch/luminite ~/dev/out-runsweep out`, and
+`git clean -fdX cs` (the restored patches). Never
 `restic restore` the whole `tick-image` snapshot (2.33 TB as plain files),
 never write into the repository by hand, and never run `forget` or `prune`
 on it. DEVLOG.md "Cold storage" lists every snapshot, how the pack was made
