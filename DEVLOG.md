@@ -168,11 +168,11 @@ relative to a checkout.
 ### Packed form (2026-11-09)
 
 Every row of the table below is now inside one deduplicated, compressed
-restic repository on the 4-GPU box, `~/cold/packed/luminite`: 102.03 GB
-holding 2,804.10 GB of files (2,778,368 files). The two btrfs images, the
+restic repository on the 4-GPU box, `~/cold/packed/luminite`: 102.04 GB
+holding 2,804.16 GB of files (2,784,020 files). The two btrfs images, the
 raw folders and their fstab entries were deleted after the check below, so
 the "Host path" column is where each item came from, not where it is. The
-pack has five snapshots, picked by tag:
+pack has six snapshots, picked by tag:
 
 | tag | files | bytes | was | goes to |
 |---|---:|---:|---|---|
@@ -181,6 +181,7 @@ pack has five snapshots, picked by tag:
 | `cold` | 1,483,889 | 174,946,123,307 | `~/cold/luminite`: `out/`, `cs/`, `luminite-lanes/`, `lists/` | `out/` and `cs/` into the checkout; `luminite-lanes/` at `~/dev/luminite-lanes` (the sweep reads 27 tapes from it) |
 | `lanes-bulk` | 106,492 | 131,164,444,022 | `/data/luminite/lanes-bulk` | optional (`luminite-lanes/bulk` is a link to it) |
 | `mac-archive` | 389 | 3,662,573 | the last Mac leftovers: kit hash list, a Terraria world-model sketch | records only |
+| `leftovers` | 5,652 | 63,074,876 | `luminite-scratch/` (an October env build tree), `luminite-tick-copy/` (the September image cutover script and logs), `mac-dev-hidden/` (August doc copies and census generator scripts found hidden in the Mac's `~/dev`) | records only |
 
 Why 2.8 TB fits in 102 GB: a tick fixture stores the whole world state
 before and after one operation as `collections.bin`, 264.5 MB each, and
@@ -213,7 +214,10 @@ with lists taken from the source during the backup: 0 differences in
 `~/cold/packed/manifests/luminite/TAG.src.sha256.zst` and `.src.meta.zst`
 (the sha256 lists' own sha256 start: tick-image 6a15037d70718607, cs-image
 acc668fe6f22130a, cold f1a9bd0e6874c29a, lanes-bulk a5d365104425e6dd,
-mac-archive eadbbc539d416c7f).
+mac-archive eadbbc539d416c7f). `leftovers` was added later the same day and
+checked the same way by a full restore: 0 differences in 5,652 files (list
+c5be98e60cb76a45), and the 54 files from the Mac matched hashes taken on the
+Mac before they were deleted there.
 
 How to get the normal working form back. The pack is the only copy: never
 edit the repository by hand and never run `forget` or `prune` on it.
@@ -315,5 +319,9 @@ under the 3090 box's `/data/luminite`): their hand-written files are in git
 or in the archive tags. On 2026-11-09 the two images, the raw cold folders
 and the three fstab lines that mounted the images went too, once the pack
 above was checked (the fstab backup is `/etc/fstab.bak-20261109-luminite`).
-`~/luminite-steam` (the game install), `~/luminite-scratch` and
-`~/luminite-tick-copy` (cutover logs) were left on the 4-GPU box.
+The same day `~/luminite-scratch` and `~/luminite-tick-copy` went into the
+pack's `leftovers` snapshot, and the game install moved from
+`~/luminite-steam` to `/data/games/Terraria` (`terraria/Content` and
+`tModLoaderDev`, 979 MB, 20,164 files, same sha256 after the move), beside
+the other games' disc dumps. Nothing of the project is left in a home
+directory on any machine except `~/cold/packed`.
