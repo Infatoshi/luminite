@@ -912,6 +912,30 @@ $(TICK_MT_BENCH): tests/tick_mt_bench.c tests/tick_env.c $(TICK_DRIVER_STAMP) \
 .PHONY: tick-mt-bench
 tick-mt-bench: $(TICK_MT_BENCH)
 
+# libhellstone_env.so: tick_env worlds stepped in-process by a persistent
+# thread pool (include/terraria/mt_env.h, src/tick/mt_env.c). The tick
+# objects are compiled a second time with -fPIC for the shared library;
+# hidden visibility and no semantic interposition keep internal calls direct
+# (inlinable, no PLT) and TLS on the local-dynamic model, as in tick_env.
+MT_PIC_FLAGS := -fPIC -fvisibility=hidden -fno-semantic-interposition
+TICK_DRIVER_PIC_OBJ_DIR := $(OUT)/obj-tick-pic
+TICK_DRIVER_PIC_OBJS := $(patsubst %.c,$(TICK_DRIVER_PIC_OBJ_DIR)/%.o,$(TICK_DRIVER_LINK))
+$(TICK_DRIVER_PIC_OBJ_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(MT_PIC_FLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+$(TICK_DRIVER_PIC_OBJ_DIR)/src/npc/npc_new.o: $(TOWN_NAMES_INC)
+$(TICK_DRIVER_PIC_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
+-include $(TICK_DRIVER_PIC_OBJS:.o=.d)
+
+MT_ENV_LIB := $(OUT)/libhellstone_env.so
+$(MT_ENV_LIB): src/tick/mt_env.c src/tick/mt_env.map include/terraria/mt_env.h tests/tick_env.c \
+		$(TICK_DRIVER_PIC_OBJS) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(MT_PIC_FLAGS) -shared $(TICK_INC) -Itests -o $@ src/tick/mt_env.c \
+		$(TICK_DRIVER_PIC_OBJS) -Wl,--version-script=src/tick/mt_env.map $(LDLIBS) -lpthread
+.PHONY: mt-env-lib
+mt-env-lib: $(MT_ENV_LIB)
+
 TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
 TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
 

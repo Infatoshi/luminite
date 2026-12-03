@@ -1,0 +1,7 @@
+/* libhellstone_env.so exports only the mt_env API (include/terraria/mt_env.h). */
+{
+    global:
+        tr_mt_*;
+    local:
+        *;
+};
