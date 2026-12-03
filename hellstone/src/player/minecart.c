@@ -16,6 +16,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 enum {
@@ -30,18 +31,17 @@ enum {
 };
 
 /* Build-once table from static data (Minecart.Initialize): the same for
- * every sim and never written after mc_init. */
+ * every sim, built once under mc_once (thread-safe) and never written
+ * after. */
 static int mc_left[36];
 static int mc_right[36];
 static int mc_tile_height[36][8];
 static int mc_track_type[36];
 static int mc_boost_left[36];
-static int mc_ready;
+static pthread_once_t mc_once = PTHREAD_ONCE_INIT;
 
-static void mc_init(void)
+static void mc_build(void)
 {
-    if (mc_ready)
-        return;
     memset(mc_left, 0, sizeof(mc_left));
     memset(mc_right, 0, sizeof(mc_right));
     memset(mc_track_type, 0, sizeof(mc_track_type));
@@ -305,7 +305,11 @@ static void mc_init(void)
     }
     }
     }
-    mc_ready = 1;
+}
+
+static void mc_init(void)
+{
+    pthread_once(&mc_once, mc_build);
 }
 
 static int mc_check(tr_tick_sim_t *sim)

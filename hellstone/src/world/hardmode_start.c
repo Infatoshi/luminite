@@ -145,18 +145,19 @@ static const struct hm_fb k_wall_fb[] = {
 };
 
 /* Scratch for one SpreadWall/hardmode shape walk: s_qn, s_sn and s_hused
- * are reset before each use (lines below), so nothing carries between calls. */
-static int32_t s_qx[HM_QCAP];
-static int32_t s_qy[HM_QCAP];
-static int32_t s_qh;
-static int32_t s_qt;
-static int32_t s_qn;
-static int32_t s_sx[HM_SHAPE_CAP];
-static int32_t s_sy[HM_SHAPE_CAP];
-static int32_t s_sn;
-static uint8_t s_hused[HM_HASH];
-static int32_t s_hx[HM_HASH];
-static int32_t s_hy[HM_HASH];
+ * are reset before each use (lines below), so nothing carries between calls.
+ * Per thread, so threads stepping different sims never share it. */
+static _Thread_local int32_t s_qx[HM_QCAP];
+static _Thread_local int32_t s_qy[HM_QCAP];
+static _Thread_local int32_t s_qh;
+static _Thread_local int32_t s_qt;
+static _Thread_local int32_t s_qn;
+static _Thread_local int32_t s_sx[HM_SHAPE_CAP];
+static _Thread_local int32_t s_sy[HM_SHAPE_CAP];
+static _Thread_local int32_t s_sn;
+static _Thread_local uint8_t s_hused[HM_HASH];
+static _Thread_local int32_t s_hx[HM_HASH];
+static _Thread_local int32_t s_hy[HM_HASH];
 
 
 static int hm_unimp(tr_tick_sim_t *sim, int line, const char *what)

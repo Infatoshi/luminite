@@ -273,7 +273,7 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
      * stats (a prefixed hook fails closed). Scratch rebuilt on each use. */
     pl = ck_player(sim, p->who_am_i);
     {
-        static tr_tick_item_t s_misc_hook;
+        static _Thread_local tr_tick_item_t s_misc_hook;
         tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
         if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
             tr_ck_value_t *it = &me->u.seq.items[4];
@@ -289,7 +289,7 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     return fail_line(sim, "QuickGrapple miscEquips[4] type Player.cs:4605");
                 if (pf && pf->kind == TR_CK_KIND_I32 && pf->u.i32 != 0)
                     return fail_line(sim, "QuickGrapple miscEquips[4] prefixed hook Player.cs:4605");
-                rc = tr_item_set_defaults_in_place(&s_misc_hook, (uint32_t)tf->u.i32);
+                rc = tr_item_set_defaults_in_place(sim,&s_misc_hook, (uint32_t)tf->u.i32);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (s_misc_hook.shoot != h->u.i32)
@@ -4096,7 +4096,7 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 
 /* Build-once table from static data: a constant field-name list. */
-static const char *g_door_names[1] = { "tileCoordsForToggling" };
+static const char *const g_door_names[1] = { "tileCoordsForToggling" };
 static const char k_door_type[] =
     "Terraria.GameContent.DoorOpeningHelper+DoorOpenCloseTogglingInfo";
 
@@ -4150,7 +4150,7 @@ static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **li
             vpool->door_items[k].n = 1;
             vpool->door_items[k].u.object.type_name = k_door_type;
             vpool->door_items[k].u.object.type_len = (int32_t)(sizeof(k_door_type) - 1);
-            vpool->door_items[k].u.object.names = g_door_names;
+            vpool->door_items[k].u.object.names = (const char **)g_door_names;
             vpool->door_items[k].u.object.fields = &vpool->door_fields[k];
         }
         (*list)->u.seq.items = vpool->door_items;
@@ -6764,7 +6764,7 @@ static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 uint8_t fav = ci->favorited;
                 p->release_use_tile = 0;
                 sim->world.mouse_right_release = 0;
-                TR_TRY(tr_item_set_defaults_in_place(ci, (uint32_t)to));
+                TR_TRY(tr_item_set_defaults_in_place(sim,ci, (uint32_t)to));
                 /* SetDefaults at netMode 0 reserves the item for myPlayer
                  * (Item.cs:48335); the dumped table holds 255. */
                 ci->player_index_the_item_is_reserved_for = sim->world.my_player;

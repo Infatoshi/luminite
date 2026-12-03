@@ -492,7 +492,7 @@ static int check_mana(tr_tick_sim_t *sim, tr_tick_player_t *pl,
 /* Slot of the last new_dust_real call (6000 when culled). */
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
-static int32_t s_ai075_ds = 6000;
+static _Thread_local int32_t s_ai075_ds = 6000;
 
 static int dust_dummy_slot(tr_tick_sim_t *sim, tr_tick_dust_t **out)
 {

@@ -1165,7 +1165,7 @@ static int give_item_to_player(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
     /* Projectile.AI_061_FishingBobber_GiveItemToPlayer Projectile.cs 38122. */
     memset(&item, 0, sizeof(item));
-    rc = tr_item_set_defaults(&item, item_type);
+    rc = tr_item_set_defaults(sim,&item, item_type);
     if (rc != TR_TICK_OK)
         return rc;
     /* SetDefaults netMode 0 writes Main.myPlayer. Item.cs 48332-48335.
@@ -1662,7 +1662,7 @@ static int pick_and_consume_bait(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         item->stack--;
         if (item->stack <= 0) {
-            int src = tr_item_set_defaults(item, 0);
+            int src = tr_item_set_defaults(sim,item, 0);
             if (src != TR_TICK_OK)
                 return src;
         }

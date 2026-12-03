@@ -48,7 +48,7 @@ typedef struct {
  * structure, its own pool. s_ht_pool selects the instance the ht_* helpers
  * work on; it is TR_PF_POOL_HIT_TILE outside tr_player_replace_hit. */
 enum { TR_PF_POOL_HIT_REPLACE = 58 };
-static int s_ht_pool = TR_PF_POOL_HIT_TILE;
+static _Thread_local int s_ht_pool = TR_PF_POOL_HIT_TILE;
 
 static ht_state_t *ht_get(const tr_tick_sim_t *sim)
 {

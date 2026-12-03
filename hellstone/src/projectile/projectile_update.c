@@ -48,9 +48,10 @@ int tr_light_plot_spread_open(tr_tick_sim_t *sim, int32_t px, int32_t py, float 
                               float b)
 {
     enum { CAP = 4096 };
-    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv). */
-    static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
-    static uint8_t seen[64][64];
+    /* Per-call scratch: cleared or rewritten before every read (docs/mutable-statics.tsv);
+     * per thread. */
+    static _Thread_local int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
+    static _Thread_local uint8_t seen[64][64];
     const tr_world_t *w = &sim->ck->world;
     int32_t ncur, nnxt = 0, k;
     int rc;
@@ -1308,7 +1309,7 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
-static int s_trail_pos_only;
+static _Thread_local int s_trail_pos_only;
 /* One trail point of the 686 Kill burst. Projectile.cs 52481-52540.
  * kind 0: three of SelectRandom(6, 55, 158), alpha 200, Red-Gold; kind 1:
  * two of SelectRandom(55), alpha 120; kind 2: one, alpha 80, velocity
@@ -2217,8 +2218,8 @@ static int plot_tile_area(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_tile_plot
      * duplicates kept (a point queued twice is plotted twice); the visited
      * set is a 128x128 window around the start. */
     enum { CAP = 8192, WIN = 128 };
-    static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
-    static uint8_t seen[WIN][WIN];
+    static _Thread_local int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
+    static _Thread_local uint8_t seen[WIN][WIN];
     int32_t ncur, nnxt = 0, k;
 
     if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)

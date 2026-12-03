@@ -1092,13 +1092,15 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
     return p->immune ? 0 : 1;
 }
 
-static float s_hurt_incoming_mul = 1.0f;
+/* Per-call Hurt arguments (set by the caller, reset after each call): per
+ * thread, so threads stepping different sims never share them. */
+static _Thread_local float s_hurt_incoming_mul = 1.0f;
 /* HurtModifiers.SourceDamage multiplicative part (CombinedHooks.cs 193). */
-static float s_hurt_source_mul = 1.0f;
+static _Thread_local float s_hurt_source_mul = 1.0f;
 /* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
  * Player.cs:31796, defense effectiveness 0.5. Reset after each call. */
-static int s_hurt_pvp = 0;
-static int32_t s_hurt_death_player = -1;
+static _Thread_local int s_hurt_pvp = 0;
+static _Thread_local int32_t s_hurt_death_player = -1;
 
 void tr_player_hurt_set_death_player(int32_t player_index)
 {
@@ -1109,8 +1111,8 @@ void tr_player_hurt_set_pvp(int pvp)
 {
     s_hurt_pvp = pvp;
 }
-static const tr_tick_npc_t *s_hurt_npc;
-static int32_t s_hurt_proj_type = -1;
+static _Thread_local const tr_tick_npc_t *s_hurt_npc;
+static _Thread_local int32_t s_hurt_proj_type = -1;
 
 static int allow_shimmer_dodge(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                int32_t cooldown_counter, int dodgeable)
@@ -1518,7 +1520,7 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                  * myPlayer. */
                 keep_w = it->width;
                 keep_h = it->height;
-                (void)tr_item_set_defaults(it, 0);
+                (void)tr_item_set_defaults(sim,it, 0);
                 it->width = keep_w;
                 it->height = keep_h;
                 it->player_index_the_item_is_reserved_for = sim->world.my_player;

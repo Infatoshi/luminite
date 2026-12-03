@@ -594,7 +594,7 @@ static int craft_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot, int
                                 "UNIMPLEMENTED CraftItem type=%d Main.cs:36415",
                                 (int)create_type);
     }
-    rc = tr_item_set_defaults(&crafted, create_type);
+    rc = tr_item_set_defaults(sim,&crafted, create_type);
     if (rc != TR_TICK_OK)
         return rc;
     crafted.stack = create_stack;

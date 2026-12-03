@@ -40,12 +40,14 @@ typedef struct {
     int32_t n;
 } wr_map_t;
 
-static wr_deq_t s_wire_list;
-static wr_deq_t s_wire_dir;
-static wr_map_t s_wire_skip;
-static wr_map_t s_to_process;
-static wr_map_t s_pixel;
-static tr_tick_vec2_t s_teleport_save[8];
+/* Per HitWire scratch (see tr_wiring_reset_process_state): per thread, so
+ * threads stepping different sims never share it. */
+static _Thread_local wr_deq_t s_wire_list;
+static _Thread_local wr_deq_t s_wire_dir;
+static _Thread_local wr_map_t s_wire_skip;
+static _Thread_local wr_map_t s_to_process;
+static _Thread_local wr_map_t s_pixel;
+static _Thread_local tr_tick_vec2_t s_teleport_save[8];
 
 static int wr_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
 {
@@ -2157,13 +2159,23 @@ static int wr_hit_wire(tr_tick_sim_t *sim, int wire_type)
 
 /* Logic gate queues (Wiring._LampsToCheck, _GatesNext, _GatesCurrent,
  * _GatesDone). They drain inside one LogicGatePass, so they are empty at
- * every tick boundary; the sim keeps their counts for the checkpoint. */
-static wr_deq_t s_lamps;
-static wr_deq_t s_gates_a;
-static wr_deq_t s_gates_b;
-static wr_deq_t *s_gates_next = &s_gates_a;
-static wr_deq_t *s_gates_cur = &s_gates_b;
-static wr_map_t s_gates_done;
+ * every tick boundary; the sim keeps their counts for the checkpoint.
+ * _GatesNext is s_gates[s_gates_next_i], _GatesCurrent the other one (the
+ * pass swaps them). Per thread, like the HitWire scratch above. */
+static _Thread_local wr_deq_t s_lamps;
+static _Thread_local wr_deq_t s_gates[2];
+static _Thread_local int s_gates_next_i;
+static _Thread_local wr_map_t s_gates_done;
+
+static wr_deq_t *gates_next(void)
+{
+    return &s_gates[s_gates_next_i];
+}
+
+static wr_deq_t *gates_cur(void)
+{
+    return &s_gates[1 - s_gates_next_i];
+}
 
 /* Wiring's queues, maps and teleport slots are per HitWire / LogicGatePass
  * scratch whose C# statics are empty between ticks; a sim load clears
@@ -2177,18 +2189,17 @@ void tr_wiring_reset_process_state(void)
     map_clear(&s_pixel);
     memset(s_teleport_save, 0, sizeof(s_teleport_save));
     deq_clear(&s_lamps);
-    deq_clear(&s_gates_a);
-    deq_clear(&s_gates_b);
-    s_gates_next = &s_gates_a;
-    s_gates_cur = &s_gates_b;
+    deq_clear(&s_gates[0]);
+    deq_clear(&s_gates[1]);
+    s_gates_next_i = 0;
     map_clear(&s_gates_done);
 }
 
 static void wr_sync_gate_counts(tr_tick_sim_t *sim)
 {
     sim->world.wiring_lamps_to_check = s_lamps.n;
-    sim->world.wiring_gates_next = s_gates_next->n;
-    sim->world.wiring_gates_current = s_gates_cur->n;
+    sim->world.wiring_gates_next = gates_next()->n;
+    sim->world.wiring_gates_current = gates_cur()->n;
 }
 
 static int wr_enqueue_lamp(tr_tick_sim_t *sim, int32_t x, int32_t y)
@@ -2279,7 +2290,7 @@ static int wr_check_logic_gate(tr_tick_sim_t *sim, int32_t lx, int32_t ly)
                 flag7 = 0;
             if (flag7) {
                 if (!value) {
-                    if (deq_push_back(s_gates_next, (int16_t)lx, (int16_t)i) != 0)
+                    if (deq_push_back(gates_next(), (int16_t)lx, (int16_t)i) != 0)
                         return WR_UNIMP(sim, 692, "_GatesNext overflow");
                     wr_sync_gate_counts(sim);
                     break;
@@ -2304,7 +2315,7 @@ static int wr_logic_gate_pass(tr_tick_sim_t *sim)
     wr_pt_t pt;
     int rc;
 
-    if (s_gates_cur->n != 0)
+    if (gates_cur()->n != 0)
         return TR_TICK_OK;
     map_clear(&s_gates_done);
     while (s_lamps.n > 0) {
@@ -2316,18 +2327,18 @@ static int wr_logic_gate_pass(tr_tick_sim_t *sim)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        while (s_gates_next->n > 0) {
-            wr_deq_t *tmp = s_gates_cur;
-            s_gates_cur = s_gates_next;
-            s_gates_next = tmp;
+        while (gates_next()->n > 0) {
+            wr_deq_t *cur;
+            s_gates_next_i = 1 - s_gates_next_i;
+            cur = gates_cur();
             wr_sync_gate_counts(sim);
-            while (s_gates_cur->n > 0) {
+            while (cur->n > 0) {
                 int32_t di;
-                if (wr_front(s_gates_cur, &pt) != 0)
+                if (wr_front(cur, &pt) != 0)
                     return WR_UNIMP(sim, 602, "_GatesCurrent Peek");
                 di = map_find(&s_gates_done, pt.x, pt.y);
                 if (di >= 0 && s_gates_done.val[di]) {
-                    (void)deq_pop_front(s_gates_cur, &pt);
+                    (void)deq_pop_front(cur, &pt);
                     wr_sync_gate_counts(sim);
                     continue;
                 }
@@ -2336,7 +2347,7 @@ static int wr_logic_gate_pass(tr_tick_sim_t *sim)
                 rc = wr_trip_wire(sim, pt.x, pt.y, 1, 1);
                 if (rc != TR_TICK_OK)
                     return rc;
-                (void)deq_pop_front(s_gates_cur, &pt);
+                (void)deq_pop_front(cur, &pt);
                 wr_sync_gate_counts(sim);
             }
         }
@@ -2815,7 +2826,7 @@ int tr_wiring_mass_wire_operation(tr_tick_sim_t *sim, int32_t psx, int32_t psy, 
                 if (master->inventory[s].stack <= 0) {
                     /* Item.SetDefaults() (Player.cs 7417), then Item.cs 48331-48334
                      * 's reservation for the local player. */
-                    TR_TRY(tr_item_set_defaults_in_place(&master->inventory[s], 0));
+                    TR_TRY(tr_item_set_defaults_in_place(sim,&master->inventory[s], 0));
                     master->inventory[s].player_index_the_item_is_reserved_for =
                         (sim->world.net_mode == 1 || sim->world.net_mode == 2)
                             ? 255 : sim->world.my_player;

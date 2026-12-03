@@ -138,8 +138,10 @@ __attribute__((weak)) int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim,
 
 /* Item.SetDefaults() for a consumed gem (door.c gem lock); item_new.c has
  * the strong definition in the tick build. */
-__attribute__((weak)) int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t type)
+__attribute__((weak)) int tr_item_set_defaults_in_place(tr_tick_sim_t *sim, tr_tick_item_t *it,
+                                                       uint32_t type)
 {
+    (void)sim;
     (void)it;
     (void)type;
     return TR_TICK_ERR_UNIMPLEMENTED;

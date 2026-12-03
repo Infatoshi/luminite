@@ -75,13 +75,13 @@ void tr_item_construct_new(tr_tick_item_t *it)
     it->eclipse_mothron_price = 625000;
 }
 
-int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id)
+int tr_item_set_defaults_in_place(tr_tick_sim_t *sim, tr_tick_item_t *it, uint32_t id)
 {
     /* Item.SetDefaults on an existing Item (Item.cs): ResetStats and the
      * per-type tables rewrite the stats, while the Entity motion fields and
      * the world-item timers it never assigns keep their values. */
     tr_tick_item_t keep = *it;
-    int rc = tr_item_apply_defaults(it, id);
+    int rc = tr_item_apply_defaults(sim, it, id);
     if (rc != TR_TICK_OK)
         return rc;
     it->direction = keep.direction;
@@ -119,20 +119,21 @@ int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id)
  * consumeAmmoOnFirstShotOnly / consumeAmmoOnLastShotOnly auto-properties.
  * The checkpoint does not save those properties (a restored item has them
  * false), so the port cannot tell such a fresh item from a restored one;
- * Player.IsAmmoFreeThisShot fails closed for these types instead. Reset by
- * tr_tick_sim_load. */
-static uint8_t s_ammo_prop_fresh[TR_ITEM_DEFAULTS_COUNT];
-
-void tr_item_ammo_prop_fresh_reset(void)
+ * Player.IsAmmoFreeThisShot fails closed for these types instead. The table
+ * lives in the sim (tr_tick_sim_t.ammo_prop_fresh), not in a process global,
+ * because it is per world: sims stepped on one thread or many must not share
+ * it. Reset by tr_tick_sim_load. */
+void tr_item_ammo_prop_fresh_reset(tr_tick_sim_t *sim)
 {
-    memset(s_ammo_prop_fresh, 0, sizeof(s_ammo_prop_fresh));
+    if (sim)
+        memset(sim->ammo_prop_fresh, 0, sizeof(sim->ammo_prop_fresh));
 }
 
-int tr_item_ammo_prop_fresh(int32_t type)
+int tr_item_ammo_prop_fresh(const tr_tick_sim_t *sim, int32_t type)
 {
-    if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
+    if (!sim || type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
         return 0;
-    return s_ammo_prop_fresh[type];
+    return sim->ammo_prop_fresh[type];
 }
 
 static int32_t item_hair_dye(uint32_t id)
@@ -153,12 +154,12 @@ static int32_t item_hair_dye(uint32_t id)
     return tr_item_defaults_hair_dye(id);
 }
 
-int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
+int tr_item_apply_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, uint32_t id)
 {
-    if (id < TR_ITEM_DEFAULTS_COUNT
+    if (sim && id < TR_ITEM_DEFAULTS_COUNT
         && (tr_item_defaults_consume_ammo_on_first_shot_only(id)
             || tr_item_defaults_consume_ammo_on_last_shot_only(id)))
-        s_ammo_prop_fresh[id] = 1;
+        sim->ammo_prop_fresh[id] = 1;
     /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */
     memset(it, 0, sizeof(*it));
     it->active = tr_item_defaults_active(id) ? 1 : 0;
@@ -371,13 +372,13 @@ static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup,
     return TR_TICK_OK;
 }
 
-int tr_item_set_defaults(tr_tick_item_t *it, int32_t type)
+int tr_item_set_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, int32_t type)
 {
     if (!it)
         return TR_TICK_ERR_ARG;
     if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
         return TR_TICK_ERR_ARG;
-    return tr_item_apply_defaults(it, (uint32_t)type);
+    return tr_item_apply_defaults(sim, it, (uint32_t)type);
 }
 
 /* Item.netDefaults Item.cs 1686-1839: SetDefaults for netID -1 .. -48. */
@@ -388,7 +389,7 @@ static const int16_t k_net_id_types[48] = {
     3491, 3490, 3489, 3488, 3487, 3486, 3485, 3484, 3483, 3482, 3481, 3480
 };
 
-int tr_item_net_defaults(tr_tick_item_t *it, int32_t type)
+int tr_item_net_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, int32_t type)
 {
     if (!it)
         return TR_TICK_ERR_ARG;
@@ -400,7 +401,7 @@ int tr_item_net_defaults(tr_tick_item_t *it, int32_t type)
         }
         type = k_net_id_types[-type - 1];
     }
-    return tr_item_set_defaults(it, type);
+    return tr_item_set_defaults(sim, it, type);
 }
 
 static int new_item_inner(tr_tick_sim_t *sim, int32_t x, int32_t y,
@@ -489,7 +490,7 @@ static int new_item_inner(tr_tick_sim_t *sim, int32_t x, int32_t y,
         /* Item.cs 50536: Type = itemToClone.type undoes the season swaps. */
         type = clone->type;
     } else {
-        tr_item_apply_defaults(it, (uint32_t)type);
+        tr_item_apply_defaults(sim, it, (uint32_t)type);
         /* Item.Prefix Item.cs 50542. Owned by prefix.c. */
         {
             int prc = tr_item_prefix(sim, it, pfix);

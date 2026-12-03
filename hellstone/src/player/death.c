@@ -830,7 +830,7 @@ static void item_set_defaults_zero(tr_tick_sim_t *sim, tr_tick_item_t *it)
      * keeps width and height; netMode 0 reserves for myPlayer. */
     int32_t keep_w = it->width;
     int32_t keep_h = it->height;
-    (void)tr_item_set_defaults(it, 0);
+    (void)tr_item_set_defaults(sim,it, 0);
     it->width = keep_w;
     it->height = keep_h;
     it->player_index_the_item_is_reserved_for = sim->world.my_player;
@@ -923,7 +923,7 @@ static int drop_items(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
 
     for (k = 0; k < 3; k++) {
         tr_item_construct_new(&start[k]);
-        rc = tr_item_set_defaults(&start[k], k_start[k]);
+        rc = tr_item_set_defaults(sim,&start[k], k_start[k]);
         if (rc == TR_TICK_OK)
             rc = tr_item_prefix(sim, &start[k], -1);
         if (rc != TR_TICK_OK)
@@ -1063,7 +1063,7 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         if (!trash || trash->kind != TR_CK_KIND_OBJECT)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED KillMe trashItem Player.cs:32079");
-        rc = tr_item_set_defaults(&cleared, 0);
+        rc = tr_item_set_defaults(sim,&cleared, 0);
         if (rc != TR_TICK_OK)
             return rc;
         /* Item.SetDefaults Item.cs:48332: netMode 0 uses Main.myPlayer. */
@@ -1128,7 +1128,7 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "UNIMPLEMENTED KillMe large gem netID %d Player.cs:32085",
                                             (int)src->net_id);
-                rc = tr_item_set_defaults_in_place(it, (uint32_t)src->net_id);
+                rc = tr_item_set_defaults_in_place(sim,it, (uint32_t)src->net_id);
                 if (rc == TR_TICK_OK)
                     rc = tr_item_prefix(sim, it, src->prefix);
                 if (rc != TR_TICK_OK)
@@ -1145,7 +1145,7 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
                  * width and height; netMode 0 reserves for myPlayer. */
                 int32_t keep_w = src->width;
                 int32_t keep_h = src->height;
-                rc = tr_item_set_defaults(src, 0);
+                rc = tr_item_set_defaults(sim,src, 0);
                 if (rc != TR_TICK_OK)
                     return rc;
                 src->width = keep_w;

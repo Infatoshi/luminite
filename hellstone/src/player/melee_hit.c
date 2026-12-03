@@ -48,7 +48,7 @@ static int item_type_ok(int32_t type)
 
 /* Slot the last NewDust here returned; 6000 (the shared dummy) after an
  * off-screen-only site. */
-static int32_t s_dust_cur = 6000;
+static _Thread_local int32_t s_dust_cur = 6000;
 
 static int dust_dummy_slot(tr_tick_sim_t *sim, tr_tick_dust_t **slot_out)
 {

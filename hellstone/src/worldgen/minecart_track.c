@@ -3,6 +3,7 @@
 
 #include "terraria/worldgen_minecart.h"
 
+#include <pthread.h>
 #include <string.h>
 
 #include "terraria/tables/tile_sets.h"
@@ -13,9 +14,9 @@
 
 enum { TR_MINECART_FRAMES = 36, TR_MINECART_LOOKUPS = 64 };
 
-/* Minecart.Initialize tables: built once from constants (g_inited), then
- * read only; identical in every run. */
-static int g_inited;
+/* Minecart.Initialize tables: built once from constants under g_once
+ * (thread-safe), then read only; identical in every run. */
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 static int g_left[TR_MINECART_FRAMES];
 static int g_right[TR_MINECART_FRAMES];
 static int g_track_type[TR_MINECART_FRAMES];
@@ -26,7 +27,7 @@ static int16_t g_first_pressure;
 static int16_t g_first_left_boost;
 static int16_t g_first_right_boost;
 
-void tr_worldgen_minecart_init(void)
+static void minecart_build(void)
 {
     int num;
     int num23;
@@ -40,8 +41,6 @@ void tr_worldgen_minecart_init(void)
     int num31;
     int array3[TR_MINECART_FRAMES];
 
-    if (g_inited)
-        return;
     memset(g_left, 0, sizeof(g_left));
     memset(g_right, 0, sizeof(g_right));
     memset(g_track_type, 0, sizeof(g_track_type));
@@ -252,7 +251,11 @@ void tr_worldgen_minecart_init(void)
             break;
         }
     }
-    g_inited = 1;
+}
+
+void tr_worldgen_minecart_init(void)
+{
+    pthread_once(&g_once, minecart_build);
 }
 
 /* Minecart.PlaceTrack Minecart.cs 1313-1332 */

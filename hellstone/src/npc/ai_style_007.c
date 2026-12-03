@@ -1723,7 +1723,7 @@ static int state_pause(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *
                 (int32_t)tile_type_at(&sim->ck->world, x, y)))
             npc->ai[1] = 0.0f;
         else
-            tr_sitting_add_npc(x, y);
+            tr_sitting_add_npc(sim, x, y);
     }
     if (npc->ai[1] <= 0.0f) {
         npc->ai[0] = 0.0f;

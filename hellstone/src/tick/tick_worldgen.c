@@ -41,15 +41,16 @@
 #include <math.h>
 #include <string.h>
 
-static tr_worldgen_sim_t s_wg;
-/* Process-wide by design: the worldgen view of one sim, rebuilt by every
+/* Per thread: the worldgen view of one sim, rebuilt by every
  * tr_tick_wg_attach and dropped by tr_tick_wg_detach around each call, so
- * nothing carries from one sim or call to the next. Its liquid lists are
- * the sim's own (sim->liquid_state), updated in place as Liquid.cs updates
+ * nothing carries from one sim or call to the next (and threads stepping
+ * different sims each attach their own). Its liquid lists are the sim's
+ * own (sim->liquid_state), updated in place as Liquid.cs updates
  * Main.liquid and Main.liquidBuffer. */
-static tr_tick_sim_t *s_tick;
-static int s_attached;
-static tr_tick_checkpoint_t *s_dirty_ck;
+static _Thread_local tr_worldgen_sim_t s_wg;
+static _Thread_local tr_tick_sim_t *s_tick;
+static _Thread_local int s_attached;
+static _Thread_local tr_tick_checkpoint_t *s_dirty_ck;
 
 /* Bindings nest: tr_tick_run_in_world binds for the whole tick, and the
  * world updaters that bind around their own writes (meteor, hardmode,
@@ -58,9 +59,9 @@ static tr_tick_checkpoint_t *s_dirty_ck;
  * outside those updaters (wiring from a player's lever, for one), so the
  * cached chunk digests and the state log went stale. */
 enum { TR_DIRTY_STACK = 16 };
-/* Process-wide by design: part of the tr_tick_wg_attach bracket above. */
-static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
-static int s_dirty_depth;
+/* Per thread: part of the tr_tick_wg_attach bracket above. */
+static _Thread_local tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
+static _Thread_local int s_dirty_depth;
 
 void tr_tick_dirty_bind(tr_tick_sim_t *sim)
 {
@@ -1837,7 +1838,7 @@ static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j)
                                         "unimplemented KillTile 334 rack netID %d WorldGen.cs:46313",
                                         (int)num10);
             tr_item_construct_new(&item);
-            rc = tr_item_net_defaults(&item, num10);
+            rc = tr_item_net_defaults(sim,&item, num10);
             if (rc != TR_TICK_OK)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "KillTile 334 rack netDefaults %d Item.cs:1686", (int)num10);

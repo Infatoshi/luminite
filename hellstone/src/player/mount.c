@@ -38,6 +38,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -883,7 +884,7 @@ static int do_spawn_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static const char *k_md_names[61] = {
+static const char *const k_md_names[61] = {
     "Minecart", "MinecartDirectional", "MinecartUpgradeAcceleration",
     "MinecartUpgradeDashSpeed", "MinecartUpgradeJumpHeight",
     "MinecartUpgradeJumpSpeed", "MinecartUpgradeRunSpeed",
@@ -907,14 +908,17 @@ static const char k_deleg_type[] = "Terraria.Mount+MountDelegatesData";
 static const char k_vec3_type[] = "Microsoft.Xna.Framework.Vector3";
 static const char k_i32arr_type[] =
     "System.Int32[], System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e";
-static const char *k_vec3_names[3] = { "X", "Y", "Z" };
+static const char *const k_vec3_names[3] = { "X", "Y", "Z" };
 
+/* Mount.MountData value templates, built once from static data under
+ * k_md_once (thread-safe) and never written after: every sim's mount
+ * _data tree value points at the row for its type, read-only. */
 static tr_ck_value_t k_md_fields[TR_MOUNT_COUNT][61];
 static tr_ck_value_t k_md_light[TR_MOUNT_COUNT][3];
 static tr_ck_value_t k_md_yoff_items[TR_MOUNT_COUNT][TR_MOUNT_YOFF_MAX];
 static int32_t k_md_yoff_len[TR_MOUNT_COUNT];
 static tr_ck_value_t k_md_deleg;
-static int k_md_inited;
+static pthread_once_t k_md_once = PTHREAD_ONCE_INIT;
 
 static void ck_bool(tr_ck_value_t *v, int b)
 {
@@ -937,14 +941,11 @@ static void ck_f32(tr_ck_value_t *v, float x)
     v->u.f32 = x;
 }
 
-static void init_mount_data_templates(void)
+static void build_mount_data_templates(void)
 {
     int t;
     int i;
 
-    if (k_md_inited)
-        return;
-    k_md_inited = 1;
     memset(&k_md_deleg, 0, sizeof(k_md_deleg));
     k_md_deleg.kind = TR_CK_KIND_OBJECT;
     k_md_deleg.n = 0;
@@ -1005,7 +1006,7 @@ static void init_mount_data_templates(void)
         f[38].n = 3;
         f[38].u.object.type_name = k_vec3_type;
         f[38].u.object.type_len = (int32_t)(sizeof(k_vec3_type) - 1);
-        f[38].u.object.names = k_vec3_names;
+        f[38].u.object.names = (const char **)k_vec3_names;
         f[38].u.object.fields = k_md_light[t];
         ck_i32(&f[39], d->player_head_offset);
         ck_i32(&f[40], 0);
@@ -1037,6 +1038,11 @@ static void init_mount_data_templates(void)
         ck_i32(&f[59], d->x_offset);
         ck_i32(&f[60], d->y_offset);
     }
+}
+
+static void init_mount_data_templates(void)
+{
+    pthread_once(&k_md_once, build_mount_data_templates);
 }
 
 static tr_ck_value_t *find_mount_field(tr_tick_sim_t *sim, int32_t who,
@@ -1081,7 +1087,7 @@ static void install_mount_data(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     dst->n = 61;
     dst->u.object.type_name = k_md_type;
     dst->u.object.type_len = (int32_t)(sizeof(k_md_type) - 1);
-    dst->u.object.names = k_md_names;
+    dst->u.object.names = (const char **)k_md_names;
     dst->u.object.fields = k_md_fields[type];
 }
 

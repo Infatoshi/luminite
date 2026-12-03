@@ -450,7 +450,7 @@ int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32
 void tr_player_sit_up(tr_tick_player_t *p);
 int tr_player_within_snapping_range(const tr_tick_player_t *p, int32_t x, int32_t y,
                                     int32_t dist);
-void tr_sitting_clear_player_anchors(void);
+void tr_sitting_clear_player_anchors(tr_tick_sim_t *sim);
 /* PlayerSleepingHelper (src/player/sitting.c). */
 void tr_player_stop_sleeping(tr_tick_player_t *p);
 void tr_player_stop_vanity_actions(tr_tick_player_t *p);
@@ -502,8 +502,8 @@ int tr_particle_flames(tr_tick_sim_t *sim, float px, float py, int32_t one_in);
 /* DelegateMethods.Minecart.SpawnFartCloud (src/player/minecart.c). */
 int tr_minecart_spawn_fart_cloud(tr_tick_sim_t *sim, tr_tick_player_t *p, float px, float py,
                                  int32_t w, int32_t h, int use_delay);
-void tr_sitting_clear_npc_anchors(void);
-void tr_sitting_add_npc(int32_t x, int32_t y);
+void tr_sitting_clear_npc_anchors(tr_tick_sim_t *sim);
+void tr_sitting_add_npc(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t *p);

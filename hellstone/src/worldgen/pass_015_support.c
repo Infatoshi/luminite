@@ -245,13 +245,14 @@ static const uint8_t k_tile_moss[693] = {
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
 
-/* WorldGen statics used by TileFrame merge overlay. */
-static bool g_merge_up;
-static bool g_merge_down;
-static bool g_merge_left;
-static bool g_merge_right;
-static int32_t g_tile_reframe_count;
-static bool g_no_liquid_check;
+/* WorldGen statics used by TileFrame merge overlay. Per-call scratch (reset
+ * by tr_worldgen_pass_015_reset_process_state), per thread. */
+static _Thread_local bool g_merge_up;
+static _Thread_local bool g_merge_down;
+static _Thread_local bool g_merge_left;
+static _Thread_local bool g_merge_right;
+static _Thread_local int32_t g_tile_reframe_count;
+static _Thread_local bool g_no_liquid_check;
 
 static int require_sim(const tr_worldgen_sim_t *sim)
 {
@@ -2468,7 +2469,7 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* Set by the tick's KillTile when it already made this tile's dust ahead
  * of DropBait/DropItems (WorldGen.cs 46377 before 46521); consumed by the
  * next kill_tile_basic. */
-static int g_kill_dust_done;
+static _Thread_local int g_kill_dust_done;
 
 void tr_worldgen_kill_dust_done(void)
 {
@@ -2493,7 +2494,7 @@ static int tile_dust_one(tr_worldgen_sim_t *sim, int32_t x, int32_t y, size_t id
 
 /* WorldGen.cs 46171-46194 AttemptFossilShattering. fossilBreak is a
  * reentrancy guard, not checkpoint leftover. */
-static int g_fossil_break;
+static _Thread_local int g_fossil_break;
 
 static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
                                     int32_t j, int fail)

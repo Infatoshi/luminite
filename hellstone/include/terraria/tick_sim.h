@@ -14,10 +14,20 @@
 #include "terraria/client_frame.h"
 #include "terraria/light.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/item_defaults.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/worldgen_sim.h"
 
 #include "../../src/tick/tick_sim_layout.inc"
+
+/* AnchoredEntitiesCollection (GameContent/AnchoredEntitiesCollection.cs):
+ * the sittingManager / sleepingManager anchors (src/player/sitting.c). */
+enum { TR_TICK_SIT_ANCHOR_CAP = 512 };
+typedef struct {
+    int32_t n;
+    int32_t x[TR_TICK_SIT_ANCHOR_CAP];
+    int32_t y[TR_TICK_SIT_ANCHOR_CAP];
+} tr_tick_anchor_list_t;
 
 /* Main.dust slots 0..6000 (Main.maxDust + 1). */
 #define TR_TICK_DUST_CUSTOM_N 6001
@@ -593,9 +603,25 @@ typedef struct tr_tick_sim {
     /* Whether the last GrowTree / GrowPalmTree / TryGrowingTreeByType grew a
      * tree (AttemptToGrowTreeFromSapling's flag; WorldGen.cs 53801). */
     int32_t tree_grown;
+    /* Main.sittingManager / Main.sleepingManager anchors. Player anchors
+     * are cleared at the player loop (Main.cs 15234-15236), NPC anchors at
+     * the NPC loop, so a player reads the previous tick's NPC anchors: sim
+     * state, kept here (not in a static) so sims stepped on one thread or
+     * on many never see each other's anchors. */
+    tr_tick_anchor_list_t sit_players;
+    tr_tick_anchor_list_t sit_npcs;
+    tr_tick_anchor_list_t sit_sleepers;
+    /* Item types SetDefaults'd during the run that carry the TML
+     * consumeAmmoOnFirstShotOnly / consumeAmmoOnLastShotOnly properties
+     * (src/item/item_new.c tr_item_ammo_prop_fresh); zero at load. */
+    uint8_t ammo_prop_fresh[TR_ITEM_DEFAULTS_COUNT];
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];
+    /* NULL (the default): pools are calloc'd. Set (before load) to carve
+     * pools from this arena instead, so a sim, its checkpoint and its pools
+     * share one memory image (tests/tick_mt_bench.c clones such images). */
+    tr_ck_arena_t *pool_arena;
     /* Large arrays, last. The GPU env on branch gpu (FP_SIM_SHARED) kept
      * everything up to the end of players[0] per env and mapped the 2 MB
      * pieces after it to one copy shared by all envs: the empty player
@@ -649,7 +675,9 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
  * fail closed. Blocks persist across tr_tick_sim_load (a reload rebuilds
  * the tree and rewrites them). tr_tick_sim_free_pools frees every block;
  * call it before tr_tick_sim_init or memset reuses or discards a sim that
- * may have pools. Ids by owner, so lanes never collide:
+ * may have pools. With sim->pool_arena set, blocks come zeroed from that
+ * arena and free_pools only forgets them. Ids by owner, so lanes never
+ * collide:
  *   0-7 harness2, 8-23 world, 24-39 npc-combat (and critters),
  *   40-55 player-full, 56-63 client-world. */
 enum { TR_TICK_SIM_POOL_IDS = 64 };

@@ -22,48 +22,47 @@
 #include <math.h>
 #include <string.h>
 
-enum { SIT_ANCHOR_CAP = 512 };
+enum { SIT_ANCHOR_CAP = TR_TICK_SIT_ANCHOR_CAP };
 
-static struct {
-    int32_t n;
-    int32_t x[SIT_ANCHOR_CAP];
-    int32_t y[SIT_ANCHOR_CAP];
-} s_players, s_npcs, s_sleepers;
+/* The anchors live in the sim (sit_players, sit_npcs, sit_sleepers). */
 
-void tr_sitting_clear_player_anchors(void)
+void tr_sitting_clear_player_anchors(tr_tick_sim_t *sim)
 {
     /* Main.cs 15234-15236: sleepingManager and sittingManager player
      * anchors (no NPC sleeps). */
-    s_players.n = 0;
-    s_sleepers.n = 0;
+    sim->sit_players.n = 0;
+    sim->sit_sleepers.n = 0;
 }
 
-void tr_sitting_clear_npc_anchors(void)
+void tr_sitting_clear_npc_anchors(tr_tick_sim_t *sim)
 {
-    s_npcs.n = 0;
+    sim->sit_npcs.n = 0;
 }
 
-void tr_sitting_add_npc(int32_t x, int32_t y)
+void tr_sitting_add_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* AnchoredEntitiesCollection.AddNPC. */
-    if (s_npcs.n < SIT_ANCHOR_CAP) {
-        s_npcs.x[s_npcs.n] = x;
-        s_npcs.y[s_npcs.n] = y;
-        s_npcs.n++;
+    tr_tick_anchor_list_t *a = &sim->sit_npcs;
+    if (a->n < SIT_ANCHOR_CAP) {
+        a->x[a->n] = x;
+        a->y[a->n] = y;
+        a->n++;
     }
 }
 
-static int32_t entities_in_coords(int32_t x, int32_t y)
+static int32_t entities_in_coords(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* AnchoredEntitiesCollection.GetEntitiesInCoords. */
+    const tr_tick_anchor_list_t *npcs = &sim->sit_npcs;
+    const tr_tick_anchor_list_t *players = &sim->sit_players;
     int32_t num = 0;
     int32_t i;
 
-    for (i = 0; i < s_npcs.n; i++)
-        if (s_npcs.x[i] == x && s_npcs.y[i] == y)
+    for (i = 0; i < npcs->n; i++)
+        if (npcs->x[i] == x && npcs->y[i] == y)
             num++;
-    for (i = 0; i < s_players.n; i++)
-        if (s_players.x[i] == x && s_players.y[i] == y)
+    for (i = 0; i < players->n; i++)
+        if (players->x[i] == x && players->y[i] == y)
             num++;
     return num;
 }
@@ -71,12 +70,13 @@ static int32_t entities_in_coords(int32_t x, int32_t y)
 static int add_player(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
 {
     /* AddPlayerAndGetItsStackedIndexInCoords. */
-    *index = entities_in_coords(x, y);
-    if (s_players.n >= SIT_ANCHOR_CAP)
+    tr_tick_anchor_list_t *a = &sim->sit_players;
+    *index = entities_in_coords(sim, x, y);
+    if (a->n >= SIT_ANCHOR_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "sittingManager anchor cap");
-    s_players.x[s_players.n] = x;
-    s_players.y[s_players.n] = y;
-    s_players.n++;
+    a->x[a->n] = x;
+    a->y[a->n] = y;
+    a->n++;
     return TR_TICK_OK;
 }
 
@@ -378,7 +378,7 @@ int tr_player_sit_down(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x, int32
     by = p->position.y + (float)p->height;
     if (!can_snap_to_position(sim, p, sx - bx, sy - by))
         return TR_TICK_OK;
-    if (entities_in_coords(to_tile(sx), to_tile(sy - 2.0f)) >= 2)
+    if (entities_in_coords(sim, to_tile(sx), to_tile(sy - 2.0f)) >= 2)
         return TR_TICK_OK;
     if (p->sitting.is_sitting && bx == sx && by == sy) {
         tr_player_sit_up(p);
@@ -442,7 +442,7 @@ int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot)
     if (p->control_left || p->control_right || p->control_up || p->control_down
         || p->control_jump || p->pulley || p->mount.active || dir != p->direction)
         tr_player_sit_up(p);
-    if (entities_in_coords(cx, cy) >= 2)
+    if (entities_in_coords(sim, cx, cy) >= 2)
         tr_player_sit_up(p);
     if (p->sitting.is_sitting) {
         p->sitting.offset_for_seat.x = ox;
@@ -455,26 +455,28 @@ int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot)
 
 /* ---- PlayerSleepingHelper (GameContent/PlayerSleepingHelper.cs) -------- */
 
-static int32_t sleepers_in_coords(int32_t x, int32_t y)
+static int32_t sleepers_in_coords(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     /* sleepingManager.GetNextPlayerStackIndexInCoords: players only. */
+    const tr_tick_anchor_list_t *a = &sim->sit_sleepers;
     int32_t num = 0;
     int32_t i;
 
-    for (i = 0; i < s_sleepers.n; i++)
-        if (s_sleepers.x[i] == x && s_sleepers.y[i] == y)
+    for (i = 0; i < a->n; i++)
+        if (a->x[i] == x && a->y[i] == y)
             num++;
     return num;
 }
 
 static int add_sleeper(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *index)
 {
-    *index = sleepers_in_coords(x, y);
-    if (s_sleepers.n >= SIT_ANCHOR_CAP)
+    tr_tick_anchor_list_t *a = &sim->sit_sleepers;
+    *index = sleepers_in_coords(sim, x, y);
+    if (a->n >= SIT_ANCHOR_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "sleepingManager anchor cap");
-    s_sleepers.x[s_sleepers.n] = x;
-    s_sleepers.y[s_sleepers.n] = y;
-    s_sleepers.n++;
+    a->x[a->n] = x;
+    a->y[a->n] = y;
+    a->n++;
     return TR_TICK_OK;
 }
 
@@ -580,7 +582,7 @@ int tr_player_start_sleeping(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     by = p->position.y + (float)p->height;
     ok = can_snap_to_position(sim, p, ax - bx, ay - by);
     if (ok)
-        ok = sleepers_in_coords(to_tile(ax), to_tile(ay - 2.0f)) < 2;
+        ok = sleepers_in_coords(sim, to_tile(ax), to_tile(ay - 2.0f)) < 2;
     if (!ok)
         return TR_TICK_OK;
     if (p->sleeping.is_sleeping && bx == ax && by == ay) {
@@ -695,7 +697,7 @@ int tr_player_update_sleeping_state(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (flag)
         tr_player_stop_sleeping(p);
-    if (sleepers_in_coords(cx, cy) >= 2)
+    if (sleepers_in_coords(sim, cx, cy) >= 2)
         tr_player_stop_sleeping(p);
     if (p->sleeping.is_sleeping) {
         p->sleeping.visual_offset_of_bed_base.x = vx;

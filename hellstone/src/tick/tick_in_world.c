@@ -289,7 +289,7 @@ static int run_in_world(tr_tick_sim_t *sim)
 
     /* Main.cs 15236: sittingManager.ClearPlayerAnchors (sitting.c). The
      * sleepingManager feeds drawing only. */
-    tr_sitting_clear_player_anchors();
+    tr_sitting_clear_player_anchors(sim);
 
     /* Main.cs 14872-14875: LucyAxeMessage.UpdateMessageCooldowns runs in
      * Main.DoUpdate just before DoUpdateInWorld (the tape oracle calls it
@@ -538,7 +538,7 @@ static int run_in_world(tr_tick_sim_t *sim)
         sim->world.npc_brain_of_gravity = -1;
 
     /* Main.cs 15299: sittingManager.ClearNPCAnchors. */
-    tr_sitting_clear_npc_anchors();
+    tr_sitting_clear_npc_anchors(sim);
     tprof_begin(TPROF_NPC);
     rc = run_npc_slots(sim);
     tprof_end(TPROF_NPC);

@@ -9586,7 +9586,7 @@ static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t
  * 10209-10308, 10575. */
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
-static float s_damage_num = 1.0f;
+static _Thread_local float s_damage_num = 1.0f;
 
 static float damage_num(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
@@ -10618,7 +10618,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 tr_tick_player_t *me = &sim->players[sim->world.my_player];
 
                 if (!(me->ghost_dmg > 1500.0f)) {
-                    static int32_t gh_list[200];
+                    int32_t gh_list[200];
                     int32_t num4 = 0, num5 = 0, k;
                     tr_collision_query_t gcq;
 

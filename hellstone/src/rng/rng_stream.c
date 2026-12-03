@@ -1,5 +1,6 @@
 #include "terraria/rng_stream.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +8,10 @@
 #define TR_RNG_FNV_OFFSET UINT64_C(14695981039346656037)
 #define TR_RNG_FNV_PRIME  UINT64_C(1099511628211)
 
-static uint32_t g_call_seq;
+/* The order of recorded calls across a sim's streams (reset by
+ * tr_rng_seq_reset): per thread, so threads stepping different sims each
+ * count their own. */
+static _Thread_local uint32_t g_call_seq;
 
 static void fnv_u8(uint64_t *h, uint8_t v)
 {
@@ -37,16 +41,19 @@ static uint64_t f64_bits(double x)
 }
 
 /* Process-wide by design: RNG call-trace debug config from the
- * environment (read once). */
-static int g_detail_inited;
+ * environment, written once under g_detail_once (detail_init_once) and
+ * read only after detail_enabled() has passed through pthread_once in the
+ * reading thread. The scope stack is per thread. */
+static pthread_once_t g_detail_once = PTHREAD_ONCE_INIT;
 static int g_detail_on;
 static uint64_t g_detail_lo;
 static uint64_t g_detail_hi;
 static FILE *g_detail_fp;
-static const char *g_scope_stack[32];
-static int g_scope_n;
+static _Thread_local int t_detail_known;
+static _Thread_local const char *g_scope_stack[32];
+static _Thread_local int g_scope_n;
 
-static void detail_init(void)
+static void detail_init_once(void)
 {
     const char *env;
     const char *comma;
@@ -55,9 +62,6 @@ static void detail_init(void)
     unsigned long long lo;
     unsigned long long hi;
 
-    if (g_detail_inited)
-        return;
-    g_detail_inited = 1;
     env = getenv("TR_WG_RNG_DETAIL");
     if (env == NULL || env[0] == 0)
         return;
@@ -79,6 +83,17 @@ static void detail_init(void)
     g_detail_lo = (uint64_t)lo;
     g_detail_hi = (uint64_t)hi;
     g_detail_on = 1;
+}
+
+/* Whether the detail log is on; the first call in each thread synchronizes
+ * with the one-time init, later calls cost one thread-local load. */
+static inline int detail_enabled(void)
+{
+    if (!t_detail_known) {
+        pthread_once(&g_detail_once, detail_init_once);
+        t_detail_known = 1;
+    }
+    return g_detail_on;
 }
 
 static const char *op_method(uint8_t op)
@@ -107,7 +122,7 @@ static void write_detail(const tr_rng_stream_t *s, uint8_t op, int32_t arg0,
     uint64_t draw_lo;
     const char *scope;
 
-    if (!g_detail_on || s->stream_id != (uint8_t)TR_RNG_STREAM_GEN || draws == 0)
+    if (!detail_enabled() || s->stream_id != (uint8_t)TR_RNG_STREAM_GEN || draws == 0)
         return;
     draw_hi = s->draw_count;
     draw_lo = draw_hi >= draws ? draw_hi - draws + 1u : 0u;
@@ -126,8 +141,7 @@ static void write_detail(const tr_rng_stream_t *s, uint8_t op, int32_t arg0,
 
 void tr_wg_rng_scope_push(const char *name)
 {
-    detail_init();
-    if (!g_detail_on)
+    if (!detail_enabled())
         return;
     if (g_scope_n < 32)
         g_scope_stack[g_scope_n++] = name != NULL ? name : "";
@@ -135,7 +149,7 @@ void tr_wg_rng_scope_push(const char *name)
 
 void tr_wg_rng_scope_pop(void)
 {
-    if (!g_detail_on)
+    if (!detail_enabled())
         return;
     if (g_scope_n > 0)
         g_scope_n--;
@@ -151,7 +165,7 @@ static inline void record_call(tr_rng_stream_t *s, uint32_t site, uint8_t op,
                                int32_t arg0, int32_t arg1, int32_t result_i32,
                                uint64_t result_bits, uint64_t draws)
 {
-    if (!s->verify && g_detail_inited && !g_detail_on)
+    if (!s->verify && t_detail_known && !g_detail_on)
         return;
     record_call_slow(s, site, op, arg0, arg1, result_i32, result_bits, draws);
 }
@@ -160,7 +174,6 @@ static void record_call_slow(tr_rng_stream_t *s, uint32_t site, uint8_t op,
                              int32_t arg0, int32_t arg1, int32_t result_i32,
                              uint64_t result_bits, uint64_t draws)
 {
-    detail_init();
     write_detail(s, op, arg0, arg1, result_i32, result_bits, draws);
     if (!s->verify)
         return;

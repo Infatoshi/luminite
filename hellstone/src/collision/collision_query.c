@@ -80,7 +80,7 @@ static int tile_index(const tr_collision_query_t *cq, int32_t x, int32_t y,
 }
 
 /* Per-call: set at the start of each query, read only inside it. */
-static const tr_collision_query_t *s_cq;
+static _Thread_local const tr_collision_query_t *s_cq;
 
 static int tbl_solid(int32_t type, int *threw)
 {

@@ -1695,7 +1695,7 @@ static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                       int32_t i, int32_t j, int reset_frame);
 
 /* WorldGen.cs tileReframeCount. Shared across nested TileFrame. */
-static int32_t s_tile_reframe_count;
+static _Thread_local int32_t s_tile_reframe_count;
 
 /* WorldGen.tileReframeCount recursion depth; cleared on sim load. */
 void tr_worldgen_tile_core_reset_process_state(void)

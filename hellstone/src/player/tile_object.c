@@ -941,11 +941,11 @@ static const char k_te_dummy[] = "Terraria.GameContent.Tile_Entities.TETrainingD
 static const char k_te_logic[] = "Terraria.GameContent.Tile_Entities.TELogicSensor";
 static const char k_te_logic_enum[] =
     "Terraria.GameContent.Tile_Entities.TELogicSensor+LogicCheckType, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null";
-static const char *k_te_dummy_names[4] = { "ID", "Position", "type", "npc" };
-static const char *k_te_item_names[4] = { "ID", "Position", "type", "item" };
-static const char *k_te_doll_names[6] = { "ID", "Position", "type", "_dollPlayer", "_dyes",
-                                          "_items" };
-static const char *k_te_pylon_names[3] = { "ID", "Position", "type" };
+static const char *const k_te_dummy_names[4] = { "ID", "Position", "type", "npc" };
+static const char *const k_te_item_names[4] = { "ID", "Position", "type", "item" };
+static const char *const k_te_doll_names[6] = { "ID", "Position", "type", "_dollPlayer",
+                                                "_dyes", "_items" };
+static const char *const k_te_pylon_names[3] = { "ID", "Position", "type" };
 static const struct { int hook; const char *name; } k_te_kinds[] = {
     { HOOK_ITEM_FRAME, "Terraria.GameContent.Tile_Entities.TEItemFrame" },
     { HOOK_WEAPONS_RACK, "Terraria.GameContent.Tile_Entities.TEWeaponsRack" },
@@ -954,8 +954,8 @@ static const struct { int hook; const char *name; } k_te_kinds[] = {
     { HOOK_DISPLAY_DOLL, "Terraria.GameContent.Tile_Entities.TEDisplayDoll" },
     { HOOK_PYLON, "Terraria.GameContent.Tile_Entities.TETeleportationPylon" },
 };
-static const char *k_te_logic_names[6] = { "ID", "Position", "type", "CountedData", "On",
-                                           "logicCheck" };
+static const char *const k_te_logic_names[6] = { "ID", "Position", "type", "CountedData",
+                                                 "On", "logicCheck" };
 
 
 /* _dollPlayer = new Player() (TEDisplayDoll.cs 36 / TEHatRack.cs 35): a
@@ -1150,23 +1150,23 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
             }
             if (hook == HOOK_HAT_RACK || hook == HOOK_DISPLAY_DOLL) {
                 int32_t len = hook == HOOK_HAT_RACK ? 2 : 8;
-                val->u.object.names = k_te_doll_names;
+                val->u.object.names = (const char **)k_te_doll_names;
                 val->n = 6;
                 TR_TRY(new_doll_player(sim, &f[3]));
                 TR_TRY(tr_world_new_item_array(sim, len, &f[4]));
                 TR_TRY(tr_world_new_item_array(sim, len, &f[5]));
             } else if (hook == HOOK_PYLON) {
-                val->u.object.names = k_te_pylon_names;
+                val->u.object.names = (const char **)k_te_pylon_names;
                 val->n = 3;
             } else {
-                val->u.object.names = k_te_item_names;
+                val->u.object.names = (const char **)k_te_item_names;
                 val->n = 4;
                 TR_TRY(tr_world_new_item_value(sim, &f[3]));
             }
         } else if (hook == HOOK_TRAINING_DUMMY) {
             val->u.object.type_name = k_te_dummy;
             val->u.object.type_len = (int32_t)(sizeof(k_te_dummy) - 1);
-            val->u.object.names = k_te_dummy_names;
+            val->u.object.names = (const char **)k_te_dummy_names;
             val->n = 4;
             f[2].u8v = sim->world.tile_entities_te_training_dummy_my_entity_id;
             f[3].kind = TR_CK_KIND_I32;
@@ -1174,7 +1174,7 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
         } else {
             val->u.object.type_name = k_te_logic;
             val->u.object.type_len = (int32_t)(sizeof(k_te_logic) - 1);
-            val->u.object.names = k_te_logic_names;
+            val->u.object.names = (const char **)k_te_logic_names;
             val->n = 6;
             f[2].u8v = sim->world.tile_entities_te_logic_sensor_my_entity_id;
             f[3].kind = TR_CK_KIND_I32;
@@ -2041,7 +2041,7 @@ static int16_t t_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 static int item_air(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
     /* Item.SetDefaults() Item.cs 48322-48334. */
-    TR_TRY(tr_item_set_defaults_in_place(it, 0));
+    TR_TRY(tr_item_set_defaults_in_place(sim,it, 0));
     it->player_index_the_item_is_reserved_for =
         (sim->world.net_mode == 1 || sim->world.net_mode == 2) ? 255 : sim->world.my_player;
     return TR_TICK_OK;

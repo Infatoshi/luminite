@@ -334,7 +334,7 @@ static int put_item_from_usage(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (selected >= 0 && (p->inventory[selected].type == 0
                           || p->inventory[selected].stack <= 0)) {
-        rc = tr_item_set_defaults(&p->inventory[selected], type);
+        rc = tr_item_set_defaults(sim,&p->inventory[selected], type);
         if (rc != TR_TICK_OK)
             return tr_tick_sim_fail(sim, rc,
                                     "UNIMPLEMENTED SetDefaults type %d Item.cs:48324",
@@ -351,7 +351,7 @@ static int put_item_from_usage(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Player.cs 35142. GetItemSettings.ItemCreatedFromItemUsage is
          * default(GetItemSettings). PopupText is presentation. */
         memset(&item2, 0, sizeof(item2));
-        rc = tr_item_set_defaults(&item2, type);
+        rc = tr_item_set_defaults(sim,&item2, type);
         if (rc != TR_TICK_OK)
             return tr_tick_sim_fail(sim, rc,
                                     "UNIMPLEMENTED SetDefaults type %d Item.cs:48324",
@@ -1678,7 +1678,8 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     return TR_TICK_OK;
 }
 
-static int32_t s_release_slot = -1;
+/* Per-call result of release_npc (reset at its top): per thread. */
+static _Thread_local int32_t s_release_slot = -1;
 
 static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
                        int32_t y, int32_t type, int32_t style)
@@ -1855,7 +1856,7 @@ static int can_do_wire_here(const tr_tick_sim_t *sim, int32_t x, int32_t y)
  * playerIndexTheItemIsReservedFor to myPlayer outside multiplayer. */
 static int item_set_defaults_air(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
-    int rc = tr_item_set_defaults_in_place(it, 0);
+    int rc = tr_item_set_defaults_in_place(sim,it, 0);
     if (rc != TR_TICK_OK)
         return rc;
     it->player_index_the_item_is_reserved_for =

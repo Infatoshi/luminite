@@ -739,7 +739,8 @@ static int quick_minecart(tr_tick_sim_t *sim, tr_tick_player_t *p)
 static int quick_mount_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 tr_tick_item_t **out)
 {
-    static tr_tick_item_t s_misc_mount;
+    /* Scratch rebuilt on each use; per thread (its address is returned). */
+    static _Thread_local tr_tick_item_t s_misc_mount;
     int32_t i;
 
     /* QuickMount_GetItemToUse Player.cs:4316. miscEquips[3] lives in the
@@ -764,7 +765,7 @@ static int quick_mount_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (f && f->kind == TR_CK_KIND_I32) mt = f->u.i32;
             }
             if (mt != -1 && !tr_mount_is_cart(mt) && type > 0) {
-                int rc = tr_item_set_defaults_in_place(&s_misc_mount, (uint32_t)type);
+                int rc = tr_item_set_defaults_in_place(sim,&s_misc_mount, (uint32_t)type);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (s_misc_mount.mount_type != mt)

@@ -453,7 +453,7 @@ static int monsters_special(tr_tick_sim_t *sim, int32_t i)
             {
                 /* Item.SetDefaults() keeps the Entity size (Item.cs 48324). */
                 int32_t wd = it->width, ht = it->height;
-                rc = tr_item_set_defaults_in_place(it, 0);
+                rc = tr_item_set_defaults_in_place(sim,it, 0);
                 if (rc != TR_TICK_OK)
                     return rc;
                 it->width = wd;
@@ -554,7 +554,8 @@ enum { TR_ITEM_EDGE_CAP = 64 };
  * (tr_tick_sim_pool; the list value points into it after the call). */
 enum { TR_ITEM_POOL_EDGE_PTS = 1 };
 
-static int32_t s_conveyor_hint = -1;
+/* Lookup hint (checked by name before use): per thread. */
+static _Thread_local int32_t s_conveyor_hint = -1;
 
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
@@ -638,7 +639,7 @@ static int set_defaults_keep_pose(tr_tick_sim_t *sim, tr_tick_item_t *it,
     new_and_shiny = it->new_and_shiny;
     no_grab = it->no_grab_delay;
     spawned = it->time_since_item_spawned;
-    rc = tr_item_apply_defaults(it, id);
+    rc = tr_item_apply_defaults(sim,it, id);
     if (rc != TR_TICK_OK)
         return rc;
     it->position = pos;

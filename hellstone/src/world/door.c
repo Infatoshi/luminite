@@ -1426,7 +1426,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     p->inventory[k].stack--;
                     if (p->inventory[k].stack <= 0) {
                         /* Item.SetDefaults() (Player.cs 7417). */
-                        rc = tr_item_set_defaults_in_place(&p->inventory[k], 0);
+                        rc = tr_item_set_defaults_in_place(sim,&p->inventory[k], 0);
                         if (rc != TR_TICK_OK)
                             return rc;
                         /* Item.cs 48331-48334. */

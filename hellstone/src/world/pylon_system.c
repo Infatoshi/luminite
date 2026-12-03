@@ -28,7 +28,7 @@ typedef struct {
     int buf;
 } pylon_pool_t;
 
-static const char *k_pylon_info_names[2] = {
+static const char *const k_pylon_info_names[2] = {
     "PositionInTiles",
     "TypeOfPylon"
 };
@@ -180,7 +180,7 @@ static int fill_pylon_info(tr_ck_value_t *dst, tr_ck_value_t fields[2],
     } else {
         dst->u.object.type_name = k_pylon_info_clr;
         dst->u.object.type_len = (int32_t)(sizeof(k_pylon_info_clr) - 1);
-        dst->u.object.names = k_pylon_info_names;
+        dst->u.object.names = (const char **)k_pylon_info_names;
         fields[0].kind = TR_CK_KIND_POINT16;
         fields[1].kind = TR_CK_KIND_ENUM;
         fields[1].u.enumv.type_name = k_pylon_type_clr;

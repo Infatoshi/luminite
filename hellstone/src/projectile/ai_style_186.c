@@ -239,7 +239,7 @@ static int dust_scale_mul(tr_tick_dust_t *slot, float s)
 
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
-static int32_t s_186_ds = 6000;
+static _Thread_local int32_t s_186_ds = 6000;
 
 static int dummy_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          tr_tick_vec2_t pos, tr_tick_vec2_t spin_dir,

@@ -206,8 +206,9 @@ void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
 
 int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
 {
-    static uint8_t chunk_buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
-                             * (size_t)TR_CK_TILE_BYTES];
+    /* Per-call encode scratch, per thread. */
+    static _Thread_local uint8_t chunk_buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
+                                           * (size_t)TR_CK_TILE_BYTES];
     int32_t i;
 
     if (!ck || !ck->world_owned || !ck->chunks || ck->chunk_count <= 0
@@ -2223,19 +2224,27 @@ static int pslot_scalar_id(const char *name)
 /* TICK_SLOT_DIFF=1 probe: keep the original raw bytes of every decoded
  * player slot; at splice time the live (post-store) tree is diffed against a
  * fresh decode of those bytes to name the fields sim/store rewrote. Debug
- * only, never compiled out paths are gated on the env flag. */
+ * only, never compiled out paths are gated on the env flag. Process-wide
+ * debug state for a single-sim process (tick_tape); the flags themselves
+ * are read once under g_env_once (thread-safe). */
 static uint8_t **g_slotdiff_raw;
 static size_t *g_slotdiff_len;
-static int g_slotdiff_on = -1;
-static int g_encmemo_on = -1;
+static pthread_once_t g_env_once = PTHREAD_ONCE_INIT;
+static int g_slotdiff_on;
+static int g_encmemo_on;
 static int32_t g_slotdiff_nslots;
 static long g_slotdiff_lines;
+
+static void env_flags_read(void)
+{
+    g_slotdiff_on = getenv("TICK_SLOT_DIFF") != NULL;
+    g_encmemo_on = getenv("TICK_ENC_MEMO") != NULL;
+}
 
 static void slotdiff_save(tr_tick_player_pool_t *p, int32_t slot)
 {
     size_t st, ln;
-    if (g_slotdiff_on < 0)
-        g_slotdiff_on = getenv("TICK_SLOT_DIFF") != NULL;
+    pthread_once(&g_env_once, env_flags_read);
     if (!g_slotdiff_on || g_slotdiff_raw) return;
     g_slotdiff_nslots = p->count;
     g_slotdiff_raw = (uint8_t **)calloc((size_t)p->count, sizeof(*g_slotdiff_raw));
@@ -3172,10 +3181,8 @@ static size_t player_whoami_off(const tr_tick_player_pool_t *p, int32_t slot)
     return (size_t)-1;
 }
 
-/* Arena span of the prototype's decoded tree [lo, hi), offsets into
- * lazy_arena; valid only while no other allocation interleaved. */
-static size_t s_proto_lo, s_proto_hi;
-static int s_proto_ok;
+/* The prototype's decoded arena span is per checkpoint:
+ * tr_tick_player_pool_t.lazy_proto_lo / lazy_proto_hi / lazy_proto_ok. */
 
 static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
 {
@@ -3219,7 +3226,7 @@ static int extract_players(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (!p->lazy_pending) return ctx->err_code;
         g_pslot_memo.payload = NULL; /* the record is per load */
         p->lazy_proto = -1;
-        s_proto_ok = 0;
+        p->lazy_proto_ok = 0;
         p->lazy_who_off = zalloc(ctx, (size_t)p->count * sizeof(int32_t), 4);
         if (!p->lazy_who_off) return ctx->err_code;
         p->shared = zalloc(ctx, (size_t)p->count, 1);
@@ -3390,19 +3397,20 @@ static void player_rebase_value(tr_ck_value_t *v, ptrdiff_t delta)
  * fall back to clone_value. */
 static int player_clone_fast(tr_tick_player_pool_t *p, int32_t proto, int32_t slot)
 {
-    size_t len = s_proto_hi - s_proto_lo;
+    size_t len = p->lazy_proto_hi - p->lazy_proto_lo;
     uint8_t *raw;
     uint8_t *dst;
     uintptr_t oreg_a, a;
     ptrdiff_t delta;
     ck_ctx c;
-    if (!s_proto_ok || s_proto_hi <= s_proto_lo || s_proto_hi > p->lazy_arena->used)
+    if (!p->lazy_proto_ok || p->lazy_proto_hi <= p->lazy_proto_lo
+        || p->lazy_proto_hi > p->lazy_arena->used)
         return 0;
     memset(&c, 0, sizeof(c));
     c.arena = p->lazy_arena;
     raw = (uint8_t *)arena_alloc(&c, len + 8u, 1);
     if (!raw) return 0;
-    oreg_a = (uintptr_t)p->lazy_arena->base + s_proto_lo;
+    oreg_a = (uintptr_t)p->lazy_arena->base + p->lazy_proto_lo;
     /* Match the source span's alignment mod 8 so every 8-aligned pointer
      * inside the tree stays 8-aligned after the rebase. */
     a = (uintptr_t)raw + ((oreg_a - (uintptr_t)raw) & 7u);
@@ -3707,9 +3715,9 @@ int tr_tick_player_pool_decode(tr_tick_checkpoint_t *ck, int32_t slot)
         p->lazy_proto = slot;
         /* The tree just decoded occupies one contiguous arena span; the
          * fast clone memcpy's it (player_clone_fast). */
-        s_proto_lo = lo;
-        s_proto_hi = p->lazy_arena->used;
-        s_proto_ok = 1;
+        p->lazy_proto_lo = lo;
+        p->lazy_proto_hi = p->lazy_arena->used;
+        p->lazy_proto_ok = 1;
         return TR_CK_OK;
     }
 }
@@ -6603,8 +6611,7 @@ static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_
     int changed = 0;
     int rc = TR_CK_OK;
     int64_t total = 0;
-    if (g_encmemo_on < 0)
-        g_encmemo_on = getenv("TICK_ENC_MEMO") != NULL;
+    pthread_once(&g_env_once, env_flags_read);
     /* Still-pending lazy player slots keep their raw bytes: their tree
      * never existed, so the retained bytes are the live state and no
      * re-encode is needed (the tape harness raw-patches them in place). */

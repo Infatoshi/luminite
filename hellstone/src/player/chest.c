@@ -1676,7 +1676,7 @@ static int use_gas_trap_in_chest(tr_tick_sim_t *sim, tr_ck_value_t *items, int32
             uint8_t fav = it.favorited;
 
             flag = 1;
-            rc = tr_item_set_defaults(&it, 5356);
+            rc = tr_item_set_defaults(sim,&it, 5356);
             if (rc != TR_TICK_OK)
                 return rc;
             it.favorited = fav;
@@ -1694,7 +1694,7 @@ static int use_gas_trap_in_chest(tr_tick_sim_t *sim, tr_ck_value_t *items, int32
         if (rc != TR_TICK_OK)
             return rc;
         fav = it.favorited;
-        rc = tr_item_set_defaults(&it, 5356);
+        rc = tr_item_set_defaults(sim,&it, 5356);
         if (rc != TR_TICK_OK)
             return rc;
         it.favorited = fav;
@@ -1743,7 +1743,7 @@ int tr_player_chest_set_item(tr_tick_sim_t *sim, int32_t chest, int32_t slot, in
     rc = tr_tick_sim_load_item_object(sim, io, &it);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = tr_item_set_defaults(&it, type);
+    rc = tr_item_set_defaults(sim,&it, type);
     if (rc != TR_TICK_OK)
         return rc;
     it.stack = stack;

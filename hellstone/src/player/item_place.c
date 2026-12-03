@@ -792,7 +792,7 @@ int tr_player_place_actuator(tr_tick_sim_t *sim, tr_tick_player_t *p,
             tr_tick_dirty_xy(tx, ty);
             p->inventory[num7].stack--;
             if (p->inventory[num7].stack <= 0) {
-                rc = tr_item_set_defaults_in_place(&p->inventory[num7], 0);
+                rc = tr_item_set_defaults_in_place(sim,&p->inventory[num7], 0);
                 if (rc != TR_TICK_OK)
                     return rc;
                 p->inventory[num7].player_index_the_item_is_reserved_for =

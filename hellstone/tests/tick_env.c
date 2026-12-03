@@ -1232,6 +1232,9 @@ static pid_t te_fork_episode(tr_tick_sim_t *sim, int idx, uint32_t turn, const t
     _exit(3);
 }
 
+/* TE_NO_MAIN: tests/tick_mt_bench.c includes this file for the env's exact
+ * setup, tick, action and observation code and supplies its own main. */
+#ifndef TE_NO_MAIN
 int main(int argc, char **argv)
 {
     te_cfg cfg;
@@ -1365,3 +1368,4 @@ int main(int argc, char **argv)
         ;
     return 0;
 }
+#endif

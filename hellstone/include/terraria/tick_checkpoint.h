@@ -110,6 +110,12 @@ typedef struct {
     char *lazy_elem;            /* element CLR for decode_value */
     tr_ck_arena_t *lazy_arena;
     int32_t lazy_proto;         /* decode-memo prototype slot, -1 = none */
+    /* Arena span [lazy_proto_lo, lazy_proto_hi) of the prototype's decoded
+     * tree, offsets into lazy_arena; valid (lazy_proto_ok) only while no
+     * other allocation interleaved (player_clone_fast). */
+    size_t lazy_proto_lo;
+    size_t lazy_proto_hi;
+    int lazy_proto_ok;
     int32_t *lazy_who_off;      /* per slot: "whoAmI" payload offset, -1 = none */
     /* Per slot: 1 = objects[slot] aliases the prototype's tree (decode
      * memo, raw diff was exactly the whoAmI i32). The alias is read-only:

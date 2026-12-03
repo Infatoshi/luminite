@@ -1,5 +1,6 @@
 #include "terraria/tick_checkpoint.h"
 
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -10,8 +11,9 @@
 enum { TR_TICK_LAYOUT_HASH = 256 };
 
 /* Process-wide by design: a build-once index of the generated layout
- * tables (static data). */
-static int g_layout_hash_ready;
+ * tables (static data), built under g_layout_once (thread-safe) and read
+ * only after. */
+static pthread_once_t g_layout_once = PTHREAD_ONCE_INIT;
 static int16_t g_layout_hash[TR_TICK_LAYOUT_HASH];
 static int16_t g_layout_next[TR_TICK_OBJECT_LAYOUT_COUNT];
 
@@ -26,10 +28,9 @@ static uint32_t layout_hash_bytes(const char *s, size_t n)
     return h;
 }
 
-static void layout_hash_init(void)
+static void layout_hash_build(void)
 {
     int i;
-    if (g_layout_hash_ready) return;
     for (i = 0; i < TR_TICK_LAYOUT_HASH; i++)
         g_layout_hash[i] = -1;
     for (i = 0; i < k_tick_object_layout_count; i++) {
@@ -39,7 +40,11 @@ static void layout_hash_init(void)
         g_layout_next[i] = g_layout_hash[h];
         g_layout_hash[h] = (int16_t)i;
     }
-    g_layout_hash_ready = 1;
+}
+
+static void layout_hash_init(void)
+{
+    pthread_once(&g_layout_once, layout_hash_build);
 }
 
 const char *tr_tick_schema_sha256_hex(void)

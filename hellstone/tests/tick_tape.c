@@ -4947,11 +4947,11 @@ worker:
             fprintf(stderr, "\n");
         }
         if (prc == TR_TICK_OK && cfg.probe_item >= 0) {
-            prc = tr_item_set_defaults(&pp->inventory[0], cfg.probe_item);
+            prc = tr_item_set_defaults(sim,&pp->inventory[0], cfg.probe_item);
             pp->selected_item = 0;
         }
         if (prc == TR_TICK_OK && cfg.probe_mouse >= 0) {
-            prc = tr_item_set_defaults(&sim->world.mouse_item, cfg.probe_mouse);
+            prc = tr_item_set_defaults(sim,&sim->world.mouse_item, cfg.probe_mouse);
             if (prc == TR_TICK_OK)
                 sim->world.mouse_item.stack = 1;
         }
@@ -4982,7 +4982,7 @@ worker:
                     fprintf(stderr, "FAIL tick=0 probe.inv entry %s\n", q);
                     goto fail;
                 }
-                prc = tr_item_set_defaults(&pp->inventory[sl], pt);
+                prc = tr_item_set_defaults(sim,&pp->inventory[sl], pt);
                 if (prc == TR_TICK_OK && pt > 0)
                     pp->inventory[sl].stack = st;
                 q += used;
@@ -4999,7 +4999,7 @@ worker:
                     fprintf(stderr, "FAIL tick=0 probe.bank4 entry %s\n", q);
                     goto fail;
                 }
-                prc = tr_item_set_defaults(&pp->bank4_item[sl], pt);
+                prc = tr_item_set_defaults(sim,&pp->bank4_item[sl], pt);
                 if (prc == TR_TICK_OK && pt > 0)
                     pp->bank4_item[sl].stack = st;
                 q += used;
@@ -5019,7 +5019,7 @@ worker:
                 memset(&ai, 0, sizeof(ai));
                 prc = tr_player_armor_load(sim, pp, sl, &ai);
                 if (prc == TR_TICK_OK)
-                    prc = tr_item_set_defaults(&ai, pt);
+                    prc = tr_item_set_defaults(sim,&ai, pt);
                 if (prc == TR_TICK_OK)
                     prc = tr_player_armor_store(sim, pp, sl, &ai);
                 q += used;
@@ -5143,12 +5143,12 @@ worker:
                 if (prc == TR_TICK_OK) {
                     probe_ptile_x = tx;
                     probe_ptile_y = ty;
-                    prc = tr_item_set_defaults(&pp->inventory[0], 2786);
+                    prc = tr_item_set_defaults(sim,&pp->inventory[0], 2786);
                 }
             } else {
                 prc = tr_tick_place_wall(sim, tx, ty - 2, cfg.probe_wall, 1);
                 if (prc == TR_TICK_OK)
-                    prc = tr_item_set_defaults(&pp->inventory[0], 3522);
+                    prc = tr_item_set_defaults(sim,&pp->inventory[0], 3522);
             }
             pp->selected_item = 0;
         }
@@ -5636,7 +5636,7 @@ worker:
                 tw->state[tid].frame_y = (int16_t)(k / 2 * 18);
                 tr_tick_dirty_xy(ax, ay);
             }
-            int orc = tr_item_set_defaults(&mp->inventory[0], 367);
+            int orc = tr_item_set_defaults(sim,&mp->inventory[0], 367);
             if (orc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL probe.orb pickaxe rc=%d %s\n", orc, sim->err);
                 goto fail;
@@ -5785,7 +5785,7 @@ worker:
              * itemAnimation < 1 returns early, Player.cs:36397/36413). The
              * probe is the caller, as with probe.chest. */
             tr_tick_player_t *mp = &sim->players[sim->world.my_player];
-            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mouth);
+            rc = tr_item_set_defaults(sim,&mp->inventory[0], cfg.probe_mouth);
             if (rc == TR_TICK_OK) {
                 mp->selected_item = 0;
                 mp->item_animation = 20;
@@ -5812,7 +5812,7 @@ worker:
              * arms never read it). The probe is the caller, as with
              * probe.chest. */
             tr_tick_player_t *mp = &sim->players[sim->world.my_player];
-            rc = tr_item_set_defaults(&mp->inventory[0], cfg.probe_mench);
+            rc = tr_item_set_defaults(sim,&mp->inventory[0], cfg.probe_mench);
             if (rc == TR_TICK_OK) {
                 mp->selected_item = 0;
                 mp->melee_enchant = (uint8_t)cfg.probe_mench_ench;

@@ -233,7 +233,7 @@ int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 /* ItemLoader.ConsumeItem Player.cs 26502. Vanilla returns true. */
                 it->stack--;
                 if (it->stack <= 0) {
-                    rc = tr_item_set_defaults(it, 0);
+                    rc = tr_item_set_defaults(sim,it, 0);
                     if (rc != TR_TICK_OK)
                         return rc;
                 }

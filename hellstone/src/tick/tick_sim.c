@@ -22,7 +22,21 @@ void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size)
         return NULL;
     if (sim->pool_ptr[id])
         return sim->pool_size[id] == size ? sim->pool_ptr[id] : NULL;
-    sim->pool_ptr[id] = calloc(1, size);
+    if (sim->pool_arena) {
+        /* Carve the block from the sim's arena (64-byte aligned, zeroed). */
+        tr_ck_arena_t *a = sim->pool_arena;
+        uintptr_t start = (uintptr_t)a->base + a->used;
+        size_t pad = (size_t)((64u - (start & 63u)) & 63u);
+        if (a->used > a->cap || pad > a->cap - a->used || size > a->cap - a->used - pad)
+            return NULL;
+        sim->pool_ptr[id] = a->base + a->used + pad;
+        a->used += pad + size;
+        if (a->used > a->high)
+            a->high = a->used;
+        memset(sim->pool_ptr[id], 0, size);
+    } else {
+        sim->pool_ptr[id] = calloc(1, size);
+    }
     if (!sim->pool_ptr[id])
         return NULL;
     sim->pool_size[id] = size;
@@ -35,7 +49,8 @@ void tr_tick_sim_free_pools(tr_tick_sim_t *sim)
     if (!sim)
         return;
     for (i = 0; i < TR_TICK_SIM_POOL_IDS; i++) {
-        free(sim->pool_ptr[i]);
+        if (!sim->pool_arena)
+            free(sim->pool_ptr[i]);
         sim->pool_ptr[i] = NULL;
         sim->pool_size[i] = 0;
     }
@@ -864,10 +879,10 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     return scalar_in(dst, v, row->kind, sim);
 }
 
-/* Process-wide by design: the debug poison mode (TICK_POISON) and its
- * cursor, set per load from the environment (docs/mutable-statics.tsv). */
-static int s_poison;
-static int s_poison_skip_items;
+/* The debug poison mode (TICK_POISON), set and cleared inside one
+ * tr_tick_sim_poison call: per thread (docs/mutable-statics.tsv). */
+static _Thread_local int s_poison;
+static _Thread_local int s_poison_skip_items;
 
 static void poison_value(tr_ck_value_t *v)
 {
@@ -909,11 +924,12 @@ static void poison_value(tr_ck_value_t *v)
 
 static int scalar_out_real(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim);
 
-/* Process-wide by design: debug poison cursor (see s_poison). */
-static int s_poison_check;
-static const char *s_cur_row;
-static int32_t s_cur_slot;
-static int32_t s_poison_found;
+/* Debug poison cursor (see s_poison) and the store's current row: per-call
+ * scratch, per thread. */
+static _Thread_local int s_poison_check;
+static _Thread_local const char *s_cur_row;
+static _Thread_local int32_t s_cur_slot;
+static _Thread_local int32_t s_poison_found;
 
 static int is_poisoned(const tr_ck_value_t *v)
 {
@@ -1747,7 +1763,7 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     int tpon = getenv("TICK_TAPE_TIMING") != NULL;
     double t0 = tpon ? sim_wall_now() : 0.0, t1, t2, t3, t4, t5, t6;
-    tr_item_ammo_prop_fresh_reset();
+    tr_item_ammo_prop_fresh_reset(sim);
     tr_player_sim_reset(sim);
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
@@ -1921,7 +1937,7 @@ int32_t tr_tick_sim_poison_residue(tr_tick_sim_t *sim, tr_tick_checkpoint_t *che
 
 int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int mask)
 {
-    static uint8_t active[1000];
+    uint8_t active[1000];
     int32_t i;
     int rc = TR_TICK_OK;
 
@@ -2337,7 +2353,7 @@ int tr_tick_sim_chest_store(tr_tick_sim_t *sim)
  * (per-sim pool 27). */
 
 static const char k_sign_type[] = "Terraria.Sign";
-static const char *k_sign_names[] = { "text", "x", "y" };
+static const char *const k_sign_names[] = { "text", "x", "y" };
 
 static tr_tick_sign_t *sign_typed(tr_tick_sim_t *sim, int32_t index)
 {
@@ -2512,7 +2528,7 @@ int tr_tick_sim_sign_store(tr_tick_sim_t *sim)
             } else {
                 obj->u.object.type_name = k_sign_type;
                 obj->u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
-                names = k_sign_names;
+                names = (const char **)k_sign_names;
             }
             obj->u.object.names = names;
             fields = fields_pool[s->index];

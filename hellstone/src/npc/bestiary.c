@@ -149,7 +149,7 @@ int tr_bestiary_scan_world_for_finds(tr_tick_sim_t *sim)
 
 /* Per-call scratch: rewritten from offset 0 and hashed before any other
  * use (docs/mutable-statics.tsv). */
-static char s_enc[1 << 18];
+static _Thread_local char s_enc[1 << 18];
 
 static int put(size_t *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 static int put(size_t *o, const char *fmt, ...)

@@ -176,15 +176,15 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
     return NULL;
 }
 
-static int32_t s_logic_trip_n;
+static _Thread_local int32_t s_logic_trip_n;
 /* TELogicSensor.tripPoints (Point16, PlayerAbove) in Update order. Scratch:
  * the count is zeroed at UpdateStart and on sim load, and the list is
- * consumed at UpdateEnd within the same phase. */
+ * consumed at UpdateEnd within the same phase. Per thread. */
 enum { TR_LOGIC_TRIP_CAP = 4096 };
 /* scratch: rewritten each tick before read (count reset at UpdateStart). */
-static int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
-static int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
-static uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
+static _Thread_local int16_t s_logic_trip_x[TR_LOGIC_TRIP_CAP];
+static _Thread_local int16_t s_logic_trip_y[TR_LOGIC_TRIP_CAP];
+static _Thread_local uint8_t s_logic_trip_pa[TR_LOGIC_TRIP_CAP];
 /* tick_checkpoint.c supplies the strong body; world-only test links get
  * this no-op. */
 __attribute__((weak)) void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
@@ -243,7 +243,7 @@ static int rect_hit(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 
 int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y, int *on)
 {
-    static int32_t hint = -1;
+    static _Thread_local int32_t hint = -1;
     tr_ck_value_t *pb = wu_section_field(
         sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox", &hint);
     int32_t i;
@@ -268,7 +268,7 @@ int tr_world_logic_sensor_player_above(tr_tick_sim_t *sim, int32_t x, int32_t y,
  * mark both dictionaries for repack. */
 static void te_sync_field(tr_tick_sim_t *sim, tr_ck_value_t *te, const char *name)
 {
-    static int32_t pos_hint = -1;
+    static _Thread_local int32_t pos_hint = -1;
     tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
     tr_ck_value_t *idv = te_field(te, "ID");
     tr_ck_value_t *src = te_field(te, name);
@@ -314,7 +314,7 @@ static void te_dict_remove(tr_ck_value_t *d, int32_t k)
  * ByID. */
 int tr_world_logic_sensor_kill(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    static int32_t pos_hint = -1, id_hint = -1;
+    static _Thread_local int32_t pos_hint = -1, id_hint = -1;
     tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
     tr_ck_value_t *byid = wu_section_field(sim, 3, "TileEntity.ByID", &id_hint);
     int32_t k, q, t, lc, on, id;
@@ -404,7 +404,7 @@ static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t 
     }
     /* FillPlayerHitboxes (TETrainingDummy.cs 68-79): active players. */
     if (!sim->world.tile_entities_te_training_dummy_player_box_filled) {
-        static int32_t td_hint2 = -1;
+        static _Thread_local int32_t td_hint2 = -1;
         tr_ck_value_t *tdb = wu_section_field(
             sim, 0, "Terraria.GameContent.Tile_Entities.TETrainingDummy.playerBox", &td_hint2);
         int32_t n = 0;
@@ -571,8 +571,8 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     tr_ck_value_t *byid;
     int32_t i, n = 0;
     int32_t cap;
-    static int32_t pb_hint = -1;
-    static int32_t byid_hint = -1;
+    static _Thread_local int32_t pb_hint = -1;
+    static _Thread_local int32_t byid_hint = -1;
     pb = wu_section_field(sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox",
                           &pb_hint);
     if (!pb || pb->kind != TR_CK_KIND_DICT)
@@ -612,7 +612,7 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     /* TileEntity.UpdateStart DataStructures/TileEntity.cs 42-46 (the _UpdateStart handlers). */
     /* TETrainingDummy.ClearBoxes (TETrainingDummy.cs 34-38). */
     {
-        static int32_t td_hint = -1;
+        static _Thread_local int32_t td_hint = -1;
         tr_ck_value_t *tdb = wu_section_field(
             sim, 0, "Terraria.GameContent.Tile_Entities.TETrainingDummy.playerBox", &td_hint);
         if (tdb && tdb->kind == TR_CK_KIND_DICT)

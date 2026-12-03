@@ -172,6 +172,9 @@ typedef struct {
     tr_ck_value_t pc_items[DRAMA_CAP];
     tr_ck_value_t pc_fields[DRAMA_CAP][DRAMA_FIELDS];
     tr_ck_value_t light[8192];
+    /* drama_list_append's repack scratch (per sim, so threads stepping
+     * different sims never share it). */
+    tr_ck_value_t tmp[DRAMA_CAP][DRAMA_FIELDS];
 } drama_pool_t;
 
 static drama_pool_t *drama_pool(tr_tick_sim_t *sim)
@@ -208,7 +211,11 @@ static int drama_list_append(tr_tick_sim_t *sim, const char *name, tr_ck_value_t
      * tr_moonlord_death_drama_update shift items but not their field rows. */
     {
         /* Per-call scratch: fully rewritten before the copy back. */
-        static tr_ck_value_t tmp[DRAMA_CAP][DRAMA_FIELDS];
+        drama_pool_t *dp = drama_pool(sim);
+        tr_ck_value_t (*tmp)[DRAMA_FIELDS];
+        if (!dp)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "drama pool for %s", name);
+        tmp = dp->tmp;
         for (k = 0; k < n; k++) {
             const tr_ck_value_t *o = &list->u.seq.items[k];
             if (o->kind != TR_CK_KIND_OBJECT || o->n != DRAMA_FIELDS)

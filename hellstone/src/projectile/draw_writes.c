@@ -182,8 +182,8 @@ static int list_remove(int32_t *list, int32_t *n, int32_t v)
 static int stardust_dragons(tr_tick_sim_t *sim)
 {
     /* SortStardustDragonProjectiles. Main.cs 32025-32080. */
-    static int32_t list[TR_TICK_SIM_PROJECTILE_CAP];
-    static int32_t out[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t list[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t out[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t n = 0, nout = 0, i, l;
 
     for (i = 0; i < 1000 && i < sim->projectile_count; i++) {

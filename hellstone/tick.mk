@@ -901,6 +901,17 @@ $(TICK_ENV): tests/tick_env.c $(TICK_DRIVER_STAMP) \
 .PHONY: tick-env
 tick-env: $(TICK_ENV)
 
+# tick_env worlds stepped by threads in one process: parity gate against
+# serial and forked stepping, throughput, memory and reset paths.
+TICK_MT_BENCH := $(OUT)/tick_mt_bench
+$(TICK_MT_BENCH): tests/tick_mt_bench.c tests/tick_env.c $(TICK_DRIVER_STAMP) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -Itests -o $@ tests/tick_mt_bench.c $(TICK_DRIVER_OBJS) $(LDLIBS) -lpthread
+.PHONY: tick-mt-bench
+tick-mt-bench: $(TICK_MT_BENCH)
+
 TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
 TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
 

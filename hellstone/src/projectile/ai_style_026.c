@@ -1506,12 +1506,12 @@ static int pet_solid(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj);
 /* Walking minion state shared with the frame chain (Projectile.cs 44116-44118).
  * Per-call scratch, not sim state: reset at the top of every walking-minion
  * update before any read (docs/mutable-statics.tsv review). */
-static int s_flag13;
-static tr_tick_vec2_t s_vector12;
-static int s_flag14;
+static _Thread_local int s_flag13;
+static _Thread_local tr_tick_vec2_t s_vector12;
+static _Thread_local int s_flag14;
 /* flag2 / flag3 at the frame chain (268 hops on them, Projectile.cs 45605). */
-static int s_walk_flag2;
-static int s_walk_flag3;
+static _Thread_local int s_walk_flag2;
+static _Thread_local int s_walk_flag3;
 
 static int pygmy_attack(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_player_t *pl,
                         int *flag2, int *flag3)
