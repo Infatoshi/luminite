@@ -38,6 +38,19 @@ Re-verified `~/dev/luminite` on `tetra` (AMD Threadripper PRO 9985WX 64C/128T,
   with the four-stage revamp plan aligned to `netherite`, `puffer6-mkw`, and
   `puffer6-nsmbw`.
 
+### 2026-12-03 Stage 1 + Stage 2 shipped (`puffer6-luminite` `814a476b` + `revamp` `b6a8a43f`)
+
+- **Native C/CUDA PufferLib 6.0 trainer (`tetra:~/dev/puffer6-luminite`, branch `puffer6-luminite`, commit `814a476b`, `DESIGN_V1.md`):**
+  - Ported tiled `T = 256` `MinGRU` with carried segment-start `h_0` and mid-segment terminal resets (`max_gc/gi/gs = 0.000e+00` bitwise identical to ref), padded cuDNN Conv2D, hybrid `LuminiteEncoder` (`5->32->64->64` chunked TensorCore Conv2D over `15x21` tile grid + 84-float scalar/prev-action MLP + `2x256` `MinGRU`, `843,648` params), low-VRAM frozen `ref_kl` anchor, `explained_variance`, and native C/CUDA offline `bc.cu`.
+  - Wrapped `out/hellstone/tick_env` in `ocean/luminite/` with legal actions (`{3, 2, 2, 8, 5}`, zero `aim = 8` auto-aim), `OBS_SIZE = 399` (grid-first + 20-float prev-action one-hot), persistent `1/sqrt(n)` cell novelty, and `atexit` process-group reaper (`leaked_tick_env = 0`).
+  - Parity (`tests/test_luminite_parity.py`, 16 envs x 100 steps): `max_obs_err = 0.000e+00`, `max_rew_err = 0.000e+00`, 0 done/term mismatches across default, 48-reset short episodes, and `client = 1`.
+  - Pure C throughput (`buffers = 2`, `client = 0`, under host load 73 to 112): `115,836` SPS at 128 envs, `123,240` SPS (`492,961` ticks/s) at 256 envs (`97%` to `98%` wait, `<3%` reward+feat); `53,043` SPS at 128 envs `client = 1`.
+  - Live GPU 1 smoke (`tests/smoke_puffer6_luminite.py`): native BC ran `1.73M` frames/s (40 epochs, loss `1.301 -> 0.819`, 98,304 frames in `2.27` s); PPO sustained `71,187` SPS at 256 envs (`ref_kl = 0`, `learn_s = 0.041` s = 4.7% wall time, `1.97` GiB VRAM, kills `0.50 -> 1.99`) and `52,637` SPS at 128 envs post-BC (`ref_kl_coef = 0.05`, `learn_s = 0.036` s, `1.91` GiB VRAM, kills peaking at `3.61` in epochs 21-40 before KL drifted to `0.88`).
+- **Single-process multithreaded `hellstone` (`revamp` `b6a8a43f`, `hellstone/tests/tick_mt_bench.c`):**
+  - Eliminated shared mutable per-tick globals across 55 files: `.data` dropped to `0` symbols (`0` B), `277` read-only relocatable `const` tables moved to `.data.rel.ro`, `68` per-tick scratch buffers moved to `TLS` (`0.853` MB), leaving only `51` init-once `.bss` symbols (`0.21` MB). Full `make -j16 test` passed (0 FAIL, all 3 golden 1,024-tick replays PASS).
+  - Built `memfd` + automatic pointer-relocation + `MADV_DONTNEED` single-process threaded driver (`tick_mt_bench`): 3-way bit-exact parity PASS (`16/16` parallel vs serial AND `16/16` parallel vs forked `tick_env`, including whole 611 MB image hash and resets) in both `client = 0` and `client = 1`.
+  - Live `tetra` throughput and memory (`frame_skip = 4`, headless): `120,442` SPS at 32 envs (`1,950` MB PSS), `136,490` SPS at 64 envs (`2,729` MB PSS), **`152,600` SPS (`610,399` ticks/s)** at 128 envs (`4,388` MB PSS, 2.03x faster than forked `tick_env`'s `75,070` SPS); `63,415` SPS at 128 envs `client = 1`. Median `MADV_DONTNEED` reset is `11.81` ms (`clone` `4.76` ms) vs `22.51` ms `fork()` and `880.2` ms reload.
+
 ---
 
 This is the final checkpoint of luminite, written 2026-11-07 when every
