@@ -53,6 +53,7 @@ extern "C" {
 #define TR_MT_INFO 24
 #define TR_MT_MAX_GROUPS 64
 #define TR_MT_MAX_SCENARIOS 64
+#define TR_MT_HAS_FASTPATH 1
 
 enum {
     TR_MT_MODE_COMBAT = 0,
@@ -79,6 +80,9 @@ typedef struct {
     int32_t spin_us;              /* workers / caller spin before a futex sleep, default 200 */
     int32_t eval_mode;            /* 0 = training (refuses holdout / s10001..s10999), 1 = eval */
     int32_t env_mode;             /* 0 = combat (default), 1 = progression (TR_MT_MODE_PROGRESSION) */
+    int32_t liquid_radius;        /* 0 = full exact, >0 = radial tiles around player, <0 = off */
+    int32_t skip_dust;            /* 0 = exact dust, 1 = skip dust in RL mode */
+    int32_t skip_dirty;           /* 0 = exact dirty tracking, 1 = skip dirty tile log */
 } tr_mt_cfg_t;
 
 typedef struct {

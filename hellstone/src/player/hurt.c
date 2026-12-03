@@ -398,8 +398,8 @@ static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
 
     if (out_slot)
         *out_slot = TR_DUST_DUMMY;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
+    if (sim->rl_skip_dust || sim->world.game_menu || sim->world.game_paused
+        || sim->world.world_gen_gen || sim->world.net_mode == 2)
         return TR_TICK_OK;
     if (!dust_on_screen(sim, pos))
         return TR_TICK_OK;

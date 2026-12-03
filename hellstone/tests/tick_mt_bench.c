@@ -107,6 +107,11 @@ static size_t g_off_arena;
 static char g_input[4096];
 static char g_input2[4096];
 static char g_lib_path[4096];
+static int32_t g_liquid_radius = 0;
+static int32_t g_skip_dust = 0;
+static int32_t g_skip_dirty = 0;
+static int32_t g_eval_mode = 0;
+static int32_t g_env_mode = 0;
 
 static double mb_now(void)
 {
@@ -342,6 +347,11 @@ typedef struct {
 
 static void mb_episode_start(tr_tick_sim_t *sim, mb_ep_t *ep, int32_t seed)
 {
+    sim->rl_liquid_radius = g_liquid_radius;
+    sim->rl_skip_dust = g_skip_dust ? 1 : 0;
+    sim->rl_skip_dirty = g_skip_dirty ? 1 : 0;
+    if (sim->ck)
+        sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     if (seed != 0)
         tr_rng_stream_seed(&sim->main_rand, seed);
     sim->main_rand.verify = 0;
@@ -1313,6 +1323,11 @@ static int mb_mt_parity(const mb_cfg_t *cfg)
     c.tile_updates = g_tile_updates;
     c.arena = g_arena;
     c.player_full = g_player_full;
+    c.eval_mode = g_eval_mode;
+    c.env_mode = g_env_mode;
+    c.liquid_radius = g_liquid_radius;
+    c.skip_dust = g_skip_dust;
+    c.skip_dirty = g_skip_dirty;
     c.seed = 777;
     c.prestage = 1;
     p = mt.tr_mt_create(&c);
@@ -1333,6 +1348,11 @@ static int mb_mt_parity(const mb_cfg_t *cfg)
     c.tile_updates = g_tile_updates;
     c.arena = g_arena;
     c.player_full = g_player_full;
+    c.eval_mode = g_eval_mode;
+    c.env_mode = g_env_mode;
+    c.liquid_radius = g_liquid_radius;
+    c.skip_dust = g_skip_dust;
+    c.skip_dirty = g_skip_dirty;
     c.seed = 777;
     c.prestage = 0;
     tr_mt_pool_t *ps = mt.tr_mt_create(&c);
@@ -1412,6 +1432,7 @@ static int mb_overlap(const mb_cfg_t *cfg)
     size_t lat_n = 0, lat_cap = 16384;
     double t_start, t_measure_start = 0.0, t_end;
     uint64_t m_steps = 0;
+    uint64_t m_errs = 0;
     tr_mt_stats_t st0, st1;
     int32_t g, i;
     int warmed = 0;
@@ -1438,6 +1459,11 @@ static int mb_overlap(const mb_cfg_t *cfg)
     c.tile_updates = g_tile_updates;
     c.arena = g_arena;
     c.player_full = g_player_full;
+    c.eval_mode = g_eval_mode;
+    c.env_mode = g_env_mode;
+    c.liquid_radius = g_liquid_radius;
+    c.skip_dust = g_skip_dust;
+    c.skip_dirty = g_skip_dirty;
     c.seed = 123;
     c.prestage = 1;
 
@@ -1447,7 +1473,8 @@ static int mb_overlap(const mb_cfg_t *cfg)
         return 1;
     }
 
-    obs = (float *)calloc((size_t)n * TE_OBS, sizeof(float));
+    int32_t obs_dim = (g_env_mode == TR_MT_MODE_PROGRESSION) ? TR_MT_PROG_OBS : TE_OBS;
+    obs = (float *)calloc((size_t)n * (size_t)obs_dim, sizeof(float));
     info = (float *)calloc((size_t)n * TE_INFO, sizeof(float));
     done = (int32_t *)calloc((size_t)n, sizeof(int32_t));
     err = (int32_t *)calloc((size_t)n, sizeof(int32_t));
@@ -1496,8 +1523,11 @@ static int mb_overlap(const mb_cfg_t *cfg)
             }
             lat[lat_n++] = w1 - w0;
         }
-        for (i = gs; i < gs + gc; i++)
+        for (i = gs; i < gs + gc; i++) {
+            if (err[i] != 0)
+                m_errs++;
             mb_action(&rng, acts + (size_t)i * TE_ACT);
+        }
         mt.tr_mt_submit_range(p, g, gs, gc, acts, NULL);
         g = (g + 1) % ng;
         if (warmed && g == 0 && mb_now() - t_measure_start >= cfg->seconds)
@@ -1527,15 +1557,16 @@ static int mb_overlap(const mb_cfg_t *cfg)
             p99 = lat[(lat_n * 99) / 100] * 1e3;
             lmax = lat[lat_n - 1] * 1e3;
         }
-        printf("overlap client=%d envs=%d groups=%d spares=%d stagers=%d sps=%.0f "
+        printf("overlap client=%d env_mode=%d envs=%d groups=%d spares=%d stagers=%d sps=%.0f "
                "ticks_per_s=%.0f wait_p50_ms=%.3f wait_p95_ms=%.3f wait_p99_ms=%.3f "
                "wait_max_ms=%.3f env_mean_ms=%.3f job_mean_ms=%.3f resets=%llu "
-               "swap_resets=%llu sync_resets=%llu reset_max_ms=%.3f pss_mb=%.0f vmhwm_mb=%.0f\n",
-               g_client, (int)n, (int)ng, (int)st1.n_spares, (int)st1.n_stagers,
+               "swap_resets=%llu sync_resets=%llu errs=%llu reset_max_ms=%.3f pss_mb=%.0f "
+               "vmhwm_mb=%.0f\n",
+               g_client, (int)g_env_mode, (int)n, (int)ng, (int)st1.n_spares, (int)st1.n_stagers,
                (double)m_steps / dt, (double)m_steps * cfg->frame_skip / dt, p50, p95, p99, lmax,
                env_mean_ms, job_mean_ms, (unsigned long long)resets, (unsigned long long)swaps,
-               (unsigned long long)syncs, (double)st1.reset_max_ns * 1e-6, (double)pss / 1024.0,
-               (double)hwm / 1024.0);
+               (unsigned long long)syncs, (unsigned long long)m_errs,
+               (double)st1.reset_max_ns * 1e-6, (double)pss / 1024.0, (double)hwm / 1024.0);
         fflush(stdout);
     }
 
@@ -1611,6 +1642,16 @@ static int mb_parse(mb_cfg_t *c, int argc, char **argv)
             g_spawns = atoi(v);
         else if (strcmp(k, "--battle") == 0)
             g_battle = atoi(v);
+        else if (strcmp(k, "--liquid-radius") == 0)
+            g_liquid_radius = (int32_t)atoi(v);
+        else if (strcmp(k, "--skip-dust") == 0)
+            g_skip_dust = (int32_t)atoi(v);
+        else if (strcmp(k, "--skip-dirty") == 0)
+            g_skip_dirty = (int32_t)atoi(v);
+        else if (strcmp(k, "--eval-mode") == 0)
+            g_eval_mode = (int32_t)atoi(v);
+        else if (strcmp(k, "--env-mode") == 0)
+            g_env_mode = (int32_t)atoi(v);
         else {
             fprintf(stderr, "unknown argument %s\n", k);
             return 2;

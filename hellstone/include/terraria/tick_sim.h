@@ -554,6 +554,11 @@ typedef struct tr_tick_sim {
     /* Oracle tape key arena.liquid = 0 (the RL arena): WorldGen.UpdateWorld
      * skips Liquid.UpdateLiquid (update_world.c), liquids stay frozen. */
     int arena_liquid_off;
+    /* Opt-in RL fast-path knobs (default 0 = exact Terraria; fail-closed in
+     * eval_mode == 1 via mt_env). */
+    int rl_liquid_radius; /* 0 = full exact, >0 = radial tiles around player, <0 = off */
+    int rl_skip_dust;     /* 0 = exact dust, 1 = skip dust simulation/spawning */
+    int rl_skip_dirty;    /* 0 = exact dirty tracking, 1 = skip tr_tick_mark_tile_dirty */
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

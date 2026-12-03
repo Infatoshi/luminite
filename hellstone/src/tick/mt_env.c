@@ -539,6 +539,11 @@ static void mt_prog_fill_info(const tr_tick_sim_t *sim, const tr_prog_state_t *s
 static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
 {
     tr_tick_sim_t *sim = e->cur.sim;
+    sim->rl_liquid_radius = p->cfg.liquid_radius;
+    sim->rl_skip_dust = p->cfg.skip_dust ? 1 : 0;
+    sim->rl_skip_dirty = p->cfg.skip_dirty ? 1 : 0;
+    if (sim->ck)
+        sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     if (p->cfg.env_mode == TR_MT_MODE_PROGRESSION) {
         if (tr_prog_setup(sim, sim->ck, &e->prog,
                           p->cfg.max_steps * p->cfg.frame_skip) != TR_TICK_OK) {
@@ -1059,6 +1064,9 @@ void tr_mt_cfg_default(tr_mt_cfg_t *cfg)
     cfg->prestage = 1;
     cfg->spin_us = 200;
     cfg->env_mode = TR_MT_MODE_COMBAT;
+    cfg->liquid_radius = 0;
+    cfg->skip_dust = 0;
+    cfg->skip_dirty = 0;
 }
 
 int tr_mt_group_of(const tr_mt_pool_t *p, int i)
@@ -1334,6 +1342,15 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         c.max_steps = 1000;
     if (c.env_mode != TR_MT_MODE_COMBAT && c.env_mode != TR_MT_MODE_PROGRESSION) {
         mt_fail("bad env_mode%s", NULL);
+        return NULL;
+    }
+    if (c.eval_mode && (c.liquid_radius != 0 || c.skip_dust != 0 || c.skip_dirty != 0)) {
+        char msg[192];
+        snprintf(msg, sizeof(msg),
+                 "EVAL guard: refusing RL fast-path knobs (liquid_radius=%d skip_dust=%d "
+                 "skip_dirty=%d) in eval_mode=1",
+                 (int)c.liquid_radius, (int)c.skip_dust, (int)c.skip_dirty);
+        mt_fail("%s", msg);
         return NULL;
     }
     if (c.n_scenarios < 0 || c.n_scenarios > TR_MT_MAX_SCENARIOS) {

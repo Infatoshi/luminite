@@ -300,6 +300,8 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
 {
     int rc;
 
+    if (sim->ck)
+        sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     /* Every tile write this tick marks its chunk dirty (tick_worldgen.c). */
     tr_tick_dirty_bind(sim);
     rc = run_in_world(sim);

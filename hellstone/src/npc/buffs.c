@@ -325,8 +325,8 @@ static int dust_new(tr_tick_sim_t *sim, float px, float py, int32_t width,
 
     if (out_index)
         *out_index = TR_NPC_BUFF_DUST_DUMMY;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
+    if (sim->rl_skip_dust || sim->world.game_menu || sim->world.game_paused
+        || sim->world.world_gen_gen || sim->world.net_mode == 2)
         return TR_TICK_OK;
     if (dust_offscreen(sim, px, py))
         return TR_TICK_OK;

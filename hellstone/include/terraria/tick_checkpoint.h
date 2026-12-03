@@ -256,6 +256,8 @@ typedef struct tr_tick_checkpoint {
         int32_t idx;
     } bin_memo[32];
     int32_t bin_memo_n;
+    /* Opt-in RL fast-path: skip tr_tick_mark_tile_dirty when nonzero (default 0). */
+    int skip_dirty;
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);

@@ -182,7 +182,7 @@ void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
     int32_t idx;
     int32_t cs;
 
-    if (!ck || !ck->chunk_dirty || ck->chunk_count <= 0)
+    if (!ck || ck->skip_dirty || !ck->chunk_dirty || ck->chunk_count <= 0)
         return;
     cs = ck->chunk_size;
     if (cs <= 0)

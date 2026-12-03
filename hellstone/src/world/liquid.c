@@ -1163,6 +1163,21 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
     int quick;
     int32_t m;
     int rc;
+    int32_t rl_rad = sim->rl_liquid_radius;
+    int32_t ptx = 0, pty = 0;
+    if (rl_rad < 0)
+        return TR_TICK_OK;
+    if (rl_rad > 0) {
+        int32_t slot = sim->world.my_player;
+        if (slot >= 0 && slot < sim->player_count && slot < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[slot].active) {
+            const tr_tick_player_t *pl = &sim->players[slot];
+            ptx = (int32_t)((pl->position.x + (float)pl->width * 0.5f) / 16.0f);
+            pty = (int32_t)((pl->position.y + (float)pl->height * 0.5f) / 16.0f);
+        } else {
+            rl_rad = 0;
+        }
+    }
     if (!work_ok(sim))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid work section missing");
     /* Liquid.tilesIgnoreWater Liquid.cs 45-50 (inlined above). */
@@ -1228,6 +1243,11 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
             int32_t lx, ly;
             if (!obj)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid[%d]", m);
+            lx = obj->x;
+            ly = obj->y;
+            if (rl_rad > 0 && (lx - ptx > rl_rad || ptx - lx > rl_rad
+                               || ly - pty > rl_rad || pty - ly > rl_rad))
+                continue;
             obj->delay = 10;
             rc = tr_liquid_update(sim, m);
             if (rc != TR_TICK_OK) return rc;
@@ -1244,6 +1264,9 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquid[%d]", m);
             lx = obj->x;
             ly = obj->y;
+            if (rl_rad > 0 && (lx - ptx > rl_rad || ptx - lx > rl_rad
+                               || ly - pty > rl_rad || pty - ly > rl_rad))
+                continue;
             if (!wu_skip_liq(wu_w(sim), lx, ly)) {
                 rc = tr_liquid_update(sim, m);
                 if (rc != TR_TICK_OK) return rc;

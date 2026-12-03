@@ -572,7 +572,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     int32_t blk, i, maxdraw;
     int sand_flag;
 
-    if (sim->world.net_mode == 2 || sim->dust_pool_n == 0)
+    if (sim->rl_skip_dust || sim->world.net_mode == 2 || sim->dust_pool_n == 0)
         return TR_TICK_OK;
     /* Dust.cs 410-414. */
     sim->world.dust_lava_bubbles = 0;
