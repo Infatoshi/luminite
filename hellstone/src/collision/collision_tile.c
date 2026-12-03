@@ -164,7 +164,7 @@ void tr_collision_set_live_tables(const uint8_t *solid, const uint8_t *solid_top
     s_live_set = 1;
 }
 
-static int ctx_solid(const tr_collision_ctx_t *ctx, int32_t type)
+static inline int ctx_solid(const tr_collision_ctx_t *ctx, int32_t type)
 {
     if (ctx->tile_solid && type >= 0 && type < 699)
         return ctx->tile_solid[type] != 0;
@@ -173,7 +173,7 @@ static int ctx_solid(const tr_collision_ctx_t *ctx, int32_t type)
     return tbl_solid(type);
 }
 
-static int ctx_solid_top(const tr_collision_ctx_t *ctx, int32_t type)
+static inline int ctx_solid_top(const tr_collision_ctx_t *ctx, int32_t type)
 {
     if (ctx->tile_solid_top && type >= 0 && type < 699)
         return ctx->tile_solid_top[type] != 0;
@@ -268,7 +268,10 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     value3 = cs_clamp_i32(value3, 0, ctx->max_tiles_y - 1);
     value4 = cs_clamp_i32(value4, 0, ctx->max_tiles_y - 1);
     num6 = (float)((value4 + 3) * 16);
+    int fast_world = (ctx->world && ctx->world->state && ctx->world->tile_type
+                      && value2 <= ctx->world->width && value4 <= ctx->world->height);
     for (i = num5; i < value2; i++) {
+        size_t col_base = fast_world ? (size_t)i * (size_t)ctx->world->height : 0;
         for (j = value3; j < value4; j++) {
             int32_t type;
             float vx;
@@ -280,8 +283,16 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             tr_tile_state_t st;
             uint16_t tt;
 
-            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
-                continue;
+            if (fast_world) {
+                size_t id = col_base + (size_t)j;
+                st = ctx->world->state[id];
+                if ((st.bits & (TR_STATE_ACTIVE | TR_STATE_ACTUATED)) != TR_STATE_ACTIVE)
+                    continue;
+                tt = ctx->world->tile_type[id];
+            } else {
+                if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
+                    continue;
+            }
             type = (int32_t)tt;
             if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
@@ -849,7 +860,10 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     value2 = cs_clamp_i32(value2, 0, ctx->max_tiles_x - 1);
     value3 = cs_clamp_i32(value3, 0, ctx->max_tiles_y - 1);
     value4 = cs_clamp_i32(value4, 0, ctx->max_tiles_y - 1);
+    int fast_world = (ctx->world && ctx->world->state && ctx->world->tile_type
+                      && value2 <= ctx->world->width && value4 <= ctx->world->height);
     for (i = num; i < value2; i++) {
+        size_t col_base = fast_world ? (size_t)i * (size_t)ctx->world->height : 0;
         for (j = value3; j < value4; j++) {
             int32_t type;
             float vx;
@@ -862,8 +876,16 @@ tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
             tr_tile_state_t st;
             uint16_t tt;
 
-            if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
-                continue;
+            if (fast_world) {
+                size_t id = col_base + (size_t)j;
+                st = ctx->world->state[id];
+                if ((st.bits & (TR_STATE_ACTIVE | TR_STATE_ACTUATED)) != TR_STATE_ACTIVE)
+                    continue;
+                tt = ctx->world->tile_type[id];
+            } else {
+                if (!tile_get(ctx, i, j, &st, &tt) || !(st.bits & TR_STATE_ACTIVE) || (st.bits & TR_STATE_ACTUATED))
+                    continue;
+            }
             type = (int32_t)tt;
             if (!ctx_solid(ctx, type) && (!ctx_solid_top(ctx, type) || st.frame_y != 0))
                 continue;
