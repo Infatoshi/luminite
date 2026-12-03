@@ -734,9 +734,12 @@ static int place_tile_default(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->state[id].frame_y = 0;
         w->state[id].frame_x = 0;
     }
-    if (tr_worldgen_tbl_frame_important(num))
-        return log_unimp(TR_WG_ERR_UNIMPLEMENTED, "place_frame_important", i, j,
-                         num);
+    if (tr_worldgen_tbl_frame_important(num)) {
+        /* WorldGen.cs 42134-42900 PlaceTile (e.g. 43367-43377 PlaceOnTable1x1
+         * for tile 50 Books): delegate frame-important types to tile_core. */
+        rc = tr_worldgen_place_tile(sim, i, j, num, false, false, -1, 0);
+        return log_unimp(rc, "place_frame_important", i, j, num);
+    }
     w->state[id].bits |= TR_STATE_ACTIVE;
     w->tile_type[id] = (uint16_t)num;
     /* WorldGen.cs 43607-43608. */

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "terraria/worldgen_pass_015_support.h"
+#include "terraria/worldgen_buried_chest.h"
 #include "terraria/worldgen_spread_grass.h"
 #include "terraria/worldgen_tile_core.h"
 
@@ -403,11 +404,11 @@ static void test_result_contract_and_prior_mutation(void)
 
     check(setup(&sim, &w) == 0, "contract unimp setup");
     apply_prefix(&sim, &w);
-    place(&w, CX + 2, CY, 21);
+    place(&w, CX + 2, CY, 334);
     check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 2, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "chest type after prefix");
-    check(active(&w, CX + 2, CY), "type 21 remains");
-    check_i32((int32_t)ttype(&w, CX + 2, CY), 21, "type 21 unchanged");
+              TR_WG_ERR_UNIMPLEMENTED, "weapon rack type after prefix");
+    check(active(&w, CX + 2, CY), "type 334 remains");
+    check_i32((int32_t)ttype(&w, CX + 2, CY), 334, "type 334 unchanged");
     check_i32(sim.liquid.num_liquid, 1, "prefix liquid kept on unimp");
     check(!active(&w, CX, CY), "prefix kill kept on unimp");
     teardown(&sim, &w);
@@ -614,14 +615,14 @@ static void test_mutation_order_and_partial(void)
 
     check(setup(&sim, &w) == 0, "partial unimp");
     apply_prefix(&sim, &w);
-    place(&w, CX + 3, CY, 21);
+    place(&w, CX + 3, CY, 334);
     id = tid(&w, CX + 3, CY);
     w.state[id].bits |= UINT32_C(0x00000018);
     check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 3, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "chest unimp no writes");
-    check(active(&w, CX + 3, CY), "chest still active");
-    check_i32((int32_t)ttype(&w, CX + 3, CY), 21, "chest type kept");
-    check(color_bits(&w, CX + 3, CY) != 0, "chest paint kept");
+              TR_WG_ERR_UNIMPLEMENTED, "weapon rack unimp no writes");
+    check(active(&w, CX + 3, CY), "weapon rack still active");
+    check_i32((int32_t)ttype(&w, CX + 3, CY), 334, "weapon rack type kept");
+    check(color_bits(&w, CX + 3, CY) != 0, "weapon rack paint kept");
     check(!active(&w, CX, CY), "prefix kill kept");
     teardown(&sim, &w);
 
@@ -707,7 +708,7 @@ static void test_special_unimp_and_lava(void)
      * BlocksWaterDrawingBehindSelf types (54 ...) now break through the
      * common path. */
     static const uint16_t unimp[] = {
-        21, 88, 334, 419, 423
+        334, 419, 423
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;
@@ -836,14 +837,14 @@ static void test_alias_and_catch_propagation(void)
     check(!active(&w, CX, CY), "catch keeps prefix kill");
     check_i32(sim.liquid.num_liquid, 1, "catch keeps prefix liquid");
 
-    place(&w, CX + 2, CY, 21);
+    place(&w, CX + 2, CY, 334);
     rc = tr_worldgen_kill_tile_basic(&sim, CX + 2, CY);
-    check_i32(rc, TR_WG_ERR_UNIMPLEMENTED, "chest is fail-closed");
+    check_i32(rc, TR_WG_ERR_UNIMPLEMENTED, "weapon rack is fail-closed");
     check_i32(pass15_wavy_catch(rc), TR_WG_ERR_UNIMPLEMENTED,
               "pass-15 catch does not swallow unimp");
     check_i32(jungle_no_catch(rc), TR_WG_ERR_UNIMPLEMENTED,
               "jungle propagates unimp");
-    check(active(&w, CX + 2, CY), "unimp chest remains after catch test");
+    check(active(&w, CX + 2, CY), "unimp weapon rack remains after catch test");
     teardown(&sim, &w);
 }
 
@@ -1032,10 +1033,10 @@ static void test_cleanup_kill_pillar_and_place_gap(void)
     teardown(&sim, &w);
 
     check(setup(&sim, &w) == 0, "cleanup reject setup");
-    place(&w, CX, CY, 21);
+    place(&w, CX, CY, 334);
     tr_tile_encode(&w, tid(&w, CX, CY), rec);
     check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "cleanup rejects chest");
+              TR_WG_ERR_UNIMPLEMENTED, "cleanup rejects weapon rack");
     tr_tile_encode(&w, tid(&w, CX, CY), rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
           "unsupported kill does not mutate");
@@ -1064,6 +1065,62 @@ static void test_paint_and_actuated(void)
     teardown(&sim, &w);
 }
 
+static void test_kill_chest_and_dresser_during_gen(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    tr_worldgen_buried_chest_workspace_t *chests;
+
+    check(setup(&sim, &w) == 0, "kill chest gen setup");
+    chests = (tr_worldgen_buried_chest_workspace_t *)calloc(1, sizeof(*chests));
+    check(chests != NULL, "alloc chests");
+    sim.chests = chests;
+    sim.skip_framing_during_gen = true;
+
+    /* Empty chest (21) is destroyed and its slot is cleared. */
+    place(&w, CX, CY, 21);
+    w.state[tid(&w, CX, CY)].frame_x = 18;
+    w.state[tid(&w, CX, CY)].frame_y = 18;
+    chests->chests[0].occupied = 1;
+    chests->chests[0].x = CX - 1;
+    chests->chests[0].y = CY - 1;
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY), TR_WG15_OK,
+              "kill empty chest 21");
+    check(!active(&w, CX, CY), "empty chest tile cleared");
+    check_i32(chests->chests[0].occupied, 0, "empty chest slot cleared");
+
+    /* Non-empty chest (21) survives KillTile during worldgen. */
+    place(&w, CX + 4, CY, 21);
+    w.state[tid(&w, CX + 4, CY)].frame_x = 36;
+    w.state[tid(&w, CX + 4, CY)].frame_y = 0;
+    chests->chests[1].occupied = 1;
+    chests->chests[1].x = CX + 4;
+    chests->chests[1].y = CY;
+    chests->chests[1].item[0].type = 29;
+    chests->chests[1].item[0].stack = 1;
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 4, CY), TR_WG15_OK,
+              "kill filled chest 21 survives");
+    check(active(&w, CX + 4, CY), "filled chest tile survives");
+    check_i32((int32_t)ttype(&w, CX + 4, CY), 21, "filled chest type kept");
+    check_i32(chests->chests[1].occupied, 1, "filled chest slot kept");
+
+    /* Empty dresser (88) is destroyed. */
+    place(&w, CX + 8, CY, 88);
+    w.state[tid(&w, CX + 8, CY)].frame_x = 36;
+    w.state[tid(&w, CX + 8, CY)].frame_y = 18;
+    chests->chests[2].occupied = 1;
+    chests->chests[2].x = CX + 6;
+    chests->chests[2].y = CY - 1;
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX + 8, CY), TR_WG15_OK,
+              "kill empty dresser 88");
+    check(!active(&w, CX + 8, CY), "empty dresser tile cleared");
+    check_i32(chests->chests[2].occupied, 0, "empty dresser slot cleared");
+
+    sim.chests = NULL;
+    free(chests);
+    teardown(&sim, &w);
+}
+
 int main(void)
 {
     test_inval_and_range();
@@ -1087,6 +1144,7 @@ int main(void)
     test_spread_59_to_70_buried_and_inval();
     test_kill_70_cleanup_and_liquid();
     test_cleanup_kill_pillar_and_place_gap();
+    test_kill_chest_and_dresser_during_gen();
     if (g_fails) {
         fprintf(stderr, "%d FAIL\n", g_fails);
         return 1;

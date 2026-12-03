@@ -2,9 +2,11 @@
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_check_3x2.h"
 #include "terraria/worldgen_tile_core.h"
+#include "terraria/worldgen_buried_chest.h"
 
 #include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -526,6 +528,31 @@ static int is_container(int32_t type)
 static int is_basic_chest_or_dresser(int32_t type)
 {
     return type == 21 || type == 467 || type == 88;
+}
+
+/* Chest.cs 598-619 Chest.DestroyChest during worldgen: returns 1 if no chest
+ * exists at (cx, cy) or the slot is empty (clearing it), 0 if it holds items. */
+static int destroy_chest_gen(tr_worldgen_sim_t *sim, int32_t cx, int32_t cy)
+{
+    int32_t ci;
+    int32_t it;
+
+    if (sim->chests == NULL)
+        return 1;
+    for (ci = 0; ci < TR_WG_CHEST_CAP; ci++) {
+        tr_worldgen_chest_slot_t *ch = &sim->chests->chests[ci];
+
+        if (!ch->occupied || ch->x != cx || ch->y != cy)
+            continue;
+        for (it = 0; it < TR_WG_CHEST_ITEMS; it++) {
+            if (ch->item[it].type > 0 && ch->item[it].stack > 0)
+                return 0;
+        }
+        memset(ch, 0, sizeof(*ch));
+        ch->occupied = 0;
+        return 1;
+    }
+    return 1;
 }
 
 static int is_boulder(int32_t type)
@@ -2844,7 +2871,8 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
      * KillTile_GetItemDrops (tile_drops.c, WorldGen.cs 47821); 423 then
      * clears like any tile. */
     if (is_kill_special_unimp(type) && !fail
-        && !(!sim->gen && (type == 423 || is_basic_chest_or_dresser(type)))
+        && !is_basic_chest_or_dresser(type)
+        && !(!sim->gen && type == 423)
         && !(sim->gen && is_boulder(type))
         && !sim->destroy_object) {
         fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,
@@ -3007,6 +3035,23 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 
     if (type == 51 && w->wall_type[id] == 62u)
         (void)tr_rng_next_max(&sim->gen_rand, 4, 46519u); /* WorldGen.cs 46519 */
+
+    /* WorldGen.cs 45703-45704 -> 44535-44563 CheckTileBreakability2_ShouldTileSurvive
+     * + Chest.cs 598-619 Chest.DestroyChest */
+    if (sim->gen && is_basic_chest_or_dresser(type)) {
+        int32_t cx = (int32_t)(w->state[id].frame_x / 18);
+        int32_t cy = y - (int32_t)(w->state[id].frame_y / 18);
+
+        if (type == 88) {
+            cx %= 3;
+        } else {
+            while (cx > 1)
+                cx -= 2;
+        }
+        cx = x - cx;
+        if (!destroy_chest_gen(sim, cx, cy))
+            return TR_WG15_OK;
+    }
 
     kill_common_clear(w, id);
     if (type == 58 && y > w->height - 200) {
