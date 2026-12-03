@@ -1047,3 +1047,22 @@ tick-tape-fast: $(TICK_TAPE)
 		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
 	esac
 	$(TICK_TAPE) --conf "$(ACCEPT_CONF)"
+
+# Legal Terraria Progression RL ABI + non-teleporting scripted teacher gate.
+PROG_ENV_OBJ := $(TICK_DRIVER_OBJ_DIR)/src/tick/prog_env.o
+$(PROG_ENV_OBJ): src/tick/prog_env.c include/terraria/prog_env.h \
+		include/terraria/client_frame.h include/terraria/player/player.h \
+		include/terraria/tables/recipes.h include/terraria/tick_driver.h \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+-include $(PROG_ENV_OBJ:.o=.d)
+
+TEST_PROG_ACTIONS := $(OUT)/test_prog_actions
+$(TEST_PROG_ACTIONS): tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_STAMP) \
+		include/terraria/prog_env.h include/terraria/tick_checkpoint.h \
+		include/terraria/tick_sim.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_OBJS) $(LDLIBS)
+.PHONY: test-prog-actions
+test-prog-actions: $(TEST_PROG_ACTIONS) $(WORLDGEN_SCEN)
