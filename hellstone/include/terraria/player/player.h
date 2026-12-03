@@ -510,6 +510,9 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
 int tr_player_process_extra_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 int32_t slot, const tr_tick_item_t *item);
+/* Player.Spawn position reset at the world spawn (recall.c; port-only entry
+ * for scenario builders). */
+int tr_player_place_at_world_spawn(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_item_check_use_life_mana_crystals(tr_tick_sim_t *sim,
                                                 tr_tick_player_t *p,
                                                 tr_tick_item_t *it);

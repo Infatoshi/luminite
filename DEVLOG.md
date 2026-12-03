@@ -51,6 +51,20 @@ Re-verified `~/dev/luminite` on `tetra` (AMD Threadripper PRO 9985WX 64C/128T,
   - Built `memfd` + automatic pointer-relocation + `MADV_DONTNEED` single-process threaded driver (`tick_mt_bench`): 3-way bit-exact parity PASS (`16/16` parallel vs serial AND `16/16` parallel vs forked `tick_env`, including whole 611 MB image hash and resets) in both `client = 0` and `client = 1`.
   - Live `tetra` throughput and memory (`frame_skip = 4`, headless): `120,442` SPS at 32 envs (`1,950` MB PSS), `136,490` SPS at 64 envs (`2,729` MB PSS), **`152,600` SPS (`610,399` ticks/s)** at 128 envs (`4,388` MB PSS, 2.03x faster than forked `tick_env`'s `75,070` SPS); `63,415` SPS at 128 envs `client = 1`. Median `MADV_DONTNEED` reset is `11.81` ms (`clone` `4.76` ms) vs `22.51` ms `fork()` and `880.2` ms reload.
 
+### 2026-12-03 Wave 2: MT library + Blackwell GPU verdict + multi-seed progression (`77a9db9f`, `dd7f544b`, `98a76780`)
+
+- **Track 1: In-process `libhellstone_env.so` + KL A/B (`77a9db9f` on `revamp`, `dd7f544b` on `puffer6-luminite`):**
+  - Exposed `hellstone`'s `memfd` threaded engine as `out/hellstone/libhellstone_env.so` (`mt_env.h`, `mt_env.c`, `mt_env.map`) and wired `sim_backend = 1` into `puffer6-luminite` with bit-exact parity (`16x100` client 0/1 + `32x1500` covering 42 episodes and 26 deaths; immediate auto-reset matches pass-through on every played step).
+  - Live GPU 0 PPO (`60` s, `ref_kl = 0`, host load 42 to 114): `sim_backend = 0` (forked `tick_env`) measured `79,133` SPS at 128 envs and `64,577` at 256 envs vs `61,949` and `60,818` for `sim_backend = 1` (`sim_backend = 1` wins pure C at 256 envs `61.4k` vs `46.3k` and `client = 1` 128 envs `34.8k` vs `26.6k`). Kept `sim_backend = 0` as the `.ini` default.
+  - Root cause found: the bottleneck is the per-step straggler barrier (`1.8` to `3.2` ms tail vs `0.5` ms mean, leaving threads busy 18% to 54%), not IPC. Barrier-free threads reach `272,800` SPS (`1.09M` ticks/s) on `tetra`.
+  - KL A/B (4 baseline 100-epoch seeds vs `ref_kl_coef = 0.20` and `0.15 / lr 0.001`): baseline ended at `2.44` to `4.10` kills/ep while stronger anchors ended at `3.37` and `3.08` (inside seed spread); kept `ref_kl_coef = 0.05`, `lr = 0.003`.
+- **Track 2: RTX PRO 6000 Blackwell GPU arena benchmark (isolated from `archive/gpu`):**
+  - Full GPU tick (`fg_bench` with shared liquid ref) tops out at `62,302` SPS (`249,208` world-ticks/s) at `10,240` worlds / `79.6` GB VRAM (OOM at `12,288`) = `0.41x` CPU `hellstone`. Permanently frozen.
+  - Slim CUDA arena (`5307d5ea` snapshot, `68,720` B/env) hits `1.59M` to `1.72M` SPS at `32,768` envs in `2.25` GB VRAM with `4,096/4,096` byte-identical CPU-vs-GPU parity over `4,000` ticks (~11x CPU), viable later only for a bounded boss/combat micro-arena once ported forward.
+- **Track 3: Multi-seed worldgen + early progression funnel (`98a76780`, merged into `revamp`):**
+  - Built `hellstone/tests/worldgen_scen.c` (10.8 to 11.4 s/world): rebuilds oracle `base-v2` (seed 12345) byte for byte (`f625b095...56097`) and generates `33/48` arbitrary seeds cleanly (all 15 failures hit just 2 sites: `PlaceTile` tile 50 in pass 54 Smooth World, and chest tile 21 removal at `pass_015_support.c:2850` in passes 62/77).
+  - Built `hellstone/tests/progression_smoke.c` + `verify/golden/progression.sh` (runs in `make test`): all 11 early-game rungs pass on `base-v2` plus 7 generated worlds (`2, 3, 4, 13` train; `10001, 10002, 10003` held-out): load -> survive 512 ticks -> chop wood -> mine stone -> mine ore -> place block -> craft Work Bench -> place Work Bench -> craft Torches -> craft Furnace -> craft Wooden Sword (plus `Main.cs:36400` prefix roll in `crafting.c`).
+
 ---
 
 This is the final checkpoint of luminite, written 2026-11-07 when every

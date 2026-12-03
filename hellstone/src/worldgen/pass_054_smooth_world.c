@@ -831,10 +831,11 @@ static int ignore_helper(int rc)
 static int log_unimp(int rc, const char *what, int32_t x, int32_t y,
                      int32_t type)
 {
-    (void)what;
-    (void)x;
-    (void)y;
-    (void)type;
+    if (rc == TR_WG_ERR_UNIMPLEMENTED) {
+        fprintf(stderr, "UNIMP pass 54 %s type=%d x=%d y=%d\n", what, (int)type,
+                (int)x, (int)y);
+        fflush(stderr);
+    }
     return rc;
 }
 

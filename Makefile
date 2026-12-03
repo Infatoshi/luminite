@@ -14,6 +14,7 @@ test:
 	$(MAKE) -C hellstone test
 	$(MAKE) -C verify test
 	verify/golden/run.sh
+	verify/golden/progression.sh
 
 # Replay the committed oracle runs (verify/golden) with the native tick.
 golden:
