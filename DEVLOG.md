@@ -1,5 +1,45 @@
 # DEVLOG
 
+## 2026-12-03 (revamp audit on tetra, branch `revamp`)
+
+Re-verified `~/dev/luminite` on `tetra` (AMD Threadripper PRO 9985WX 64C/128T,
+4x RTX PRO 6000 Blackwell) and audited it against sibling projects `netherite`,
+`mkw-sim`/`puffer6-mkw`, and `nsmbw`/`puffer6-nsmbw`.
+
+- **Build and golden tests pass on `tetra`:** Extracted `Town.json` (122 KB) from
+  `/data/luminite/pack` snapshot `4b43d5ed` into gitignored `out/Town.json`.
+  `make -j16 test TOWN_NAMES_JSON=/home/infatoshi/dev/luminite/out/Town.json`
+  exited 0 with `475` PASS lines, 0 FAIL, `26 skipped` (no `cs/` tree), and all
+  three 1,024-tick oracle golden replays clean (`v2-play-abort-1024` 1.4818 s,
+  `v2-play-full-1024` 1.4595 s, `v3-play-full-1024` 1.4464 s). Built
+  `out/hellstone/tick_env` cleanly.
+- **Live `tetra` `tick_env` env-only throughput** (`stardust/train/prof.py --envonly`,
+  `out/golden/golden/scen/base-v2/scenario`, `frame_skip = 4`, `--tile-updates 0
+  --arena 1`, under ~50 host load, `nice -n 10`):
+  - `32` envs headless (`--client 0`): `55,979` SPS (`223,916` ticks/s), `313.1` us/step, `17.5` cores busy, `3.7%` kernel
+  - `64` envs headless (`--client 0`): `68,779` SPS (`275,116` ticks/s), `362.5` us/step, `24.9` cores busy, `3.7%` kernel
+  - `128` envs headless (`--client 0`): `75,070` SPS (`300,280` ticks/s), `397.9` us/step, `29.9` cores busy, `9.0%` kernel
+  - `256` envs headless (`--client 0`): `91,266` SPS (`365,064` ticks/s), `430.4` us/step, `39.3` cores busy, `7.0%` kernel
+  - `128` envs client-faithful (`--client 1`): `62,427` SPS (`249,708` ticks/s), `868.7` us/step (2.18x CPU cost), `54.2` cores busy, `4.0%` kernel
+- **Live `tetra` `train.py` phase breakdown (GPU 1, headless, `frame_skip = 4`):**
+  - `128` envs: `52,490` SPS (`0.312` s/update): PyTorch `ppo` `0.1365` s (43.8%), Python/copy/GAE glue `0.0952` s (30.5%), `collect.recv_wait` `0.0796` s (25.5%).
+  - `256` envs: `58,658` SPS (`0.559` s/update): `collect.recv_wait` `0.2363` s (42.3%), Python/copy/GAE glue `0.1826` s (32.7%), PyTorch `ppo` `0.1396` s (25.0%).
+  - Conclusion: the 2026-10-16 Anvil conclusion ("PPO math is 6%, native trainer has nothing to win") is inverted on `tetra`. PyTorch PPO + Python glue consumes 57.7% to 74.5% of wall time even for a 2-layer 256x256 MLP.
+- **Writable globals audit (`nm --size-sort -S out/hellstone/tick_env`):** `591`
+  mutable `.data`/`.bss` symbols total only `2,493,606` bytes (`2.38 MB`), led by
+  static scratch buffers (`tmp.1` 819 KB, `s_enc` 262 KB, `g_ck_field_cache` 131 KB,
+  `s_wg` 70 KB, `chunk_buf.1` 61 KB, `s_qx`/`s_qy` 32 KB each) and missing-`const`
+  metadata tables (`k_rows` 143 KB, `k_md_fields` 132 KB, `k_md_yoff_items` 69 KB,
+  `k_tick_sim_world_bind` 52 KB, `k_tick_sim_player_bind` 43 KB). Eliminating
+  these unblocks single-process multithreading and kills the 860 MB COW `fork()`
+  penalty.
+- **Subsystem audit (`docs/subsystems.tsv`):** `427` total (`300` ported-verified,
+  `1` ported-unverified, `57` partial, `5` stub, `64` absent). Updated `GOAL.md`
+  with the four-stage revamp plan aligned to `netherite`, `puffer6-mkw`, and
+  `puffer6-nsmbw`.
+
+---
+
 This is the final checkpoint of luminite, written 2026-11-07 when every
 copy of the project was folded into this repository. The day-by-day log
 from 2026-08-25 to 2026-10-21 (11,443 lines) is in git:
