@@ -927,12 +927,17 @@ $(TICK_DRIVER_PIC_OBJ_DIR)/src/npc/npc_new.o: $(TOWN_NAMES_INC)
 $(TICK_DRIVER_PIC_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
 -include $(TICK_DRIVER_PIC_OBJS:.o=.d)
 
+PROG_ENV_PIC_OBJ := $(TICK_DRIVER_PIC_OBJ_DIR)/src/tick/prog_env.o
+-include $(PROG_ENV_PIC_OBJ:.o=.d)
+
 MT_ENV_LIB := $(OUT)/libhellstone_env.so
-$(MT_ENV_LIB): src/tick/mt_env.c src/tick/mt_env.map include/terraria/mt_env.h tests/tick_env.c \
-		$(TICK_DRIVER_PIC_OBJS) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+$(MT_ENV_LIB): src/tick/mt_env.c src/tick/mt_env.map include/terraria/mt_env.h \
+		include/terraria/prog_env.h tests/tick_env.c \
+		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(MT_PIC_FLAGS) -shared $(TICK_INC) -Itests -o $@ src/tick/mt_env.c \
-		$(TICK_DRIVER_PIC_OBJS) -Wl,--version-script=src/tick/mt_env.map $(LDLIBS) -lpthread
+		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) -Wl,-soname,libhellstone_env.so \
+		-Wl,--version-script=src/tick/mt_env.map $(LDLIBS) -lpthread
 .PHONY: mt-env-lib
 mt-env-lib: $(MT_ENV_LIB)
 
@@ -1066,3 +1071,15 @@ $(TEST_PROG_ACTIONS): tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_ST
 	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_OBJS) $(LDLIBS)
 .PHONY: test-prog-actions
 test-prog-actions: $(TEST_PROG_ACTIONS) $(WORLDGEN_SCEN)
+
+# Multi-seed legal progression .lbc trajectory recorder + env_mode=1 parity gate.
+PROG_RECORD := $(OUT)/prog_record
+$(PROG_RECORD): tests/prog_record.c $(MT_ENV_LIB) $(PROG_ENV_OBJ) $(TICK_DRIVER_STAMP) \
+		include/terraria/mt_env.h include/terraria/prog_env.h \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/prog_record.c $(PROG_ENV_OBJ) $(TICK_DRIVER_OBJS) \
+		$(MT_ENV_LIB) -Wl,-rpath,'$$ORIGIN' $(LDLIBS) -lpthread
+.PHONY: prog-record
+prog-record: $(PROG_RECORD)

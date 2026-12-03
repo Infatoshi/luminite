@@ -48,9 +48,16 @@ extern "C" {
 
 #define TR_MT_ACT 6
 #define TR_MT_OBS 379
+#define TR_MT_PROG_OBS 415
+#define TR_MT_PROG_CRITIC_OBS 32
 #define TR_MT_INFO 24
 #define TR_MT_MAX_GROUPS 64
 #define TR_MT_MAX_SCENARIOS 64
+
+enum {
+    TR_MT_MODE_COMBAT = 0,
+    TR_MT_MODE_PROGRESSION = 1
+};
 
 typedef struct {
     const char *const *scenarios; /* up to TR_MT_MAX_SCENARIOS paths (NULL = base-v2 default) */
@@ -71,6 +78,7 @@ typedef struct {
     int32_t n_stagers;            /* 0 = auto */
     int32_t spin_us;              /* workers / caller spin before a futex sleep, default 200 */
     int32_t eval_mode;            /* 0 = training (refuses holdout / s10001..s10999), 1 = eval */
+    int32_t env_mode;             /* 0 = combat (default), 1 = progression (TR_MT_MODE_PROGRESSION) */
 } tr_mt_cfg_t;
 
 typedef struct {
@@ -101,9 +109,15 @@ TR_MT_API void tr_mt_cfg_default(tr_mt_cfg_t *cfg);
 /* NULL on failure (reason on stderr and in tr_mt_last_error()). */
 TR_MT_API tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg);
 TR_MT_API const char *tr_mt_last_error(void);
+TR_MT_API int tr_mt_obs_dim(const tr_mt_pool_t *p);
+TR_MT_API int tr_mt_critic_dim(const tr_mt_pool_t *p);
+TR_MT_API int tr_mt_info_dim(const tr_mt_pool_t *p);
+TR_MT_API int tr_mt_act_dim(const tr_mt_pool_t *p);
 /* Every env's current obs / info (starts a fresh episode first for any env
  * that has stepped since its episode began). 0 on success. */
 TR_MT_API int tr_mt_reset_all(tr_mt_pool_t *p, float *obs_out, float *info_out);
+TR_MT_API int tr_mt_reset_all_ex(tr_mt_pool_t *p, float *obs_out, float *critic_out,
+                                 float *info_out);
 /* Steps envs [start, start + count), which must be whole groups. Each
  * group is stepped by its own worker threads plus the calling thread.
  * Different callers may step disjoint groups concurrently. Any output may
@@ -123,9 +137,13 @@ TR_MT_API int tr_mt_submit_range(tr_mt_pool_t *p, int group_id, int start, int c
  * pointer may be NULL. 0 on success. */
 TR_MT_API int tr_mt_wait_group(tr_mt_pool_t *p, int group_id, float *obs_out, float *info_out,
                                int32_t *done_out, int32_t *err_out, int32_t *steps_out);
+TR_MT_API int tr_mt_wait_group_ex(tr_mt_pool_t *p, int group_id, float *obs_out,
+                                  float *critic_out, float *info_out, int32_t *done_out,
+                                  int32_t *err_out, int32_t *steps_out);
 /* Env i's current episode state (immediate mode: after a done step, the
  * new episode's first obs / info). Valid until the next step of env i. */
 TR_MT_API const float *tr_mt_env_obs(const tr_mt_pool_t *p, int i);
+TR_MT_API const float *tr_mt_env_critic_obs(const tr_mt_pool_t *p, int i);
 TR_MT_API const float *tr_mt_env_info(const tr_mt_pool_t *p, int i);
 TR_MT_API int tr_mt_group_of(const tr_mt_pool_t *p, int i);
 TR_MT_API int tr_mt_group_start(const tr_mt_pool_t *p, int g);
