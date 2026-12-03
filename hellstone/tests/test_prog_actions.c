@@ -525,6 +525,164 @@ static int dir_exists(const char *path)
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+static int test_milestones_and_shaping(const char *scen)
+{
+    void *mem = malloc(TPA_ARENA);
+    tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_prog_state_t st;
+    char err[512];
+    float r;
+    int32_t px;
+    int32_t py;
+    int i;
+
+    if (!mem || !sim) {
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    tr_ck_arena_init(&arena, mem, TPA_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    if (tr_tick_checkpoint_load(scen, &arena, &ck, err, sizeof(err)) != TR_CK_OK
+        || tr_tick_sim_load(sim, &ck) != TR_TICK_OK
+        || tr_prog_setup(sim, &ck, &st, 1000) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL test_milestones_and_shaping load %s\n", scen);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    /* Bucket 0 at spawn. */
+    if (tr_prog_sub_bucket(sim, &st) != 0) {
+        fprintf(stderr, "FAIL expected sub_bucket 0 at spawn, got %d\n",
+                (int)tr_prog_sub_bucket(sim, &st));
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    /* Anti-rut cap: wood > 30, stone > 40, ore > 24 should cap delta rewards. */
+    sim->players[0].inventory[20].type = 9; /* Wood */
+    sim->players[0].inventory[20].stack = 30;
+    sim->players[0].inventory[21].type = 3; /* Stone */
+    sim->players[0].inventory[21].stack = 40;
+    sim->players[0].inventory[22].type = 11; /* Iron Ore */
+    sim->players[0].inventory[22].stack = 24;
+    r = tr_prog_reward(sim, &st, 1);
+    if (r <= 0.0f) {
+        fprintf(stderr, "FAIL expected positive milestone+shaping reward, got %.3f\n", (double)r);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    /* Increase wood/stone/ore past caps: should yield 0 delta reward (same cell). */
+    sim->players[0].inventory[20].stack = 80;
+    sim->players[0].inventory[21].stack = 90;
+    sim->players[0].inventory[22].stack = 60;
+    r = tr_prog_reward(sim, &st, 1);
+    if (fabsf(r) > 1e-5f) {
+        fprintf(stderr, "FAIL anti-rut cap leaked reward %.5f\n", (double)r);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    /* Bucket 2: stone >= 20 && ore >= 3. */
+    if (tr_prog_sub_bucket(sim, &st) != 2) {
+        fprintf(stderr, "FAIL expected sub_bucket 2, got %d\n",
+                (int)tr_prog_sub_bucket(sim, &st));
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    /* Bucket 1 check with fresh state and workbench. */
+    {
+        tr_prog_state_t st1 = st;
+        sim->players[0].inventory[21].stack = 10;
+        sim->players[0].inventory[22].stack = 0;
+        if (tr_prog_sub_bucket(sim, &st1) != 1) {
+            fprintf(stderr, "FAIL expected sub_bucket 1, got %d\n",
+                    (int)tr_prog_sub_bucket(sim, &st1));
+            free(mem);
+            free(sim);
+            return 1;
+        }
+    }
+
+    /* Test new milestones 10..19. */
+    px = (int32_t)((sim->players[0].position.x + (float)sim->players[0].width * 0.5f) / 16.0f);
+    py = (int32_t)((sim->players[0].position.y + (float)sim->players[0].height) / 16.0f);
+    if (px >= 2 && py >= 2 && px + 2 < sim->ck->world.width && py + 2 < sim->ck->world.height) {
+        size_t id_f = tr_tile_id(&sim->ck->world, px, py);
+        size_t id_a = tr_tile_id(&sim->ck->world, px + 1, py);
+        sim->ck->world.state[id_f].bits |= TR_STATE_ACTIVE;
+        sim->ck->world.tile_type[id_f] = 17; /* Furnace */
+        sim->ck->world.state[id_a].bits |= TR_STATE_ACTIVE;
+        sim->ck->world.tile_type[id_a] = 16; /* Anvil */
+    }
+    sim->players[0].inventory[23].type = 22;   /* Iron Bar */
+    sim->players[0].inventory[23].stack = 3;
+    sim->players[0].inventory[24].type = 35;   /* Iron Anvil */
+    sim->players[0].inventory[24].stack = 1;
+    sim->players[0].inventory[25].type = 1;    /* Iron Pickaxe */
+    sim->players[0].inventory[25].stack = 1;
+    sim->players[0].inventory[26].type = 39;   /* Wooden Bow */
+    sim->players[0].inventory[26].stack = 1;
+    sim->players[0].armor_type[0] = 727;       /* Wood Helmet */
+    sim->players[0].armor_stack[0] = 1;
+    sim->players[0].stat_life_max = 120;       /* Life Crystal */
+    sim->players[0].inventory[27].type = 43;   /* Suspicious Looking Eye */
+    sim->players[0].inventory[27].stack = 1;
+    st.boss_kills = 1;                         /* Boss Kill */
+
+    if (tr_prog_sub_bucket(sim, &st) != 3) {
+        fprintf(stderr, "FAIL expected sub_bucket 3, got %d\n",
+                (int)tr_prog_sub_bucket(sim, &st));
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    r = tr_prog_reward(sim, &st, 1);
+    {
+        uint32_t req_new = TR_PROG_M_PLACE_FURNACE | TR_PROG_M_METAL_BAR
+            | TR_PROG_M_CRAFT_ANVIL | TR_PROG_M_PLACE_ANVIL
+            | TR_PROG_M_METAL_PICK | TR_PROG_M_CRAFT_BOW
+            | TR_PROG_M_ARMOR_PIECE | TR_PROG_M_LIFE_CRYSTAL
+            | TR_PROG_M_BOSS_SUMMON | TR_PROG_M_KILL_BOSS;
+        if ((st.milestones & req_new) != req_new || r < 70.0f) {
+            fprintf(stderr, "FAIL new milestones got=0x%05x want=0x%05x r=%.2f\n",
+                    (unsigned)st.milestones, (unsigned)req_new, (double)r);
+            free(mem);
+            free(sim);
+            return 1;
+        }
+    }
+
+    /* Exploration novelty bonus caps at 64 cells. */
+    for (i = 0; i < 80; i++) {
+        sim->players[0].position.x = (float)((100 + i * 8) * 16);
+        (void)tr_prog_reward(sim, &st, 1);
+    }
+    if (st.explore_count != 64) {
+        fprintf(stderr, "FAIL explore_count expected 64, got %d\n", (int)st.explore_count);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+
+    printf("PASS milestones_and_shaping milestones=0x%05x explore=%d\n",
+           (unsigned)st.milestones, (int)st.explore_count);
+    free(mem);
+    free(sim);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *base_scen = LUMINITE_ROOT "/out/golden/golden/scen/base-v2/scenario";
@@ -575,6 +733,8 @@ int main(int argc, char **argv)
 
     if (run_teacher(s2_scen, max_ticks, &r_s2) != 0)
         return 1;
-    printf("PASS test_prog_actions base-v2 + seed2\n");
+    if (test_milestones_and_shaping(base_scen) != 0)
+        return 1;
+    printf("PASS test_prog_actions base-v2 + seed2 + milestones\n");
     return 0;
 }

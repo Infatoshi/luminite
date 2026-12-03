@@ -73,12 +73,12 @@ enum {
     TR_PROG_CRAFT_WOOD_BOW = 5,    /* Item 39 */
     TR_PROG_CRAFT_WOOD_ARROW = 6,  /* Item 40 */
     TR_PROG_CRAFT_PLATFORM = 7,    /* Item 94 */
-    TR_PROG_CRAFT_METAL_BAR = 8,   /* Iron Bar 22 / Lead Bar 704 */
+    TR_PROG_CRAFT_METAL_BAR = 8,   /* Any pre-hardmode smeltable bar */
     TR_PROG_CRAFT_ANVIL = 9,       /* Iron Anvil 35 / Lead Anvil 716 */
-    TR_PROG_CRAFT_METAL_PICK = 10  /* Iron Pick 1 / Lead Pick 3499 / Copper Pick 3509 */
+    TR_PROG_CRAFT_METAL_PICK = 10  /* Iron/Lead/Silver/Tungsten/Gold/Platinum Pick */
 };
 
-/* 10 one-time progression milestones per episode (never double-counted). */
+/* 20 one-time progression milestones per episode (never double-counted). */
 enum {
     TR_PROG_M_WOOD_1 = 1u << 0,
     TR_PROG_M_WOOD_10 = 1u << 1,
@@ -90,7 +90,17 @@ enum {
     TR_PROG_M_CRAFT_FURNACE = 1u << 7,
     TR_PROG_M_CRAFT_SWORD = 1u << 8,
     TR_PROG_M_KILL_HOSTILE = 1u << 9,
-    TR_PROG_MILESTONE_COUNT = 10
+    TR_PROG_M_PLACE_FURNACE = 1u << 10,
+    TR_PROG_M_METAL_BAR = 1u << 11,
+    TR_PROG_M_CRAFT_ANVIL = 1u << 12,
+    TR_PROG_M_PLACE_ANVIL = 1u << 13,
+    TR_PROG_M_METAL_PICK = 1u << 14,
+    TR_PROG_M_CRAFT_BOW = 1u << 15,
+    TR_PROG_M_ARMOR_PIECE = 1u << 16,
+    TR_PROG_M_LIFE_CRYSTAL = 1u << 17,
+    TR_PROG_M_BOSS_SUMMON = 1u << 18,
+    TR_PROG_M_KILL_BOSS = 1u << 19,
+    TR_PROG_MILESTONE_COUNT = 20
 };
 
 typedef struct {
@@ -107,6 +117,11 @@ typedef struct {
     int32_t npc_type[TR_TICK_SIM_NPC_CAP];
     int32_t last_craft_rc;
     int32_t last_craft_item;
+    uint32_t subgoals;
+    int32_t boss_kills;
+    uint8_t npc_boss[TR_TICK_SIM_NPC_CAP];
+    int32_t explore_count;
+    uint32_t explore_cells[64];
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */
@@ -128,6 +143,11 @@ void tr_prog_observe_critic(const tr_tick_sim_t *sim,
 /* Update one-time milestones and compute step reward. */
 float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                      int enable_shaping);
+
+/* Returns 0..3 resource sub-bucket within current milestone frontier
+ * (mirrors Netherite resource bucketing so empty stations do not crowd
+ * out material-ready frontier snapshots). */
+int32_t tr_prog_sub_bucket(const tr_tick_sim_t *sim, const tr_prog_state_t *st);
 
 #ifdef __cplusplus
 }
