@@ -31,6 +31,9 @@ enum {
     PG_IT_COPPER_ORE = 12,
     PG_IT_GOLD_ORE = 13,
     PG_IT_SILVER_ORE = 14,
+    PG_IT_GOLD_BAR = 19,
+    PG_IT_COPPER_BAR = 20,
+    PG_IT_SILVER_BAR = 21,
     PG_IT_IRON_BAR = 22,
     PG_IT_GEL = 23,
     PG_IT_WOOD_SWORD = 24,
@@ -39,21 +42,35 @@ enum {
     PG_IT_WORKBENCH = 36,
     PG_IT_WOOD_BOW = 39,
     PG_IT_WOOD_ARROW = 40,
+    PG_IT_EYE_SUMMON = 43,
+    PG_IT_WORM_FOOD = 70,
     PG_IT_COPPER_COIN = 71,
     PG_IT_SILVER_COIN = 72,
     PG_IT_GOLD_COIN = 73,
     PG_IT_PLAT_COIN = 74,
     PG_IT_PLATFORM = 94,
+    PG_IT_NIGHTMARE_PICK = 103,
+    PG_IT_SLIME_CROWN = 560,
     PG_IT_TIN_ORE = 699,
     PG_IT_LEAD_ORE = 700,
     PG_IT_TUNGSTEN_ORE = 701,
     PG_IT_PLAT_ORE = 702,
+    PG_IT_TIN_BAR = 703,
     PG_IT_LEAD_BAR = 704,
+    PG_IT_TUNGSTEN_BAR = 705,
+    PG_IT_PLAT_BAR = 706,
     PG_IT_LEAD_ANVIL = 716,
+    PG_IT_DEATHBRINGER_PICK = 798,
+    PG_IT_ABEEMINATION = 1133,
+    PG_IT_BLOODY_SPINE = 1331,
+    PG_IT_PLAT_PICK = 3487,
+    PG_IT_TUNGSTEN_PICK = 3493,
     PG_IT_LEAD_PICK = 3499,
     PG_IT_COPPER_AXE = 3506,
+    PG_IT_COPPER_SHORTSWORD = 3507,
     PG_IT_COPPER_PICK = 3509,
-    PG_IT_COPPER_SHORTSWORD = 3507
+    PG_IT_SILVER_PICK = 3515,
+    PG_IT_GOLD_PICK = 3521
 };
 
 /* Tile IDs */
@@ -121,6 +138,76 @@ static int pg_count_ore(const tr_tick_player_t *p)
         + pg_count_item(p, PG_IT_PLAT_ORE);
 }
 
+static int pg_is_bar_item(int32_t t)
+{
+    return t == PG_IT_COPPER_BAR || t == PG_IT_TIN_BAR
+        || t == PG_IT_IRON_BAR || t == PG_IT_LEAD_BAR
+        || t == PG_IT_SILVER_BAR || t == PG_IT_TUNGSTEN_BAR
+        || t == PG_IT_GOLD_BAR || t == PG_IT_PLAT_BAR;
+}
+
+static int pg_count_bars(const tr_tick_player_t *p)
+{
+    return pg_count_item(p, PG_IT_COPPER_BAR)
+        + pg_count_item(p, PG_IT_TIN_BAR)
+        + pg_count_item(p, PG_IT_IRON_BAR)
+        + pg_count_item(p, PG_IT_LEAD_BAR)
+        + pg_count_item(p, PG_IT_SILVER_BAR)
+        + pg_count_item(p, PG_IT_TUNGSTEN_BAR)
+        + pg_count_item(p, PG_IT_GOLD_BAR)
+        + pg_count_item(p, PG_IT_PLAT_BAR);
+}
+
+static int pg_is_metal_pick_item(int32_t t)
+{
+    return t == PG_IT_IRON_PICK || t == PG_IT_LEAD_PICK
+        || t == PG_IT_SILVER_PICK || t == PG_IT_TUNGSTEN_PICK
+        || t == PG_IT_GOLD_PICK || t == PG_IT_PLAT_PICK
+        || t == PG_IT_NIGHTMARE_PICK || t == PG_IT_DEATHBRINGER_PICK;
+}
+
+static int pg_is_bow_item(int32_t t)
+{
+    return t == PG_IT_WOOD_BOW || t == 3504 || t == 3498
+        || t == 3510 || t == 3492 || t == 3516
+        || t == 3486 || t == 3522 || t == 3480;
+}
+
+static int pg_is_boss_summon_item(int32_t t)
+{
+    return t == PG_IT_SLIME_CROWN || t == PG_IT_EYE_SUMMON
+        || t == PG_IT_WORM_FOOD || t == PG_IT_BLOODY_SPINE
+        || t == PG_IT_ABEEMINATION;
+}
+
+static int pg_has_armor_piece(const tr_tick_player_t *p)
+{
+    int i;
+    for (i = 0; i < 3; i++) {
+        if (p->armor_type[i] > 0 && p->armor_stack[i] > 0)
+            return 1;
+    }
+    if (p->armor_head_slot[0] > 0 || p->armor_body_slot[1] > 0
+        || p->armor_leg_slot[2] > 0) {
+        return 1;
+    }
+    for (i = 0; i < 58; i++) {
+        const tr_tick_item_t *it = &p->inventory[i];
+        if (it->type > 0 && it->stack > 0 && it->defense > 0
+            && (it->head_slot > 0 || it->body_slot > 0 || it->leg_slot > 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int pg_is_boss_type(int32_t type)
+{
+    return type == 4 || type == 13 || type == 14 || type == 15
+        || type == 35 || type == 50 || type == 113
+        || type == 222 || type == 266;
+}
+
 static int pg_tile_active(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (x < 0 || y < 0 || x >= w->width || y >= w->height)
@@ -148,10 +235,12 @@ static int pg_tile_near(const tr_tick_sim_t *sim, uint16_t type, int32_t radius)
     return 0;
 }
 
-/* Map discrete recipe slot 1..10 to up to 3 candidate created item IDs. */
-static int pg_recipe_candidates(int32_t slot, int32_t out[3])
+/* Map discrete recipe slot 1..10 to up to 8 candidate created item IDs. */
+static int pg_recipe_candidates(int32_t slot, int32_t out[8])
 {
-    out[0] = out[1] = out[2] = 0;
+    int k;
+    for (k = 0; k < 8; k++)
+        out[k] = 0;
     switch (slot) {
     case TR_PROG_CRAFT_WORKBENCH:  out[0] = PG_IT_WORKBENCH; return 1;
     case TR_PROG_CRAFT_TORCH:      out[0] = PG_IT_TORCH; return 1;
@@ -163,7 +252,13 @@ static int pg_recipe_candidates(int32_t slot, int32_t out[3])
     case TR_PROG_CRAFT_METAL_BAR:
         out[0] = PG_IT_IRON_BAR;
         out[1] = PG_IT_LEAD_BAR;
-        return 2;
+        out[2] = PG_IT_SILVER_BAR;
+        out[3] = PG_IT_TUNGSTEN_BAR;
+        out[4] = PG_IT_GOLD_BAR;
+        out[5] = PG_IT_PLAT_BAR;
+        out[6] = PG_IT_COPPER_BAR;
+        out[7] = PG_IT_TIN_BAR;
+        return 8;
     case TR_PROG_CRAFT_ANVIL:
         out[0] = PG_IT_IRON_ANVIL;
         out[1] = PG_IT_LEAD_ANVIL;
@@ -171,8 +266,11 @@ static int pg_recipe_candidates(int32_t slot, int32_t out[3])
     case TR_PROG_CRAFT_METAL_PICK:
         out[0] = PG_IT_IRON_PICK;
         out[1] = PG_IT_LEAD_PICK;
-        out[2] = PG_IT_COPPER_PICK;
-        return 3;
+        out[2] = PG_IT_SILVER_PICK;
+        out[3] = PG_IT_TUNGSTEN_PICK;
+        out[4] = PG_IT_GOLD_PICK;
+        out[5] = PG_IT_PLAT_PICK;
+        return 6;
     default:
         return 0;
     }
@@ -180,7 +278,7 @@ static int pg_recipe_candidates(int32_t slot, int32_t out[3])
 
 static int32_t pg_find_available_candidate(const tr_tick_sim_t *sim, int32_t slot)
 {
-    int32_t cands[3];
+    int32_t cands[8];
     int n = pg_recipe_candidates(slot, cands);
     int k;
     int32_t i;
@@ -275,6 +373,7 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
         st->npc_live[i] = n->active ? 1u : 0u;
         st->npc_life[i] = n->life;
         st->npc_type[i] = n->type;
+        st->npc_boss[i] = n->boss ? 1u : 0u;
     }
     return TR_TICK_OK;
 }
@@ -360,12 +459,16 @@ int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
         const tr_tick_npc_t *n = &sim->npcs[i];
         if (st->npc_live[i] && !n->town_npc && !n->friendly && n->catch_item == 0) {
-            if (!n->active && st->npc_life[i] > 0 && n->life <= 0)
+            if (!n->active && st->npc_life[i] > 0 && n->life <= 0) {
                 st->kills++;
+                if (st->npc_boss[i] || pg_is_boss_type(st->npc_type[i]))
+                    st->boss_kills++;
+            }
         }
         st->npc_live[i] = n->active ? 1u : 0u;
         st->npc_life[i] = n->life;
         st->npc_type[i] = n->type;
+        st->npc_boss[i] = n->boss ? 1u : 0u;
     }
 
     /* Refresh adj_tile + available_recipe; attempt discrete recipe if requested. */
@@ -733,19 +836,63 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                      int enable_shaping)
 {
     static const float k_m_rew[TR_PROG_MILESTONE_COUNT] = {
-        1.0f, 2.0f, 3.0f, 4.0f, 3.0f, 3.0f, 2.0f, 4.0f, 3.0f, 3.0f
+        1.0f,  /* 0: WOOD_1 */
+        2.0f,  /* 1: WOOD_10 */
+        3.0f,  /* 2: CRAFT_BENCH */
+        4.0f,  /* 3: PLACE_BENCH */
+        3.0f,  /* 4: STONE_20 */
+        3.0f,  /* 5: MINE_ORE */
+        2.0f,  /* 6: CRAFT_TORCH */
+        3.0f,  /* 7: CRAFT_FURNACE */
+        3.0f,  /* 8: CRAFT_SWORD */
+        3.0f,  /* 9: KILL_HOSTILE */
+        3.5f,  /* 10: PLACE_FURNACE */
+        5.0f,  /* 11: METAL_BAR */
+        5.0f,  /* 12: CRAFT_ANVIL */
+        5.5f,  /* 13: PLACE_ANVIL */
+        5.0f,  /* 14: METAL_PICK */
+        4.0f,  /* 15: CRAFT_BOW */
+        5.0f,  /* 16: ARMOR_PIECE */
+        10.0f, /* 17: LIFE_CRYSTAL */
+        10.0f, /* 18: BOSS_SUMMON */
+        25.0f  /* 19: KILL_BOSS */
+    };
+    static const int32_t k_subgoal_slots[5] = {
+        TR_PROG_CRAFT_WORKBENCH,
+        TR_PROG_CRAFT_FURNACE,
+        TR_PROG_CRAFT_METAL_BAR,
+        TR_PROG_CRAFT_ANVIL,
+        TR_PROG_CRAFT_METAL_PICK
     };
     const tr_tick_player_t *p = &sim->players[0];
     int32_t wood = pg_count_item(p, PG_IT_WOOD);
     int32_t stone = pg_count_item(p, PG_IT_STONE);
     int32_t ore = pg_count_ore(p);
+    int32_t bars = pg_count_bars(p);
     int32_t wb = pg_count_item(p, PG_IT_WORKBENCH);
     int32_t torch = pg_count_item(p, PG_IT_TORCH);
     int32_t furnace = pg_count_item(p, PG_IT_FURNACE);
     int32_t sword = pg_count_item(p, PG_IT_WOOD_SWORD);
+    int32_t anvil = pg_count_item(p, PG_IT_IRON_ANVIL) + pg_count_item(p, PG_IT_LEAD_ANVIL);
+    int has_metal_pick = pg_is_metal_pick_item(st->last_craft_item);
+    int has_bow = pg_is_bow_item(st->last_craft_item);
+    int has_boss_summon = 0;
     uint32_t hit = 0;
     float rew = 0.0f;
     int k;
+    int i;
+
+    for (i = 0; i < 58; i++) {
+        const tr_tick_item_t *it = &p->inventory[i];
+        if (it->type <= 0 || it->stack <= 0)
+            continue;
+        if (pg_is_metal_pick_item(it->type))
+            has_metal_pick = 1;
+        if (pg_is_bow_item(it->type))
+            has_bow = 1;
+        if (pg_is_boss_summon_item(it->type))
+            has_boss_summon = 1;
+    }
 
     if (wood >= 1)
         hit |= TR_PROG_M_WOOD_1;
@@ -767,6 +914,27 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
         hit |= TR_PROG_M_CRAFT_SWORD;
     if (st->kills >= 1)
         hit |= TR_PROG_M_KILL_HOSTILE;
+    if (pg_tile_near(sim, PG_TL_FURNACE, 8))
+        hit |= TR_PROG_M_PLACE_FURNACE;
+    if (bars >= 1 || pg_is_bar_item(st->last_craft_item))
+        hit |= TR_PROG_M_METAL_BAR;
+    if (anvil >= 1 || st->last_craft_item == PG_IT_IRON_ANVIL
+        || st->last_craft_item == PG_IT_LEAD_ANVIL)
+        hit |= TR_PROG_M_CRAFT_ANVIL;
+    if (pg_tile_near(sim, PG_TL_ANVIL, 8))
+        hit |= TR_PROG_M_PLACE_ANVIL;
+    if (has_metal_pick)
+        hit |= TR_PROG_M_METAL_PICK;
+    if (has_bow)
+        hit |= TR_PROG_M_CRAFT_BOW;
+    if (pg_has_armor_piece(p))
+        hit |= TR_PROG_M_ARMOR_PIECE;
+    if (p->stat_life_max > 100)
+        hit |= TR_PROG_M_LIFE_CRYSTAL;
+    if (has_boss_summon)
+        hit |= TR_PROG_M_BOSS_SUMMON;
+    if (st->boss_kills >= 1)
+        hit |= TR_PROG_M_KILL_BOSS;
 
     for (k = 0; k < TR_PROG_MILESTONE_COUNT; k++) {
         uint32_t bit = 1u << k;
@@ -777,12 +945,49 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     }
 
     if (enable_shaping) {
-        if (wood > st->prev_wood)
-            rew += 0.05f * (float)(wood - st->prev_wood);
-        if (stone > st->prev_stone)
-            rew += 0.03f * (float)(stone - st->prev_stone);
-        if (ore > st->prev_ore)
-            rew += 0.10f * (float)(ore - st->prev_ore);
+        /* Capped raw resource delta shaping (anti-rut). */
+        int32_t w_old = st->prev_wood < 30 ? st->prev_wood : 30;
+        int32_t w_new = wood < 30 ? wood : 30;
+        int32_t s_old = st->prev_stone < 40 ? st->prev_stone : 40;
+        int32_t s_new = stone < 40 ? stone : 40;
+        int32_t o_old = st->prev_ore < 24 ? st->prev_ore : 24;
+        int32_t o_new = ore < 24 ? ore : 24;
+
+        if (w_new > w_old)
+            rew += 0.05f * (float)(w_new - w_old);
+        if (s_new > s_old)
+            rew += 0.03f * (float)(s_new - s_old);
+        if (o_new > o_old)
+            rew += 0.10f * (float)(o_new - o_old);
+
+        /* One-time craft-readiness subgoal bonuses (+0.5 each). */
+        for (k = 0; k < 5; k++) {
+            uint32_t sbit = 1u << k;
+            if (!(st->subgoals & sbit)
+                && pg_find_available_candidate(sim, k_subgoal_slots[k]) > 0) {
+                st->subgoals |= sbit;
+                rew += 0.5f;
+            }
+        }
+
+        /* Coarse (tx / 8, ty / 8) exploration novelty bonus (capped at 64 cells). */
+        if (st->explore_count < 64) {
+            int32_t cx = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f) / 8;
+            int32_t cy = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f) / 8;
+            uint32_t key = ((uint32_t)(cx & 0xFFFF) << 16) | (uint32_t)(cy & 0xFFFF);
+            int seen = 0;
+            for (k = 0; k < st->explore_count; k++) {
+                if (st->explore_cells[k] == key) {
+                    seen = 1;
+                    break;
+                }
+            }
+            if (!seen) {
+                st->explore_cells[st->explore_count++] = key;
+                rew += 0.05f;
+            }
+        }
+
         if (p->stat_life < st->prev_life)
             rew -= 0.02f * (float)(st->prev_life - p->stat_life);
         if (p->dead || p->stat_life <= 0)
@@ -794,4 +999,48 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     st->prev_ore = ore;
     st->prev_life = p->stat_life;
     return rew;
+}
+
+int32_t tr_prog_sub_bucket(const tr_tick_sim_t *sim, const tr_prog_state_t *st)
+{
+    const tr_tick_player_t *p;
+    int32_t wood;
+    int32_t stone;
+    int32_t ore;
+    int32_t bars;
+    int has_wb;
+    int has_furnace;
+    int has_anvil;
+    int has_summon = 0;
+    int i;
+
+    if (!sim || !st)
+        return 0;
+
+    p = &sim->players[0];
+    wood = pg_count_item(p, PG_IT_WOOD);
+    stone = pg_count_item(p, PG_IT_STONE);
+    ore = pg_count_ore(p);
+    bars = pg_count_bars(p);
+    has_wb = (pg_count_item(p, PG_IT_WORKBENCH) > 0)
+        || ((st->milestones & TR_PROG_M_PLACE_BENCH) != 0);
+    has_furnace = (pg_count_item(p, PG_IT_FURNACE) > 0)
+        || ((st->milestones & TR_PROG_M_PLACE_FURNACE) != 0);
+    has_anvil = (pg_count_item(p, PG_IT_IRON_ANVIL) + pg_count_item(p, PG_IT_LEAD_ANVIL) > 0)
+        || ((st->milestones & TR_PROG_M_PLACE_ANVIL) != 0);
+
+    for (i = 0; i < 58; i++) {
+        if (p->inventory[i].stack > 0 && pg_is_boss_summon_item(p->inventory[i].type)) {
+            has_summon = 1;
+            break;
+        }
+    }
+
+    if (bars >= 3 || (has_anvil && bars >= 1) || has_summon)
+        return 3;
+    if ((stone >= 20 && ore >= 3) || (has_furnace && ore >= 1))
+        return 2;
+    if (has_wb || (wood >= 10 && stone >= 10))
+        return 1;
+    return 0;
 }
