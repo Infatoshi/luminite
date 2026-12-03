@@ -53,10 +53,12 @@
 #include "tick_env.c"
 #pragma GCC diagnostic pop
 
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <sys/resource.h>
 #include <time.h>
+#include "terraria/mt_env.h"
 
 #define MB_REG ((size_t)2 << 30)
 enum { MB_PAGE = 4096, MB_MAX_ENVS = 1024 };
@@ -89,6 +91,10 @@ typedef struct {
     int32_t worlds;
     int32_t ticks;
     int32_t envs;
+    int32_t groups;
+    int32_t threads;
+    int32_t spares;
+    int32_t stagers;
     double seconds;
     double warmup;
     int32_t frame_skip;
@@ -99,6 +105,8 @@ static size_t g_off_sim;
 static size_t g_off_ck;
 static size_t g_off_arena;
 static char g_input[4096];
+static char g_input2[4096];
+static char g_lib_path[4096];
 
 static double mb_now(void)
 {
@@ -972,6 +980,8 @@ static int mb_memory(const mb_image_t *im, const mb_cfg_t *cfg)
 
 /* ---- throughput ----------------------------------------------------- */
 
+enum { MB_LAT_SAMPLES = 4096 };
+
 typedef struct {
     const mb_image_t *im;
     const mb_cfg_t *cfg;
@@ -981,6 +991,8 @@ typedef struct {
     _Atomic long resets;
     double reset_s;
     double reset_max;
+    double step_lat[MB_LAT_SAMPLES];
+    int32_t step_lat_n;
     int rc;
 } mb_env_t;
 
@@ -994,6 +1006,7 @@ static void *mb_env_thread(void *arg)
     uint64_t s = 0xABCDEF00ull + (uint64_t)(uint32_t)e->idx;
     int32_t act[TE_ACT];
     int32_t episode = 0;
+    uint32_t lat_seq = 0;
     e->rc = -1;
     if (mb_clone(e->im, &e->w) != 0) {
         pthread_barrier_wait(&g_start);
@@ -1002,8 +1015,13 @@ static void *mb_env_thread(void *arg)
     mb_episode_start(e->w.sim, &ep, 1 + e->idx);
     pthread_barrier_wait(&g_start);
     while (!atomic_load_explicit(&g_stop, memory_order_relaxed)) {
+        double st0 = mb_now();
+        double st_dt;
         mb_action(&s, act);
         mb_episode_step(e->w.sim, &ep, act, e->cfg->frame_skip, e->cfg->max_steps);
+        st_dt = mb_now() - st0;
+        if (e->step_lat_n < MB_LAT_SAMPLES && (lat_seq++ & 3u) == 0)
+            e->step_lat[e->step_lat_n++] = st_dt;
         atomic_fetch_add_explicit(&e->steps, 1, memory_order_relaxed);
         if (ep.done) {
             double t0 = mb_now();
@@ -1117,13 +1135,36 @@ static int mb_bench(const mb_image_t *im, const mb_cfg_t *cfg)
     {
         double dt = t1 - t0;
         double steps = (double)(s1 - s0);
+        size_t tot_lat = 0;
+        double *all_lat = NULL;
+        double p50 = 0.0, p95 = 0.0, p99 = 0.0, smax = 0.0;
+        for (i = 0; i < n; i++)
+            tot_lat += (size_t)e[i].step_lat_n;
+        if (tot_lat > 0) {
+            all_lat = (double *)malloc(tot_lat * sizeof(double));
+            if (all_lat) {
+                size_t pos = 0;
+                for (i = 0; i < n; i++) {
+                    memcpy(all_lat + pos, e[i].step_lat,
+                           (size_t)e[i].step_lat_n * sizeof(double));
+                    pos += (size_t)e[i].step_lat_n;
+                }
+                qsort(all_lat, tot_lat, sizeof(double), mb_cmp_double);
+                p50 = all_lat[tot_lat / 2] * 1e3;
+                p95 = all_lat[(tot_lat * 95) / 100] * 1e3;
+                p99 = all_lat[(tot_lat * 99) / 100] * 1e3;
+                smax = all_lat[tot_lat - 1] * 1e3;
+                free(all_lat);
+            }
+        }
         printf("bench client=%d envs=%d threads=%d frame_skip=%d seconds=%.1f sps=%.0f "
                "ticks_per_s=%.0f wall_us_per_step=%.1f cpu_us_per_step=%.1f cores_busy=%.1f "
-               "kernel_frac=%.3f pss_mb=%.0f private_dirty_mb=%.0f vmrss_mb=%.0f vmhwm_mb=%.0f "
+               "kernel_frac=%.3f step_p50_ms=%.3f step_p95_ms=%.3f step_p99_ms=%.3f "
+               "step_max_ms=%.3f pss_mb=%.0f private_dirty_mb=%.0f vmrss_mb=%.0f vmhwm_mb=%.0f "
                "resets=%ld reset_mean_ms=%.3f reset_max_ms=%.3f\n",
                g_client, (int)n, (int)n, (int)cfg->frame_skip, dt, steps / dt,
                steps * cfg->frame_skip / dt, dt * n / steps * 1e6, (c1 - c0) / steps * 1e6,
-               (c1 - c0) / dt, (k1 - k0) / (c1 - c0), (double)pss / 1024.0,
+               (c1 - c0) / dt, (k1 - k0) / (c1 - c0), p50, p95, p99, smax, (double)pss / 1024.0,
                (double)dirty / 1024.0, (double)rss / 1024.0, (double)hwm / 1024.0, resets,
                resets ? reset_s / (double)resets * 1e3 : 0.0, reset_max * 1e3);
         fflush(stdout);
@@ -1131,6 +1172,382 @@ static int mb_bench(const mb_image_t *im, const mb_cfg_t *cfg)
     pthread_barrier_destroy(&g_start);
     free(e);
     free(th);
+    return 0;
+}
+
+/* ---- libhellstone_env.so (dlopen) tests & overlap bench --------------- */
+
+typedef struct {
+    void *dl;
+    void (*tr_mt_cfg_default)(tr_mt_cfg_t *);
+    tr_mt_pool_t *(*tr_mt_create)(const tr_mt_cfg_t *);
+    const char *(*tr_mt_last_error)(void);
+    int (*tr_mt_reset_all)(tr_mt_pool_t *, float *, float *);
+    int (*tr_mt_step_range)(tr_mt_pool_t *, int, int, const int32_t *, const int32_t *,
+                            float *, float *, int32_t *, int32_t *, int32_t *);
+    int (*tr_mt_submit_range)(tr_mt_pool_t *, int, int, int, const int32_t *, const int32_t *);
+    int (*tr_mt_wait_group)(tr_mt_pool_t *, int, float *, float *, int32_t *, int32_t *,
+                            int32_t *);
+    int (*tr_mt_group_start)(const tr_mt_pool_t *, int);
+    void (*tr_mt_get_stats)(const tr_mt_pool_t *, tr_mt_stats_t *);
+    void (*tr_mt_destroy)(tr_mt_pool_t *);
+} mt_api_t;
+
+static int mt_api_load(mt_api_t *a)
+{
+    const char *path = g_lib_path[0] ? g_lib_path : LUMINITE_ROOT "/out/hellstone/libhellstone_env.so";
+    void *dl = dlopen(path, RTLD_NOW);
+    if (!dl) {
+        fprintf(stderr, "dlopen(%s): %s\n", path, dlerror());
+        return -1;
+    }
+    memset(a, 0, sizeof(*a));
+    a->dl = dl;
+#define MT_SYM(name)                                                                               \
+    do {                                                                                           \
+        void *sym_ = dlsym(dl, #name);                                                             \
+        if (!sym_) {                                                                               \
+            fprintf(stderr, "dlsym(%s): %s\n", #name, dlerror());                                  \
+            dlclose(dl);                                                                           \
+            return -1;                                                                             \
+        }                                                                                          \
+        memcpy(&a->name, &sym_, sizeof(sym_));                                                     \
+    } while (0)
+    MT_SYM(tr_mt_cfg_default);
+    MT_SYM(tr_mt_create);
+    MT_SYM(tr_mt_last_error);
+    MT_SYM(tr_mt_reset_all);
+    MT_SYM(tr_mt_step_range);
+    MT_SYM(tr_mt_submit_range);
+    MT_SYM(tr_mt_wait_group);
+    MT_SYM(tr_mt_group_start);
+    MT_SYM(tr_mt_get_stats);
+    MT_SYM(tr_mt_destroy);
+#undef MT_SYM
+    return 0;
+}
+
+static int mb_mt_parity(const mb_cfg_t *cfg)
+{
+    mt_api_t mt;
+    tr_mt_cfg_t c;
+    tr_mt_pool_t *p;
+    const char *scens[2];
+    const char *bad1 = "/tmp/h2_holdout_test/s10001/scenario";
+    const char *bad2 = "/tmp/h2_holdout_dir/holdout/scenario";
+    const char *eval_link = "/tmp/h2_eval_s10001";
+    enum { NENV = 16, NSTEPS = 20 };
+    float *par_obs, *ser_obs, *par_info, *ser_info;
+    int32_t *par_done, *ser_done, *par_err, *ser_err, *par_steps, *ser_steps;
+    int32_t *acts;
+    int32_t step, i, g;
+    uint64_t rng = 0x123456789ABCDEF0ull;
+    tr_mt_stats_t st;
+
+    if (mt_api_load(&mt) != 0)
+        return 1;
+
+    /* 1. Holdout guard checks */
+    mt.tr_mt_cfg_default(&c);
+    c.n_envs = 4;
+    c.n_spares = 4;
+    c.eval_mode = 0;
+    c.n_scenarios = 1;
+    c.scenarios = &bad1;
+    if (mt.tr_mt_create(&c) != NULL) {
+        fprintf(stderr, "FAIL holdout guard accepted s10001 in eval_mode=0\n");
+        return 1;
+    }
+    c.scenarios = &bad2;
+    if (mt.tr_mt_create(&c) != NULL) {
+        fprintf(stderr, "FAIL holdout guard accepted holdout path in eval_mode=0\n");
+        return 1;
+    }
+    char abs_input[4096];
+    unlink(eval_link);
+    if (realpath(g_input, abs_input) && symlink(abs_input, eval_link) == 0) {
+        c.eval_mode = 1;
+        c.scenarios = &eval_link;
+        p = mt.tr_mt_create(&c);
+        unlink(eval_link);
+        if (!p) {
+            fprintf(stderr, "FAIL holdout guard refused s10001 in eval_mode=1: %s\n",
+                    mt.tr_mt_last_error());
+            return 1;
+        }
+        mt.tr_mt_destroy(p);
+    }
+    printf("PASS holdout_guard eval_mode=0 refused s10001 and holdout; eval_mode=1 accepted\n");
+
+    /* 2. Multi-seed 16/16 bit-exact parallel-vs-serial parity */
+    scens[0] = g_input;
+    scens[1] = g_input2[0] ? g_input2 : g_input;
+
+    par_obs = (float *)calloc((size_t)NENV * TE_OBS, sizeof(float));
+    ser_obs = (float *)calloc((size_t)NENV * TE_OBS, sizeof(float));
+    par_info = (float *)calloc((size_t)NENV * TE_INFO, sizeof(float));
+    ser_info = (float *)calloc((size_t)NENV * TE_INFO, sizeof(float));
+    par_done = (int32_t *)calloc(NENV, sizeof(int32_t));
+    ser_done = (int32_t *)calloc(NENV, sizeof(int32_t));
+    par_err = (int32_t *)calloc(NENV, sizeof(int32_t));
+    ser_err = (int32_t *)calloc(NENV, sizeof(int32_t));
+    par_steps = (int32_t *)calloc(NENV, sizeof(int32_t));
+    ser_steps = (int32_t *)calloc(NENV, sizeof(int32_t));
+    acts = (int32_t *)calloc((size_t)NSTEPS * NENV * TE_ACT, sizeof(int32_t));
+    if (!par_obs || !ser_obs || !par_info || !ser_info || !par_done || !ser_done || !par_err
+        || !ser_err || !par_steps || !ser_steps || !acts)
+        return 1;
+
+    for (step = 0; step < NSTEPS; step++)
+        for (i = 0; i < NENV; i++)
+            mb_action(&rng, acts + ((size_t)step * NENV + (size_t)i) * TE_ACT);
+
+    mt.tr_mt_cfg_default(&c);
+    c.scenarios = scens;
+    c.n_scenarios = 2;
+    c.n_envs = NENV;
+    c.n_groups = 4;
+    c.frame_skip = cfg->frame_skip;
+    c.max_steps = 6; /* force resets and scenario rotation */
+    c.client = g_client;
+    c.tile_updates = g_tile_updates;
+    c.arena = g_arena;
+    c.player_full = g_player_full;
+    c.seed = 777;
+    c.prestage = 1;
+    p = mt.tr_mt_create(&c);
+    if (!p) {
+        fprintf(stderr, "tr_mt_create parallel failed: %s\n", mt.tr_mt_last_error());
+        return 1;
+    }
+
+    mt.tr_mt_cfg_default(&c);
+    c.scenarios = scens;
+    c.n_scenarios = 2;
+    c.n_envs = NENV;
+    c.n_groups = 1;
+    c.n_threads = 1;
+    c.frame_skip = cfg->frame_skip;
+    c.max_steps = 6;
+    c.client = g_client;
+    c.tile_updates = g_tile_updates;
+    c.arena = g_arena;
+    c.player_full = g_player_full;
+    c.seed = 777;
+    c.prestage = 0;
+    tr_mt_pool_t *ps = mt.tr_mt_create(&c);
+    if (!ps) {
+        fprintf(stderr, "tr_mt_create serial failed: %s\n", mt.tr_mt_last_error());
+        mt.tr_mt_destroy(p);
+        return 1;
+    }
+
+    for (step = 0; step < NSTEPS; step++) {
+        const int32_t *a_step = acts + (size_t)step * NENV * TE_ACT;
+        for (g = 0; g < 4; g++) {
+            int gs = mt.tr_mt_group_start(p, g);
+            int gc = mt.tr_mt_group_start(p, g + 1) - gs;
+            if (mt.tr_mt_submit_range(p, g, gs, gc, a_step, NULL) != 0)
+                return 1;
+        }
+        for (g = 0; g < 4; g++) {
+            if (mt.tr_mt_wait_group(p, g, par_obs, par_info, par_done, par_err, par_steps) != 0)
+                return 1;
+        }
+        if (mt.tr_mt_step_range(ps, 0, NENV, a_step, NULL, ser_obs, ser_info, ser_done, ser_err,
+                                ser_steps)
+            != 0)
+            return 1;
+        for (i = 0; i < NENV; i++) {
+            if (memcmp(par_obs + (size_t)i * TE_OBS, ser_obs + (size_t)i * TE_OBS,
+                       TE_OBS * sizeof(float))
+                    != 0
+                || memcmp(par_info + (size_t)i * TE_INFO, ser_info + (size_t)i * TE_INFO,
+                          TE_INFO * sizeof(float))
+                       != 0
+                || par_done[i] != ser_done[i] || par_err[i] != ser_err[i]
+                || par_steps[i] != ser_steps[i]) {
+                fprintf(stderr, "FAIL mt_parity step=%d env=%d\n", (int)step, (int)i);
+                mt.tr_mt_destroy(p);
+                mt.tr_mt_destroy(ps);
+                return 1;
+            }
+        }
+    }
+    mt.tr_mt_get_stats(p, &st);
+    printf("PASS mt_parity 16/16 bit-exact steps=%d resets=%llu swap_resets=%llu sync_resets=%llu "
+           "scenarios=(%s, %s)\n",
+           NSTEPS, (unsigned long long)st.resets, (unsigned long long)st.swap_resets,
+           (unsigned long long)st.sync_resets, scens[0], scens[1]);
+    mt.tr_mt_destroy(p);
+    mt.tr_mt_destroy(ps);
+    free(par_obs);
+    free(ser_obs);
+    free(par_info);
+    free(ser_info);
+    free(par_done);
+    free(ser_done);
+    free(par_err);
+    free(ser_err);
+    free(par_steps);
+    free(ser_steps);
+    free(acts);
+    dlclose(mt.dl);
+    return 0;
+}
+
+static int mb_overlap(const mb_cfg_t *cfg)
+{
+    mt_api_t mt;
+    tr_mt_cfg_t c;
+    tr_mt_pool_t *p;
+    const char *scens[2];
+    int32_t n_scen = 1;
+    int32_t n = cfg->envs;
+    int32_t ng = cfg->groups > 0 ? cfg->groups : 4;
+    float *obs, *info;
+    int32_t *done, *err, *steps, *acts;
+    uint64_t rng = 0xCAFEBABE12345678ull;
+    double *lat = NULL;
+    size_t lat_n = 0, lat_cap = 16384;
+    double t_start, t_measure_start = 0.0, t_end;
+    uint64_t m_steps = 0;
+    tr_mt_stats_t st0, st1;
+    int32_t g, i;
+    int warmed = 0;
+    long pss, hwm;
+
+    if (mt_api_load(&mt) != 0)
+        return 1;
+    scens[0] = g_input;
+    if (g_input2[0]) {
+        scens[1] = g_input2;
+        n_scen = 2;
+    }
+    mt.tr_mt_cfg_default(&c);
+    c.scenarios = scens;
+    c.n_scenarios = n_scen;
+    c.n_envs = n;
+    c.n_groups = ng;
+    c.n_threads = cfg->threads;
+    c.n_spares = cfg->spares;
+    c.n_stagers = cfg->stagers;
+    c.frame_skip = cfg->frame_skip;
+    c.max_steps = cfg->max_steps;
+    c.client = g_client;
+    c.tile_updates = g_tile_updates;
+    c.arena = g_arena;
+    c.player_full = g_player_full;
+    c.seed = 123;
+    c.prestage = 1;
+
+    p = mt.tr_mt_create(&c);
+    if (!p) {
+        fprintf(stderr, "tr_mt_create failed: %s\n", mt.tr_mt_last_error());
+        return 1;
+    }
+
+    obs = (float *)calloc((size_t)n * TE_OBS, sizeof(float));
+    info = (float *)calloc((size_t)n * TE_INFO, sizeof(float));
+    done = (int32_t *)calloc((size_t)n, sizeof(int32_t));
+    err = (int32_t *)calloc((size_t)n, sizeof(int32_t));
+    steps = (int32_t *)calloc((size_t)n, sizeof(int32_t));
+    acts = (int32_t *)calloc((size_t)n * TE_ACT, sizeof(int32_t));
+    lat = (double *)malloc(lat_cap * sizeof(double));
+    if (!obs || !info || !done || !err || !steps || !acts || !lat)
+        return 1;
+
+    for (i = 0; i < n; i++)
+        mb_action(&rng, acts + (size_t)i * TE_ACT);
+    for (g = 0; g < ng; g++) {
+        int gs = mt.tr_mt_group_start(p, g);
+        int gc = mt.tr_mt_group_start(p, g + 1) - gs;
+        mt.tr_mt_submit_range(p, g, gs, gc, acts, NULL);
+    }
+
+    t_start = mb_now();
+    memset(&st0, 0, sizeof(st0));
+    g = 0;
+    for (;;) {
+        double now = mb_now();
+        double w0, w1;
+        int gs = mt.tr_mt_group_start(p, g);
+        int gc = mt.tr_mt_group_start(p, g + 1) - gs;
+        if (!warmed && now - t_start >= cfg->warmup) {
+            warmed = 1;
+            t_measure_start = now;
+            m_steps = 0;
+            lat_n = 0;
+            mt.tr_mt_get_stats(p, &st0);
+        }
+        w0 = mb_now();
+        if (mt.tr_mt_wait_group(p, g, obs, info, done, err, steps) != 0) {
+            fprintf(stderr, "wait_group failed: %s\n", mt.tr_mt_last_error());
+            return 1;
+        }
+        w1 = mb_now();
+        if (warmed) {
+            m_steps += (uint64_t)gc;
+            if (lat_n == lat_cap) {
+                lat_cap *= 2;
+                lat = (double *)realloc(lat, lat_cap * sizeof(double));
+                if (!lat)
+                    return 1;
+            }
+            lat[lat_n++] = w1 - w0;
+        }
+        for (i = gs; i < gs + gc; i++)
+            mb_action(&rng, acts + (size_t)i * TE_ACT);
+        mt.tr_mt_submit_range(p, g, gs, gc, acts, NULL);
+        g = (g + 1) % ng;
+        if (warmed && g == 0 && mb_now() - t_measure_start >= cfg->seconds)
+            break;
+    }
+    t_end = mb_now();
+    /* Drain final in-flight groups */
+    for (i = 0; i < ng; i++)
+        mt.tr_mt_wait_group(p, i, obs, info, done, err, steps);
+
+    mt.tr_mt_get_stats(p, &st1);
+    pss = mb_rollup_kb("Pss");
+    hwm = mb_status_kb("VmHWM");
+    {
+        double dt = t_end - t_measure_start;
+        uint64_t resets = st1.resets - st0.resets;
+        uint64_t swaps = st1.swap_resets - st0.swap_resets;
+        uint64_t syncs = st1.sync_resets - st0.sync_resets;
+        uint64_t jobs = st1.jobs - st0.jobs;
+        double env_mean_ms = m_steps ? (double)(st1.env_ns - st0.env_ns) / (double)m_steps * 1e-6 : 0.0;
+        double job_mean_ms = jobs ? (double)(st1.job_ns - st0.job_ns) / (double)jobs * 1e-6 : 0.0;
+        double p50 = 0.0, p95 = 0.0, p99 = 0.0, lmax = 0.0;
+        if (lat_n > 0) {
+            qsort(lat, lat_n, sizeof(double), mb_cmp_double);
+            p50 = lat[lat_n / 2] * 1e3;
+            p95 = lat[(lat_n * 95) / 100] * 1e3;
+            p99 = lat[(lat_n * 99) / 100] * 1e3;
+            lmax = lat[lat_n - 1] * 1e3;
+        }
+        printf("overlap client=%d envs=%d groups=%d spares=%d stagers=%d sps=%.0f "
+               "ticks_per_s=%.0f wait_p50_ms=%.3f wait_p95_ms=%.3f wait_p99_ms=%.3f "
+               "wait_max_ms=%.3f env_mean_ms=%.3f job_mean_ms=%.3f resets=%llu "
+               "swap_resets=%llu sync_resets=%llu reset_max_ms=%.3f pss_mb=%.0f vmhwm_mb=%.0f\n",
+               g_client, (int)n, (int)ng, (int)st1.n_spares, (int)st1.n_stagers,
+               (double)m_steps / dt, (double)m_steps * cfg->frame_skip / dt, p50, p95, p99, lmax,
+               env_mean_ms, job_mean_ms, (unsigned long long)resets, (unsigned long long)swaps,
+               (unsigned long long)syncs, (double)st1.reset_max_ns * 1e-6, (double)pss / 1024.0,
+               (double)hwm / 1024.0);
+        fflush(stdout);
+    }
+
+    mt.tr_mt_destroy(p);
+    free(obs);
+    free(info);
+    free(done);
+    free(err);
+    free(steps);
+    free(acts);
+    free(lat);
+    dlclose(mt.dl);
     return 0;
 }
 
@@ -1154,12 +1571,24 @@ static int mb_parse(mb_cfg_t *c, int argc, char **argv)
             snprintf(c->mode, sizeof(c->mode), "%s", v);
         else if (strcmp(k, "--input") == 0)
             snprintf(g_input, sizeof(g_input), "%s", v);
+        else if (strcmp(k, "--input2") == 0)
+            snprintf(g_input2, sizeof(g_input2), "%s", v);
+        else if (strcmp(k, "--lib") == 0)
+            snprintf(g_lib_path, sizeof(g_lib_path), "%s", v);
         else if (strcmp(k, "--worlds") == 0)
             c->worlds = (int32_t)atoi(v);
         else if (strcmp(k, "--ticks") == 0)
             c->ticks = (int32_t)atoi(v);
         else if (strcmp(k, "--envs") == 0)
             c->envs = (int32_t)atoi(v);
+        else if (strcmp(k, "--groups") == 0)
+            c->groups = (int32_t)atoi(v);
+        else if (strcmp(k, "--threads") == 0)
+            c->threads = (int32_t)atoi(v);
+        else if (strcmp(k, "--spares") == 0)
+            c->spares = (int32_t)atoi(v);
+        else if (strcmp(k, "--stagers") == 0)
+            c->stagers = (int32_t)atoi(v);
         else if (strcmp(k, "--seconds") == 0)
             c->seconds = atof(v);
         else if (strcmp(k, "--warmup") == 0)
@@ -1206,6 +1635,10 @@ int main(int argc, char **argv)
     int rc = mb_parse(&cfg, argc, argv);
     if (rc)
         return rc;
+    if (strcmp(cfg.mode, "mt_parity") == 0)
+        return mb_mt_parity(&cfg);
+    if (strcmp(cfg.mode, "overlap") == 0)
+        return mb_overlap(&cfg);
     g_off_sim = mb_rup(sizeof(mb_hdr_t), MB_PAGE);
     g_off_ck = g_off_sim + mb_rup(sizeof(tr_tick_sim_t), MB_PAGE);
     g_off_arena = g_off_ck + mb_rup(sizeof(tr_tick_checkpoint_t), MB_PAGE);

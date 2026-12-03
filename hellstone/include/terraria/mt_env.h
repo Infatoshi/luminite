@@ -50,13 +50,14 @@ extern "C" {
 #define TR_MT_OBS 379
 #define TR_MT_INFO 24
 #define TR_MT_MAX_GROUPS 64
+#define TR_MT_MAX_SCENARIOS 64
 
 typedef struct {
-    const char *const *scenarios; /* 1 path (NULL = the base-v2 default) */
-    int32_t n_scenarios;          /* must be 1 (see the header comment) */
+    const char *const *scenarios; /* up to TR_MT_MAX_SCENARIOS paths (NULL = base-v2 default) */
+    int32_t n_scenarios;          /* 0 or 1 = single scenario; 1..64 = multi-seed bank */
     int32_t n_envs;
     int32_t n_groups;             /* contiguous env groups, one per caller buffer */
-    int32_t n_threads;            /* threads per group incl. the caller; 0 = min(group size, 64) */
+    int32_t n_threads;            /* threads per group (0 = auto up to n_cpus) */
     int32_t frame_skip;           /* default 4 */
     int32_t max_steps;            /* default 1000 */
     int32_t client;               /* 0 dedicated server, 1 client frame */
@@ -66,9 +67,10 @@ typedef struct {
     uint64_t seed;                /* 0 = first episodes keep the image RNG (tick_env) */
     int32_t passthrough_reset;    /* 1 = tick_env pass-through step, 0 = immediate */
     int32_t prestage;             /* default 1: spare worlds cleaned by stager threads */
-    int32_t n_spares;             /* spare worlds shared by all envs, 0 = max(8, n_envs / 4) */
+    int32_t n_spares;             /* spare worlds shared by all envs, 0 = max(8, n_envs) */
     int32_t n_stagers;            /* 0 = auto */
     int32_t spin_us;              /* workers / caller spin before a futex sleep, default 200 */
+    int32_t eval_mode;            /* 0 = training (refuses holdout / s10001..s10999), 1 = eval */
 } tr_mt_cfg_t;
 
 typedef struct {
@@ -108,6 +110,18 @@ TR_MT_API int tr_mt_reset_all(tr_mt_pool_t *p, float *obs_out, float *info_out);
  * be NULL. 0 on success. */
 TR_MT_API int tr_mt_step_range(tr_mt_pool_t *p, int start, int count, const int32_t *actions,
                                const int32_t *seeds, float *obs_out, float *info_out,
+                               int32_t *done_out, int32_t *err_out, int32_t *steps_out);
+/* Non-blocking / async multi-buffer step API:
+ * tr_mt_submit_range enqueues group_id's envs [start, start + count) into the
+ * shared atomic work queue and returns immediately so multiple groups 0..B-1
+ * can overlap in flight concurrently. actions and seeds are indexed by global
+ * env index i in [start, start + count). 0 on success. */
+TR_MT_API int tr_mt_submit_range(tr_mt_pool_t *p, int group_id, int start, int count,
+                                 const int32_t *actions, const int32_t *seeds);
+/* Wait only for group_id to complete (while other submitted groups keep
+ * running on the persistent worker pool) and copy out its outputs. Any output
+ * pointer may be NULL. 0 on success. */
+TR_MT_API int tr_mt_wait_group(tr_mt_pool_t *p, int group_id, float *obs_out, float *info_out,
                                int32_t *done_out, int32_t *err_out, int32_t *steps_out);
 /* Env i's current episode state (immediate mode: after a done step, the
  * new episode's first obs / info). Valid until the next step of env i. */

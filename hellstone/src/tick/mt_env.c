@@ -39,6 +39,7 @@
 
 #include "terraria/mt_env.h"
 
+#include <ctype.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -72,11 +73,13 @@ typedef struct {
 typedef struct {
     uint8_t *base;
     tr_tick_sim_t *sim;
+    int32_t img_slot;
 } mt_world_t;
 
 typedef struct {
     mt_world_t cur;
     te_track tr;
+    int32_t img_slot;
     int32_t steps;
     int32_t ticks;
     int32_t done;
@@ -85,35 +88,33 @@ typedef struct {
     uint32_t episode;
     float obs[TE_OBS];
     float info[TE_INFO];
+    float term_info[TE_INFO];
+    int32_t term_done;
+    int32_t term_err;
+    int32_t term_steps;
 } mt_env_t;
 
 typedef struct mt_group mt_group_t;
 
 typedef struct {
-    mt_group_t *g;
+    struct tr_mt_pool *pool;
     int slot;
 } mt_worker_arg_t;
 
 struct mt_group {
-    _Alignas(64) atomic_uint gen;
+    _Alignas(64) atomic_uint active_gen; /* current job generation (0 = none yet) */
     _Alignas(64) atomic_int remaining;
     _Alignas(64) atomic_uint fin;
     _Alignas(64) atomic_ullong job_max; /* slowest env of the current job (ns) */
+    uint32_t host_gen;
     uint64_t t_kick;
     _Alignas(64) int32_t start;
     int32_t end;
+    int32_t count;
     int op;
     const int32_t *actions;
     const int32_t *seeds;
-    float *obs_out;
-    float *info_out;
-    int32_t *done_out;
-    int32_t *err_out;
-    int32_t *steps_out;
     struct tr_mt_pool *pool;
-    pthread_t *threads;
-    mt_worker_arg_t *wargs;
-    int n_workers;
 };
 
 struct tr_mt_pool {
@@ -121,21 +122,29 @@ struct tr_mt_pool {
     int32_t n_envs;
     int32_t n_groups;
     int32_t tpg;
+    int32_t n_images;
+    int32_t bank_idx[TR_MT_MAX_SCENARIOS];
     mt_env_t *envs;
-    atomic_uint *claim; /* [n_envs] generation that claimed the env (mt_claim) */
+    atomic_uint *claim; /* [n_envs] generation that claimed the env */
+    int32_t *env_group; /* [n_envs] group index of env i */
     mt_group_t *groups;
     int32_t group_start[TR_MT_MAX_GROUPS + 1];
+    _Alignas(64) atomic_uint work_seq;
+    _Alignas(64) atomic_int total_queued;
     atomic_int stop;
     atomic_int failed;
+    pthread_t *workers;
+    mt_worker_arg_t *wargs;
+    int32_t n_workers;
     /* stagers */
-    /* Spare worlds (q_mu): `ready` holds clean ones (a stack), `dirty` the
-     * finished worlds waiting for a stager (a ring; a NULL base asks for a
-     * fresh clone). n_spares worlds circulate between the two. */
+    /* Spare worlds (q_mu): `ready[k]` holds clean ones for image k (a stack),
+     * `dirty` the finished worlds waiting for a stager (a ring).
+     * n_spares worlds circulate between the two. */
     pthread_mutex_t q_mu;
     pthread_cond_t q_cv;
     int32_t n_spares;
-    mt_world_t *ready;
-    int32_t n_ready;
+    mt_world_t *ready[TR_MT_MAX_SCENARIOS];
+    int32_t n_ready[TR_MT_MAX_SCENARIOS];
     mt_world_t *dirty;
     int32_t dirty_head;
     int32_t dirty_len;
@@ -157,13 +166,22 @@ struct tr_mt_pool {
     double create_s;
 };
 
-static mt_image_t g_img;
-static int g_img_valid;
+typedef struct {
+    mt_image_t img;
+    int valid;
+} mt_bank_slot_t;
+
+static mt_bank_slot_t g_bank[TR_MT_MAX_SCENARIOS];
 static pthread_mutex_t g_img_mu = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_off_sim;
 static size_t g_off_ck;
 static size_t g_off_arena;
 static char g_mt_err[8192];
+
+static const mt_image_t *mt_bank_img(const tr_mt_pool_t *p, int32_t slot)
+{
+    return &g_bank[p->bank_idx[slot]].img;
+}
 
 static void mt_fail(const char *fmt, const char *arg)
 {
@@ -411,27 +429,28 @@ static void mt_relocate(const mt_image_t *im, uint8_t *base)
     }
 }
 
-static void mt_bind(mt_world_t *w, uint8_t *base)
+static void mt_bind(mt_world_t *w, uint8_t *base, int32_t img_slot)
 {
     w->base = base;
     w->sim = base ? (tr_tick_sim_t *)(void *)(base + g_off_sim) : NULL;
+    w->img_slot = img_slot;
 }
 
-static int mt_clone(mt_world_t *w)
+static int mt_clone(const mt_image_t *im, int32_t img_slot, mt_world_t *w)
 {
-    void *p = mmap(NULL, MT_REG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE, g_img.fd, 0);
+    void *p = mmap(NULL, MT_REG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE, im->fd, 0);
     if (p == MAP_FAILED)
         return -1;
-    mt_relocate(&g_img, (uint8_t *)p);
-    mt_bind(w, (uint8_t *)p);
+    mt_relocate(im, (uint8_t *)p);
+    mt_bind(w, (uint8_t *)p, img_slot);
     return 0;
 }
 
-static int mt_reset_world(mt_world_t *w)
+static int mt_reset_world(const mt_image_t *im, mt_world_t *w)
 {
     if (madvise(w->base, MT_REG, MADV_DONTNEED) != 0)
         return -1;
-    mt_relocate(&g_img, w->base);
+    mt_relocate(im, w->base);
     return 0;
 }
 
@@ -439,7 +458,7 @@ static void mt_drop(mt_world_t *w)
 {
     if (w->base)
         munmap(w->base, MT_REG);
-    mt_bind(w, NULL);
+    mt_bind(w, NULL, -1);
 }
 
 /* ---- episodes (tick_env.c episode() without the IPC) ----------------- */
@@ -522,16 +541,27 @@ static void mt_dirty_push(tr_mt_pool_t *p, mt_world_t w)
     pthread_cond_signal(&p->q_cv);
 }
 
-/* Take a clean spare world in exchange for OLD. 0 when none is ready. */
-static int mt_swap_spare(tr_mt_pool_t *p, mt_world_t *cur)
+/* Take a clean spare world (preferring NEXT_SLOT) in exchange for CUR.
+ * Updates *img_slot_io on swap. Returns 0 when none is ready. */
+static int mt_swap_spare(tr_mt_pool_t *p, mt_world_t *cur, int32_t old_slot, int32_t next_slot,
+                         int32_t *img_slot_io)
 {
     int ok = 0;
     if (p->n_spares <= 0)
         return 0;
     pthread_mutex_lock(&p->q_mu);
-    if (p->n_ready > 0) {
+    if (p->n_ready[next_slot] > 0) {
         mt_world_t old = *cur;
-        *cur = p->ready[--p->n_ready];
+        old.img_slot = old_slot;
+        *cur = p->ready[next_slot][--p->n_ready[next_slot]];
+        *img_slot_io = next_slot;
+        mt_dirty_push(p, old);
+        ok = 1;
+    } else if (next_slot != old_slot && p->n_ready[old_slot] > 0) {
+        mt_world_t old = *cur;
+        old.img_slot = old_slot;
+        *cur = p->ready[old_slot][--p->n_ready[old_slot]];
+        *img_slot_io = old_slot;
         mt_dirty_push(p, old);
         ok = 1;
     }
@@ -539,18 +569,27 @@ static int mt_swap_spare(tr_mt_pool_t *p, mt_world_t *cur)
     return ok;
 }
 
-/* A fresh episode in env i: swap in a staged spare world, or reset the
- * current world in place when no spare is ready. */
+/* A fresh episode in env i: rotate to the next scenario and swap in a staged
+ * spare world, or reset the current world in place when no spare is ready. */
 static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed)
 {
     uint64_t t0 = mt_ns();
     uint64_t dt;
+    int32_t old_slot = e->img_slot;
+    int32_t next_slot = p->n_images > 1 ? (old_slot + 1) % p->n_images : old_slot;
     (void)i;
-    if (mt_swap_spare(p, &e->cur)) {
+    if (mt_swap_spare(p, &e->cur, old_slot, next_slot, &e->img_slot)) {
         atomic_fetch_add_explicit(&p->st_swap, 1, memory_order_relaxed);
     } else {
-        if (mt_reset_world(&e->cur) != 0)
-            atomic_store(&p->failed, 1);
+        if (next_slot != old_slot) {
+            mt_drop(&e->cur);
+            if (mt_clone(mt_bank_img(p, next_slot), next_slot, &e->cur) != 0)
+                atomic_store(&p->failed, 1);
+            e->img_slot = next_slot;
+        } else {
+            if (mt_reset_world(mt_bank_img(p, old_slot), &e->cur) != 0)
+                atomic_store(&p->failed, 1);
+        }
         atomic_fetch_add_explicit(&p->st_sync, 1, memory_order_relaxed);
     }
     e->episode++;
@@ -582,11 +621,12 @@ static void *mt_stager(void *arg)
         p->dirty_len--;
         pthread_mutex_unlock(&p->q_mu);
         t0 = mt_ns();
-        rc = w.base ? mt_reset_world(&w) : mt_clone(&w);
+        rc = w.base ? mt_reset_world(mt_bank_img(p, w.img_slot), &w)
+                    : mt_clone(mt_bank_img(p, w.img_slot), w.img_slot, &w);
         atomic_fetch_add_explicit(&p->st_stage_ns, mt_ns() - t0, memory_order_relaxed);
         pthread_mutex_lock(&p->q_mu);
         if (rc == 0) {
-            p->ready[p->n_ready++] = w;
+            p->ready[w.img_slot][p->n_ready[w.img_slot]++] = w;
         } else {
             /* Out of address space or memory: this spare is gone (resets
              * that find no spare reset in place). */
@@ -599,20 +639,34 @@ static void *mt_stager(void *arg)
 
 /* ---- per-env job ----------------------------------------------------- */
 
-static void mt_write_out(const mt_group_t *g, const mt_env_t *e, int32_t i, int obs, int rest)
+static void mt_save_term(mt_env_t *e)
 {
-    if (obs && g->obs_out)
-        memcpy(g->obs_out + (size_t)i * TE_OBS, e->obs, sizeof(e->obs));
-    if (!rest)
+    memcpy(e->term_info, e->info, sizeof(e->info));
+    e->term_done = e->done;
+    e->term_err = e->err;
+    e->term_steps = e->steps;
+}
+
+static void mt_copy_group_out(const tr_mt_pool_t *p, const mt_group_t *g, float *obs_out,
+                              float *info_out, int32_t *done_out, int32_t *err_out,
+                              int32_t *steps_out)
+{
+    int32_t i;
+    if (!obs_out && !info_out && !done_out && !err_out && !steps_out)
         return;
-    if (g->info_out)
-        memcpy(g->info_out + (size_t)i * TE_INFO, e->info, sizeof(e->info));
-    if (g->done_out)
-        g->done_out[i] = e->done;
-    if (g->err_out)
-        g->err_out[i] = e->err;
-    if (g->steps_out)
-        g->steps_out[i] = e->steps;
+    for (i = g->start; i < g->end; i++) {
+        const mt_env_t *e = &p->envs[i];
+        if (obs_out)
+            memcpy(obs_out + (size_t)i * TE_OBS, e->obs, sizeof(e->obs));
+        if (info_out)
+            memcpy(info_out + (size_t)i * TE_INFO, e->term_info, sizeof(e->term_info));
+        if (done_out)
+            done_out[i] = e->term_done;
+        if (err_out)
+            err_out[i] = e->term_err;
+        if (steps_out)
+            steps_out[i] = e->term_steps;
+    }
 }
 
 static void mt_do_env(mt_group_t *g, int32_t i)
@@ -621,29 +675,34 @@ static void mt_do_env(mt_group_t *g, int32_t i)
     mt_env_t *e = &p->envs[i];
     int32_t seed = g->seeds ? g->seeds[i] : 0;
     switch (g->op) {
-    case MT_OP_INIT:
-        if (mt_clone(&e->cur) != 0) {
+    case MT_OP_INIT: {
+        int32_t slot = i % p->n_images;
+        e->img_slot = slot;
+        if (mt_clone(mt_bank_img(p, slot), slot, &e->cur) != 0) {
             atomic_store(&p->failed, 1);
             return;
         }
         /* The first n_spares envs each clone one spare world, in parallel. */
         for (int32_t k = i; k < p->n_spares; k += p->n_envs) {
+            int32_t s_slot = k % p->n_images;
             mt_world_t w;
-            if (mt_clone(&w) != 0) {
+            if (mt_clone(mt_bank_img(p, s_slot), s_slot, &w) != 0) {
                 atomic_store(&p->failed, 1);
                 return;
             }
             pthread_mutex_lock(&p->q_mu);
-            p->ready[p->n_ready++] = w;
+            p->ready[s_slot][p->n_ready[s_slot]++] = w;
             pthread_mutex_unlock(&p->q_mu);
         }
         e->episode = 0;
         mt_episode_start(e, mt_initial_seed(p, i, 0));
+        mt_save_term(e);
         return;
+    }
     case MT_OP_RESET:
         if (!e->fresh || e->done)
             mt_new_episode(p, e, i, mt_initial_seed(p, i, e->episode + 1));
-        mt_write_out(g, e, i, 1, 1);
+        mt_save_term(e);
         return;
     default:
         break;
@@ -656,30 +715,16 @@ static void mt_do_env(mt_group_t *g, int32_t i)
             mt_new_episode(p, e, i, seed);
         else
             mt_episode_step(p, e, g->actions + (size_t)i * TE_ACT);
-        mt_write_out(g, e, i, 1, 1);
+        mt_save_term(e);
     } else {
         mt_episode_step(p, e, g->actions + (size_t)i * TE_ACT);
-        mt_write_out(g, e, i, 0, 1);
+        mt_save_term(e);
         if (e->done)
             mt_new_episode(p, e, i, seed);
-        mt_write_out(g, e, i, 1, 0);
     }
 }
 
 /* ---- group job dispatch ---------------------------------------------- */
-
-/* Env i's claim for job GEN: every job covers the whole group, so before
- * job GEN every claim word holds GEN - 1. A worker still holding an older
- * generation can never win a claim. */
-static int mt_claim(mt_group_t *g, int32_t i, uint32_t gen)
-{
-    unsigned int want = gen - 1u;
-    atomic_uint *c = &g->pool->claim[i];
-    if (atomic_load_explicit(c, memory_order_relaxed) != want)
-        return 0;
-    return atomic_compare_exchange_strong_explicit(c, &want, gen, memory_order_acq_rel,
-                                                   memory_order_relaxed);
-}
 
 static void mt_done_one(mt_group_t *g, uint32_t gen)
 {
@@ -700,23 +745,33 @@ static void mt_do_env_timed(mt_group_t *g, int32_t i, uint32_t gen)
     mt_done_one(g, gen);
 }
 
-/* Thread SLOT of the group (the caller is the last slot) first steps its own
- * stripe (the same envs every step, so a world stays in one core's cache),
- * then steals whatever is still unclaimed. */
-static void mt_group_work(mt_group_t *g, int slot, uint32_t gen)
+static int mt_claim(tr_mt_pool_t *p, int32_t i, uint32_t gen)
 {
-    int32_t tpg = g->pool->tpg;
+    unsigned int want = gen - 1u;
+    atomic_uint *c = &p->claim[i];
+    if (atomic_load_explicit(c, memory_order_relaxed) != want)
+        return 0;
+    return atomic_compare_exchange_strong_explicit(c, &want, gen, memory_order_acq_rel,
+                                                   memory_order_relaxed);
+}
+
+/* Try to claim and execute one env from group G (called by wait_group caller). */
+static int mt_try_group_step(tr_mt_pool_t *p, mt_group_t *g)
+{
+    uint32_t gen = atomic_load_explicit(&g->active_gen, memory_order_acquire);
     int32_t i;
-    for (i = g->start + slot; i < g->end; i += tpg) {
-        if (mt_claim(g, i, gen))
-            mt_do_env_timed(g, i, gen);
-    }
+    if (gen == 0 || atomic_load_explicit(&g->remaining, memory_order_relaxed) <= 0)
+        return 0;
     for (i = g->start; i < g->end; i++) {
         if (atomic_load_explicit(&g->remaining, memory_order_relaxed) <= 0)
-            return;
-        if (mt_claim(g, i, gen))
+            return 0;
+        if (mt_claim(p, i, gen)) {
+            atomic_fetch_sub_explicit(&p->total_queued, 1, memory_order_relaxed);
             mt_do_env_timed(g, i, gen);
+            return 1;
+        }
     }
+    return 0;
 }
 
 /* Spin up to spin_us on *W != V (checking the clock every 256 pauses), then
@@ -746,69 +801,108 @@ static uint32_t mt_await_change(atomic_uint *w, uint32_t v, int32_t spin_us)
 static void *mt_worker(void *arg)
 {
     mt_worker_arg_t *wa = (mt_worker_arg_t *)arg;
-    mt_group_t *g = wa->g;
+    tr_mt_pool_t *p = wa->pool;
     int slot = wa->slot;
-    tr_mt_pool_t *p = g->pool;
-    uint32_t seen = 0;
+    int32_t nw = p->n_workers > 0 ? p->n_workers : 1;
+    uint32_t seen = atomic_load_explicit(&p->work_seq, memory_order_acquire);
     for (;;) {
-        uint32_t cur = mt_await_change(&g->gen, seen, p->cfg.spin_us);
-        mt_futex_wake(&g->gen, 2);
-        seen = cur;
+        int did = 0;
         if (atomic_load_explicit(&p->stop, memory_order_acquire))
             return NULL;
-        mt_group_work(g, slot, cur);
+        if (atomic_load_explicit(&p->total_queued, memory_order_acquire) > 0) {
+            int32_t i;
+            int32_t k;
+            /* Pass 1: home stripe across all envs (keeps env i in this core's cache). */
+            for (i = slot; i < p->n_envs; i += nw) {
+                mt_group_t *g = &p->groups[p->env_group[i]];
+                uint32_t gen = atomic_load_explicit(&g->active_gen, memory_order_acquire);
+                if (gen == 0 || atomic_load_explicit(&g->remaining, memory_order_relaxed) <= 0)
+                    continue;
+                if (mt_claim(p, i, gen)) {
+                    atomic_fetch_sub_explicit(&p->total_queued, 1, memory_order_relaxed);
+                    mt_do_env_timed(g, i, gen);
+                    did = 1;
+                }
+            }
+            /* Pass 2: steal any unclaimed env from any active group. */
+            for (k = 0; k < p->n_groups; k++) {
+                int32_t gi = (slot + k) % p->n_groups;
+                mt_group_t *g = &p->groups[gi];
+                uint32_t gen = atomic_load_explicit(&g->active_gen, memory_order_acquire);
+                if (gen == 0 || atomic_load_explicit(&g->remaining, memory_order_relaxed) <= 0)
+                    continue;
+                for (i = g->start; i < g->end; i++) {
+                    if (atomic_load_explicit(&g->remaining, memory_order_relaxed) <= 0)
+                        break;
+                    if (mt_claim(p, i, gen)) {
+                        atomic_fetch_sub_explicit(&p->total_queued, 1, memory_order_relaxed);
+                        mt_do_env_timed(g, i, gen);
+                        did = 1;
+                    }
+                }
+            }
+        }
+        if (did) {
+            seen = atomic_load_explicit(&p->work_seq, memory_order_acquire);
+            continue;
+        }
+        if (atomic_load_explicit(&p->total_queued, memory_order_acquire) > 0)
+            continue;
+        seen = mt_await_change(&p->work_seq, seen, p->cfg.spin_us);
     }
 }
 
-static uint32_t mt_kick(mt_group_t *g, int op, const int32_t *actions, const int32_t *seeds,
-                        float *obs_out, float *info_out, int32_t *done_out, int32_t *err_out,
-                        int32_t *steps_out)
+static void mt_submit_op(tr_mt_pool_t *p, int group_id, int op, const int32_t *actions,
+                         const int32_t *seeds)
 {
+    mt_group_t *g = &p->groups[group_id];
+    uint32_t ng;
     g->op = op;
     g->actions = actions;
     g->seeds = seeds;
-    g->obs_out = obs_out;
-    g->info_out = info_out;
-    g->done_out = done_out;
-    g->err_out = err_out;
-    g->steps_out = steps_out;
-    atomic_store_explicit(&g->remaining, g->end - g->start, memory_order_relaxed);
+    atomic_store_explicit(&g->remaining, g->count, memory_order_relaxed);
     atomic_store_explicit(&g->job_max, 0, memory_order_relaxed);
     g->t_kick = mt_ns();
-    uint32_t ng = atomic_fetch_add_explicit(&g->gen, 1, memory_order_acq_rel) + 1u;
-    if (g->n_workers > 0)
-        mt_futex_wake(&g->gen, 2);
-    return ng;
+    ng = ++g->host_gen;
+    atomic_store_explicit(&g->active_gen, ng, memory_order_release);
+    atomic_fetch_add_explicit(&p->total_queued, g->count, memory_order_acq_rel);
+    atomic_fetch_add_explicit(&p->work_seq, 1u, memory_order_release);
+    if (p->n_workers > 0)
+        mt_futex_wake(&p->work_seq, INT_MAX);
 }
 
-static void mt_wait(mt_group_t *g, uint32_t gen, int32_t spin_us)
+static void mt_wait_group_internal(tr_mt_pool_t *p, int group_id)
 {
+    mt_group_t *gr = &p->groups[group_id];
+    uint32_t want = gr->host_gen;
     uint32_t f;
-    while ((f = atomic_load_explicit(&g->fin, memory_order_acquire)) != gen)
-        mt_await_change(&g->fin, f, spin_us);
+    while ((f = atomic_load_explicit(&gr->fin, memory_order_acquire)) != want) {
+        if (mt_try_group_step(p, gr))
+            continue;
+        f = atomic_load_explicit(&gr->fin, memory_order_acquire);
+        if (f == want)
+            break;
+        mt_await_change(&gr->fin, f, p->cfg.spin_us);
+    }
+    if (gr->op == MT_OP_STEP) {
+        atomic_fetch_add_explicit(&p->st_jobs, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&p->st_job_ns, mt_ns() - gr->t_kick, memory_order_relaxed);
+        atomic_fetch_add_explicit(&p->st_env_max_ns,
+                                  atomic_load_explicit(&gr->job_max, memory_order_relaxed),
+                                  memory_order_relaxed);
+    }
 }
 
 static void mt_run(tr_mt_pool_t *p, int g0, int g1, int op, const int32_t *actions,
                    const int32_t *seeds, float *obs_out, float *info_out, int32_t *done_out,
                    int32_t *err_out, int32_t *steps_out)
 {
-    uint32_t gens[TR_MT_MAX_GROUPS];
     int g;
     for (g = g0; g < g1; g++)
-        gens[g] = mt_kick(&p->groups[g], op, actions, seeds, obs_out, info_out, done_out,
-                          err_out, steps_out);
-    for (g = g0; g < g1; g++)
-        mt_group_work(&p->groups[g], p->tpg - 1, gens[g]);
+        mt_submit_op(p, g, op, actions, seeds);
     for (g = g0; g < g1; g++) {
-        mt_group_t *gr = &p->groups[g];
-        mt_wait(gr, gens[g], p->cfg.spin_us);
-        if (op == MT_OP_STEP) {
-            atomic_fetch_add_explicit(&p->st_jobs, 1, memory_order_relaxed);
-            atomic_fetch_add_explicit(&p->st_job_ns, mt_ns() - gr->t_kick, memory_order_relaxed);
-            atomic_fetch_add_explicit(&p->st_env_max_ns,
-                                      atomic_load_explicit(&gr->job_max, memory_order_relaxed),
-                                      memory_order_relaxed);
-        }
+        mt_wait_group_internal(p, g);
+        mt_copy_group_out(p, &p->groups[g], obs_out, info_out, done_out, err_out, steps_out);
     }
 }
 
@@ -841,28 +935,108 @@ int tr_mt_group_start(const tr_mt_pool_t *p, int g)
     return p->group_start[g];
 }
 
-static int mt_image_acquire(const tr_mt_cfg_t *c, const char *input)
+static int mt_contains_ci(const char *hay, const char *needle)
 {
-    int rc = 0;
-    pthread_mutex_lock(&g_img_mu);
-    if (g_img_valid) {
-        int same = strcmp(g_img.scenario, input) == 0 && g_img.client == c->client
-            && g_img.tile_updates == c->tile_updates && g_img.arena == c->arena
-            && g_img.player_full == c->player_full;
-        if (same) {
-            g_img.refs++;
-            pthread_mutex_unlock(&g_img_mu);
-            return 0;
+    size_t nlen = strlen(needle);
+    size_t i;
+    if (!hay || nlen == 0)
+        return 0;
+    for (i = 0; hay[i]; i++) {
+        size_t j = 0;
+        while (j < nlen && hay[i + j]
+               && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j]))
+            j++;
+        if (j == nlen)
+            return 1;
+    }
+    return 0;
+}
+
+static int mt_span_has_holdout_seed(const char *s, size_t len)
+{
+    size_t i = 0;
+    while (i < len) {
+        if (isdigit((unsigned char)s[i])) {
+            size_t j = i;
+            uint64_t val = 0;
+            while (j < len && isdigit((unsigned char)s[j])) {
+                if (val <= (uint64_t)100000)
+                    val = val * (uint64_t)10 + (uint64_t)(unsigned char)(s[j] - '0');
+                j++;
+            }
+            if (j - i <= 6 && val >= (uint64_t)10001 && val <= (uint64_t)10999)
+                return 1;
+            i = j;
+        } else {
+            i++;
         }
-        if (g_img.refs > 0) {
+    }
+    return 0;
+}
+
+static int mt_is_holdout_path(const char *path)
+{
+    size_t len;
+    size_t end;
+    size_t comp_start;
+    int comps = 0;
+    if (!path || !path[0])
+        return 0;
+    if (mt_contains_ci(path, "holdout"))
+        return 1;
+    len = strlen(path);
+    end = len;
+    while (end > 0 && path[end - 1] == '/')
+        end--;
+    /* Check basename, parent directory, and grandparent (for .../s10001/scenario). */
+    while (end > 0 && comps < 3) {
+        comp_start = end;
+        while (comp_start > 0 && path[comp_start - 1] != '/')
+            comp_start--;
+        if (mt_span_has_holdout_seed(path + comp_start, end - comp_start))
+            return 1;
+        comps++;
+        end = comp_start;
+        while (end > 0 && path[end - 1] == '/')
+            end--;
+    }
+    return 0;
+}
+
+static void mt_bank_release(const int32_t *bank_idx, int32_t n_images)
+{
+    int32_t k;
+    pthread_mutex_lock(&g_img_mu);
+    for (k = 0; k < n_images; k++) {
+        int32_t idx = bank_idx[k];
+        if (idx >= 0 && idx < TR_MT_MAX_SCENARIOS && g_bank[idx].valid
+            && --g_bank[idx].img.refs == 0) {
+            mt_image_free(&g_bank[idx].img);
+            g_bank[idx].valid = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_img_mu);
+}
+
+static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32_t n_paths,
+                           int32_t *out_idx, int32_t *out_n_images)
+{
+    int32_t i;
+    int32_t n_unique = 0;
+    int32_t newly_reffed[TR_MT_MAX_SCENARIOS];
+    int32_t n_new = 0;
+    pthread_mutex_lock(&g_img_mu);
+    for (i = 0; i < TR_MT_MAX_SCENARIOS; i++) {
+        if (!g_bank[i].valid || g_bank[i].img.refs <= 0)
+            continue;
+        if (g_bank[i].img.client != c->client || g_bank[i].img.tile_updates != c->tile_updates
+            || g_bank[i].img.arena != c->arena || g_bank[i].img.player_full != c->player_full) {
             pthread_mutex_unlock(&g_img_mu);
-            mt_fail("a live pool in this process uses another scenario or option set (%s); "
+            mt_fail("a live pool in this process uses another option set (%s); "
                     "destroy it first",
-                    g_img.scenario);
+                    g_bank[i].img.scenario);
             return -1;
         }
-        mt_image_free(&g_img);
-        g_img_valid = 0;
     }
     g_off_sim = mt_rup(sizeof(mt_hdr_t), MT_PAGE);
     g_off_ck = g_off_sim + mt_rup(sizeof(tr_tick_sim_t), MT_PAGE);
@@ -872,50 +1046,94 @@ static int mt_image_acquire(const tr_mt_cfg_t *c, const char *input)
     g_tile_updates = c->tile_updates;
     g_arena = c->arena;
     g_player_full = c->player_full;
-    memset(&g_img, 0, sizeof(g_img));
-    if (mt_image_build(&g_img, input) != 0) {
-        rc = -1;
-    } else {
-        snprintf(g_img.scenario, sizeof(g_img.scenario), "%s", input);
-        g_img.client = c->client;
-        g_img.tile_updates = c->tile_updates;
-        g_img.arena = c->arena;
-        g_img.player_full = c->player_full;
-        g_img.refs = 1;
-        g_img_valid = 1;
-    }
-    pthread_mutex_unlock(&g_img_mu);
-    return rc;
-}
 
-static void mt_image_release(void)
-{
-    pthread_mutex_lock(&g_img_mu);
-    if (g_img_valid && --g_img.refs == 0) {
-        mt_image_free(&g_img);
-        g_img_valid = 0;
+    for (i = 0; i < n_paths; i++) {
+        const char *input = paths[i];
+        int32_t found = -1;
+        int32_t k;
+        for (k = 0; k < TR_MT_MAX_SCENARIOS; k++) {
+            if (g_bank[k].valid && strcmp(g_bank[k].img.scenario, input) == 0
+                && g_bank[k].img.client == c->client
+                && g_bank[k].img.tile_updates == c->tile_updates
+                && g_bank[k].img.arena == c->arena
+                && g_bank[k].img.player_full == c->player_full) {
+                found = k;
+                break;
+            }
+        }
+        if (found >= 0) {
+            int already = 0;
+            for (k = 0; k < n_unique; k++) {
+                if (out_idx[k] == found) {
+                    already = 1;
+                    break;
+                }
+            }
+            if (!already) {
+                g_bank[found].img.refs++;
+                newly_reffed[n_new++] = found;
+                out_idx[n_unique++] = found;
+            }
+            continue;
+        }
+        /* Find an empty or unreferenced bank slot. */
+        for (k = 0; k < TR_MT_MAX_SCENARIOS; k++) {
+            if (!g_bank[k].valid) {
+                found = k;
+                break;
+            }
+        }
+        if (found < 0) {
+            for (k = 0; k < TR_MT_MAX_SCENARIOS; k++) {
+                if (g_bank[k].valid && g_bank[k].img.refs == 0) {
+                    mt_image_free(&g_bank[k].img);
+                    g_bank[k].valid = 0;
+                    found = k;
+                    break;
+                }
+            }
+        }
+        if (found < 0) {
+            pthread_mutex_unlock(&g_img_mu);
+            mt_bank_release(newly_reffed, n_new);
+            mt_fail("scenario image bank full (max %d)%s", NULL);
+            return -1;
+        }
+        memset(&g_bank[found], 0, sizeof(g_bank[found]));
+        if (mt_image_build(&g_bank[found].img, input) != 0) {
+            pthread_mutex_unlock(&g_img_mu);
+            mt_bank_release(newly_reffed, n_new);
+            return -1;
+        }
+        snprintf(g_bank[found].img.scenario, sizeof(g_bank[found].img.scenario), "%s", input);
+        g_bank[found].img.client = c->client;
+        g_bank[found].img.tile_updates = c->tile_updates;
+        g_bank[found].img.arena = c->arena;
+        g_bank[found].img.player_full = c->player_full;
+        g_bank[found].img.refs = 1;
+        g_bank[found].valid = 1;
+        newly_reffed[n_new++] = found;
+        out_idx[n_unique++] = found;
     }
     pthread_mutex_unlock(&g_img_mu);
+    *out_n_images = n_unique;
+    return 0;
 }
 
 static void mt_stop_threads(tr_mt_pool_t *p)
 {
-    int g;
-    int k;
+    int32_t k;
     atomic_store(&p->stop, 1);
-    for (g = 0; p->groups && g < p->n_groups; g++) {
-        mt_group_t *gr = &p->groups[g];
-        if (gr->threads) {
-            atomic_fetch_add(&gr->gen, 1);
-            mt_futex_wake(&gr->gen, INT_MAX);
-            for (k = 0; k < gr->n_workers; k++)
-                pthread_join(gr->threads[k], NULL);
-        }
-        free(gr->threads);
-        free(gr->wargs);
-        gr->threads = NULL;
-        gr->wargs = NULL;
-        gr->n_workers = 0;
+    if (p->workers) {
+        atomic_fetch_add(&p->work_seq, 1u);
+        mt_futex_wake(&p->work_seq, INT_MAX);
+        for (k = 0; k < p->n_workers; k++)
+            pthread_join(p->workers[k], NULL);
+        free(p->workers);
+        free(p->wargs);
+        p->workers = NULL;
+        p->wargs = NULL;
+        p->n_workers = 0;
     }
     if (p->stagers) {
         pthread_mutex_lock(&p->q_mu);
@@ -932,6 +1150,7 @@ static void mt_stop_threads(tr_mt_pool_t *p)
 void tr_mt_destroy(tr_mt_pool_t *p)
 {
     int32_t i;
+    int32_t s;
     if (!p)
         return;
     mt_stop_threads(p);
@@ -939,18 +1158,21 @@ void tr_mt_destroy(tr_mt_pool_t *p)
         for (i = 0; i < p->n_envs; i++)
             mt_drop(&p->envs[i].cur);
     }
-    for (i = 0; p->ready && i < p->n_ready; i++)
-        mt_drop(&p->ready[i]);
+    for (s = 0; s < p->n_images; s++) {
+        for (i = 0; p->ready[s] && i < p->n_ready[s]; i++)
+            mt_drop(&p->ready[s][i]);
+        free(p->ready[s]);
+    }
     for (i = 0; p->dirty && i < p->dirty_len; i++)
         mt_drop(&p->dirty[(p->dirty_head + i) % p->n_spares]);
     free(p->envs);
-    free(p->groups);
-    free(p->ready);
-    free(p->dirty);
     free((void *)p->claim);
+    free(p->env_group);
+    free(p->groups);
+    free(p->dirty);
     pthread_mutex_destroy(&p->q_mu);
     pthread_cond_destroy(&p->q_cv);
-    mt_image_release();
+    mt_bank_release(p->bank_idx, p->n_images);
     free(p);
 }
 
@@ -958,33 +1180,63 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
 {
     tr_mt_pool_t *p;
     tr_mt_cfg_t c = *cfg;
-    const char *input = TE_DEFAULT_SCENARIO;
+    const char *scen_list[TR_MT_MAX_SCENARIOS];
+    int32_t n_scen = 0;
     uint64_t t0 = mt_ns();
     int32_t g;
-    int32_t gsize_max = 0;
     int32_t i;
+    int32_t n_cpus;
+    int32_t total_threads;
     if (c.frame_skip <= 0)
         c.frame_skip = 4;
     if (c.max_steps <= 0)
         c.max_steps = 1000;
-    if (c.n_scenarios > 1) {
-        mt_fail("n_scenarios > 1 is not supported: the hellstone loader keeps one "
-                "checkpoint's collections mapping per process%s",
-                NULL);
+    if (c.n_scenarios < 0 || c.n_scenarios > TR_MT_MAX_SCENARIOS) {
+        mt_fail("bad n_scenarios (must be 0..%d)", NULL);
         return NULL;
     }
-    if (c.n_scenarios == 1 && c.scenarios && c.scenarios[0] && c.scenarios[0][0])
-        input = c.scenarios[0];
+    if (c.n_scenarios <= 1) {
+        scen_list[0] = (c.scenarios && c.scenarios[0] && c.scenarios[0][0]) ? c.scenarios[0]
+                                                                            : TE_DEFAULT_SCENARIO;
+        n_scen = 1;
+    } else {
+        if (!c.scenarios) {
+            mt_fail("scenarios array is NULL%s", NULL);
+            return NULL;
+        }
+        for (i = 0; i < c.n_scenarios; i++) {
+            if (!c.scenarios[i] || !c.scenarios[i][0]) {
+                mt_fail("empty scenario path in scenarios[]%s", NULL);
+                return NULL;
+            }
+            scen_list[i] = c.scenarios[i];
+        }
+        n_scen = c.n_scenarios;
+    }
+    if (c.eval_mode == 0) {
+        for (i = 0; i < n_scen; i++) {
+            if (mt_is_holdout_path(scen_list[i])) {
+                mt_fail("HOLDOUT guard: refusing held-out scenario '%s' in training mode "
+                        "(eval_mode=0)",
+                        scen_list[i]);
+                return NULL;
+            }
+        }
+    }
     if (c.n_envs < 1 || c.n_envs > MT_MAX_ENVS || c.n_groups < 1 || c.n_groups > c.n_envs
         || c.n_groups > TR_MT_MAX_GROUPS) {
         mt_fail("bad n_envs / n_groups%s", NULL);
         return NULL;
     }
-    if (mt_image_acquire(&c, input) != 0)
-        return NULL;
     p = (tr_mt_pool_t *)calloc(1, sizeof(*p));
     if (!p) {
-        mt_image_release();
+        mt_fail("out of memory%s", NULL);
+        return NULL;
+    }
+    for (i = 0; i < TR_MT_MAX_SCENARIOS; i++)
+        p->bank_idx[i] = -1;
+    if (mt_bank_acquire(&c, scen_list, n_scen, p->bank_idx, &p->n_images) != 0) {
+        free(p);
         return NULL;
     }
     pthread_mutex_init(&p->q_mu, NULL);
@@ -994,19 +1246,29 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
     p->n_envs = c.n_envs;
     p->n_groups = c.n_groups;
     p->envs = (mt_env_t *)calloc((size_t)c.n_envs, sizeof(mt_env_t));
+    p->claim = (atomic_uint *)calloc((size_t)c.n_envs, sizeof(atomic_uint));
+    p->env_group = (int32_t *)calloc((size_t)c.n_envs, sizeof(int32_t));
     p->groups = (mt_group_t *)aligned_alloc(64, mt_rup(sizeof(mt_group_t) * (size_t)c.n_groups, 64));
     if (p->groups)
         memset(p->groups, 0, sizeof(mt_group_t) * (size_t)c.n_groups);
-    /* Spare worlds: 0 = auto, a quarter of the envs (at least 8). A burst of
-     * more resets than ready spares resets the rest in place. */
-    p->n_spares = c.prestage ? (c.n_spares > 0 ? c.n_spares : c.n_envs / 4) : 0;
+    /* Spare worlds: 0 = auto, match n_envs (at least 8 and 2 * n_images) so
+     * simultaneous reset bursts hit 0 in-place resets. */
+    p->n_spares = c.prestage ? (c.n_spares > 0 ? c.n_spares : c.n_envs) : 0;
     if (c.prestage && c.n_spares <= 0 && p->n_spares < 8)
         p->n_spares = 8;
+    if (c.prestage && c.n_spares <= 0 && p->n_spares < p->n_images * 2)
+        p->n_spares = p->n_images * 2;
     p->cfg.n_spares = p->n_spares;
-    p->ready = (mt_world_t *)calloc((size_t)p->n_spares + 1, sizeof(mt_world_t));
     p->dirty = (mt_world_t *)calloc((size_t)p->n_spares + 1, sizeof(mt_world_t));
-    p->claim = (atomic_uint *)calloc((size_t)c.n_envs, sizeof(atomic_uint));
-    if (!p->envs || !p->groups || !p->ready || !p->dirty || !p->claim) {
+    for (i = 0; i < p->n_images; i++) {
+        p->ready[i] = (mt_world_t *)calloc((size_t)p->n_spares + 1, sizeof(mt_world_t));
+        if (!p->ready[i]) {
+            mt_fail("out of memory%s", NULL);
+            tr_mt_destroy(p);
+            return NULL;
+        }
+    }
+    if (!p->envs || !p->claim || !p->env_group || !p->groups || !p->dirty) {
         mt_fail("out of memory%s", NULL);
         tr_mt_destroy(p);
         return NULL;
@@ -1015,6 +1277,7 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         int32_t prev = -1;
         for (i = 0; i < c.n_envs; i++) {
             int32_t gi = (int32_t)tr_mt_group_of(p, i);
+            p->env_group[i] = gi;
             if (gi != prev) {
                 p->group_start[gi] = i;
                 prev = gi;
@@ -1023,42 +1286,50 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         p->group_start[c.n_groups] = c.n_envs;
     }
     for (g = 0; g < c.n_groups; g++) {
-        int32_t sz = p->group_start[g + 1] - p->group_start[g];
-        if (sz > gsize_max)
-            gsize_max = sz;
-    }
-    p->tpg = c.n_threads > 0 ? c.n_threads : (gsize_max < 64 ? gsize_max : 64);
-    if (p->tpg > gsize_max)
-        p->tpg = gsize_max;
-    if (p->tpg < 1)
-        p->tpg = 1;
-    p->cfg.n_threads = p->tpg;
-    for (g = 0; g < c.n_groups; g++) {
         mt_group_t *gr = &p->groups[g];
-        int k;
         gr->pool = p;
         gr->start = p->group_start[g];
         gr->end = p->group_start[g + 1];
-        atomic_store(&gr->gen, 0);
+        gr->count = gr->end - gr->start;
+        gr->host_gen = 0;
+        atomic_store(&gr->active_gen, 0);
         atomic_store(&gr->fin, 0);
-        gr->n_workers = p->tpg - 1;
-        if (gr->n_workers > 0) {
-            gr->threads = (pthread_t *)calloc((size_t)gr->n_workers, sizeof(pthread_t));
-            gr->wargs = (mt_worker_arg_t *)calloc((size_t)gr->n_workers, sizeof(mt_worker_arg_t));
-            if (!gr->threads || !gr->wargs) {
-                gr->n_workers = 0;
+    }
+    n_cpus = (int32_t)sysconf(_SC_NPROCESSORS_ONLN);
+    if (n_cpus < 1)
+        n_cpus = 64;
+    if (c.n_threads > 0) {
+        total_threads = c.n_threads * (c.n_groups > 1 ? c.n_groups : 1);
+        if (total_threads > c.n_envs)
+            total_threads = c.n_envs;
+        if (total_threads > n_cpus)
+            total_threads = n_cpus;
+    } else {
+        total_threads = c.n_envs < n_cpus ? c.n_envs : n_cpus;
+    }
+    if (total_threads < 1)
+        total_threads = 1;
+    p->tpg = total_threads / c.n_groups;
+    if (p->tpg < 1)
+        p->tpg = 1;
+    p->cfg.n_threads = p->tpg;
+    p->n_workers = (c.n_groups == 1) ? (total_threads - 1) : total_threads;
+    if (p->n_workers > 0) {
+        p->workers = (pthread_t *)calloc((size_t)p->n_workers, sizeof(pthread_t));
+        p->wargs = (mt_worker_arg_t *)calloc((size_t)p->n_workers, sizeof(mt_worker_arg_t));
+        if (!p->workers || !p->wargs) {
+            p->n_workers = 0;
+            tr_mt_destroy(p);
+            return NULL;
+        }
+        for (i = 0; i < p->n_workers; i++) {
+            p->wargs[i].pool = p;
+            p->wargs[i].slot = i;
+            if (pthread_create(&p->workers[i], NULL, mt_worker, &p->wargs[i]) != 0) {
+                p->n_workers = i;
+                mt_fail("pthread_create failed%s", NULL);
                 tr_mt_destroy(p);
                 return NULL;
-            }
-            for (k = 0; k < gr->n_workers; k++) {
-                gr->wargs[k].g = gr;
-                gr->wargs[k].slot = k;
-                if (pthread_create(&gr->threads[k], NULL, mt_worker, &gr->wargs[k]) != 0) {
-                    gr->n_workers = k;
-                    mt_fail("pthread_create failed%s", NULL);
-                    tr_mt_destroy(p);
-                    return NULL;
-                }
             }
         }
     }
@@ -1080,7 +1351,7 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         }
         p->cfg.n_stagers = p->n_stagers;
     }
-    /* Clone every world in parallel on the group workers. */
+    /* Clone every world in parallel on the shared worker pool. */
     mt_run(p, 0, c.n_groups, MT_OP_INIT, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
     if (atomic_load(&p->failed)) {
         mt_fail("world clone failed (mmap)%s", NULL);
@@ -1093,7 +1364,34 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
 
 int tr_mt_reset_all(tr_mt_pool_t *p, float *obs_out, float *info_out)
 {
+    if (!p)
+        return -1;
     mt_run(p, 0, p->n_groups, MT_OP_RESET, NULL, NULL, obs_out, info_out, NULL, NULL, NULL);
+    return atomic_load(&p->failed) ? -1 : 0;
+}
+
+int tr_mt_submit_range(tr_mt_pool_t *p, int group_id, int start, int count, const int32_t *actions,
+                       const int32_t *seeds)
+{
+    if (!p || !actions || group_id < 0 || group_id >= p->n_groups || count <= 0)
+        return -1;
+    if (p->group_start[group_id] != start || p->group_start[group_id + 1] != start + count) {
+        snprintf(g_mt_err, sizeof(g_mt_err), "submit range [%d,%d) does not match group %d [%d,%d)",
+                 start, start + count, group_id, p->group_start[group_id],
+                 p->group_start[group_id + 1]);
+        return -1;
+    }
+    mt_submit_op(p, group_id, MT_OP_STEP, actions, seeds);
+    return 0;
+}
+
+int tr_mt_wait_group(tr_mt_pool_t *p, int group_id, float *obs_out, float *info_out,
+                     int32_t *done_out, int32_t *err_out, int32_t *steps_out)
+{
+    if (!p || group_id < 0 || group_id >= p->n_groups)
+        return -1;
+    mt_wait_group_internal(p, group_id);
+    mt_copy_group_out(p, &p->groups[group_id], obs_out, info_out, done_out, err_out, steps_out);
     return atomic_load(&p->failed) ? -1 : 0;
 }
 
@@ -1103,6 +1401,7 @@ int tr_mt_step_range(tr_mt_pool_t *p, int start, int count, const int32_t *actio
 {
     int g0;
     int g1;
+    int g;
     if (!p || !actions || count <= 0 || start < 0 || start + count > p->n_envs)
         return -1;
     g0 = tr_mt_group_of(p, start);
@@ -1112,8 +1411,15 @@ int tr_mt_step_range(tr_mt_pool_t *p, int start, int count, const int32_t *actio
                  start + count);
         return -1;
     }
-    mt_run(p, g0, g1, MT_OP_STEP, actions, seeds, obs_out, info_out, done_out, err_out,
-           steps_out);
+    for (g = g0; g < g1; g++) {
+        int gs = p->group_start[g];
+        if (tr_mt_submit_range(p, g, gs, p->group_start[g + 1] - gs, actions, seeds) != 0)
+            return -1;
+    }
+    for (g = g0; g < g1; g++) {
+        if (tr_mt_wait_group(p, g, obs_out, info_out, done_out, err_out, steps_out) != 0)
+            return -1;
+    }
     return atomic_load(&p->failed) ? -1 : 0;
 }
 
@@ -1129,6 +1435,7 @@ const float *tr_mt_env_info(const tr_mt_pool_t *p, int i)
 
 void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out)
 {
+    int32_t k;
     memset(out, 0, sizeof(*out));
     out->steps = atomic_load(&p->st_steps);
     out->resets = atomic_load(&p->st_resets);
@@ -1141,10 +1448,13 @@ void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out)
     out->job_ns = atomic_load(&p->st_job_ns);
     out->env_ns = atomic_load(&p->st_env_ns);
     out->env_max_ns = atomic_load(&p->st_env_max_ns);
-    out->image_bytes = g_img.end;
-    out->relocations = g_img.nreloc;
-    out->reloc_pages = g_img.reloc_pages;
-    out->load_s = g_img.load_s;
+    for (k = 0; k < p->n_images; k++) {
+        const mt_image_t *im = mt_bank_img(p, k);
+        out->image_bytes += im->end;
+        out->relocations += im->nreloc;
+        out->reloc_pages += im->reloc_pages;
+        out->load_s += im->load_s;
+    }
     out->create_s = p->create_s;
     out->threads_per_group = p->tpg;
     out->n_stagers = p->n_stagers;
