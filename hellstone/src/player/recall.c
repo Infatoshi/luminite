@@ -282,6 +282,30 @@ static int spawn_set_world(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+/* Port-only entry for scenario builders (tests/worldgen_scen.c): the
+ * position part of Player.Spawn at the world spawn, Player.cs 31104-31117
+ * with Spawn_SetPositionAtWorldSpawn Player.cs:31223 (fallStart, velocity,
+ * oldPosition), without the rest of Player.Spawn. */
+int tr_player_place_at_world_spawn(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = spawn_set_world(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->fall_start = (int32_t)(p->position.y / 16.0f);
+    p->fall_start2 = p->fall_start;
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    p->old_position.x = p->position.x;
+    p->old_position.y = p->position.y - 1.0f;
+    return TR_TICK_OK;
+}
+
 static void find_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t i;

@@ -598,11 +598,14 @@ static int craft_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot, int
     if (rc != TR_TICK_OK)
         return rc;
     crafted.stack = create_stack;
-    /* Item.Prefix(-1) Item.cs:1028: stackable items skip RNG. */
-    if (crafted.max_stack <= 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Item.Prefix(-1) maxStack<=1 Item.cs:1028");
-    }
+    /* CraftItem Main.cs:36400: createItem.Clone then Item.Prefix(-1)
+     * (Item.cs 1013; stackable items return before any RNG, Item.cs:1028),
+     * before Recipe.Create. tr_item_prefix is the item.Prefix phase
+     * (tick/confs/item-prefix). No recorded stream crafts a maxStack 1 item
+     * yet, so this composition has unit evidence only. */
+    rc = tr_item_prefix(sim, &crafted, -1);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = recipe_create(sim, p, row);
     if (rc != TR_TICK_OK)
         return rc;

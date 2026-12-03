@@ -912,6 +912,30 @@ $(TICK_MT_BENCH): tests/tick_mt_bench.c tests/tick_env.c $(TICK_DRIVER_STAMP) \
 .PHONY: tick-mt-bench
 tick-mt-bench: $(TICK_MT_BENCH)
 
+# Native 107-pass worldgen on any seed into a tick scenario built from a
+# template scenario (tests/worldgen_scen.c). Links the full worldgen
+# library after the tick objects; the archive only fills what the tick
+# objects leave undefined.
+WORLDGEN_SCEN := $(OUT)/worldgen_scen
+$(WORLDGEN_SCEN): tests/worldgen_scen.c $(TICK_DRIVER_STAMP) $(LIB) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/worldgen_sim.h src/worldgen/schema_bind.inc \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/worldgen_scen.c $(TICK_DRIVER_OBJS) $(LIB) $(LDLIBS)
+.PHONY: worldgen-scen
+worldgen-scen: $(WORLDGEN_SCEN)
+
+# Early progression spine (chop, mine, place, craft) on tick scenarios.
+PROGRESSION_SMOKE := $(OUT)/progression_smoke
+$(PROGRESSION_SMOKE): tests/progression_smoke.c $(TICK_DRIVER_STAMP) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/progression_smoke.c $(TICK_DRIVER_OBJS) $(LDLIBS)
+.PHONY: progression-smoke
+progression-smoke: $(PROGRESSION_SMOKE)
+
 TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
 TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
 
