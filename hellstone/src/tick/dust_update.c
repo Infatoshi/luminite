@@ -569,7 +569,7 @@ static int child_dust(tr_tick_sim_t *sim, float x, float y, int32_t wd, int32_t 
 
 int tr_world_update_dust(tr_tick_sim_t *sim)
 {
-    int32_t i, maxdraw;
+    int32_t blk, i, maxdraw;
     int sand_flag;
 
     if (sim->world.net_mode == 2 || sim->dust_pool_n == 0)
@@ -580,40 +580,43 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     sim->world.dust_sand_storm_count = 0;
     sand_flag = sandstorm_dust_persist(sim);
     maxdraw = sim->world.max_dust_to_draw;
-    /* Slots before the first active one only get their customData nulled
-     * (or nothing, past maxDustToDraw), and nothing can activate one before
-     * an active slot runs: find it with eight independent loads a step (one
-     * GPU thread would otherwise wait on each slot's load in turn). */
-    for (i = 0; i + 8 <= TR_DUST_POOL; i += 8) {
-        const tr_tick_dust_t *d = &sim->dust[i];
-        if (d[0].active | d[1].active | d[2].active | d[3].active | d[4].active | d[5].active | d[6].active
-            | d[7].active)
-            break;
-    }
-    while (i < TR_DUST_POOL && !sim->dust[i].active)
-        i++;
-    {
-        int32_t k, lim = i < maxdraw ? i : maxdraw;
-        for (k = 0; k < lim; k++)
-            if (sim->dust_custom.kind[k] != TR_DUST_CUSTOM_NULL)
-                sim->dust_custom.kind[k] = TR_DUST_CUSTOM_NULL;
-    }
-    for (; i < TR_DUST_POOL; i++) {
-        tr_tick_dust_t *t = &sim->dust[i];
-        int32_t type;
-        float num113 = 0.1f;
-        float *PX, *PY, *VX, *VY, *SC, *ROT, *FI;
-        int32_t *AL;
-        const tr_tick_player_t *me = &sim->players[sim->world.my_player];
+    for (blk = 0; blk + 8 <= TR_DUST_POOL; blk += 8) {
+        const tr_tick_dust_t *d = &sim->dust[blk];
+        int32_t j;
+        if ((d[0].active | d[1].active | d[2].active | d[3].active
+             | d[4].active | d[5].active | d[6].active | d[7].active) == 0) {
+            if (blk + 8 <= maxdraw) {
+                uint64_t ck;
+                memcpy(&ck, &sim->dust_custom.kind[blk], sizeof(ck));
+                if (ck != 0)
+                    memset(&sim->dust_custom.kind[blk], 0, sizeof(ck));
+            } else if (blk < maxdraw) {
+                int32_t k;
+                for (k = blk; k < maxdraw; k++)
+                    if (sim->dust_custom.kind[k] != TR_DUST_CUSTOM_NULL)
+                        sim->dust_custom.kind[k] = TR_DUST_CUSTOM_NULL;
+            }
+            continue;
+        }
+        for (j = 0; j < 8; j++) {
+            tr_tick_dust_t *t;
+            int32_t type;
+            float num113 = 0.1f;
+            float *PX, *PY, *VX, *VY, *SC, *ROT, *FI;
+            int32_t *AL;
+            const tr_tick_player_t *me = &sim->players[sim->world.my_player];
 
-        if (i >= maxdraw) {
-            t->active = 0;
-            continue;
-        }
-        if (!t->active) {
-            sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
-            continue;
-        }
+            i = blk + j;
+            t = &sim->dust[i];
+            if (i >= maxdraw) {
+                t->active = 0;
+                continue;
+            }
+            if (!t->active) {
+                if (sim->dust_custom.kind[i] != TR_DUST_CUSTOM_NULL)
+                    sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
+                continue;
+            }
         /* Dust.cs 421: the static Dust.dCount itself, which a NewDust from
          * this loop culls against (Dust.cs 161) and may reset (194). */
         sim->world.dust_d_count += 1.0f;
@@ -1677,6 +1680,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             t->active = 0;
         if (!t->active)
             sim->dust_custom.kind[i] = TR_DUST_CUSTOM_NULL;
+        }
     }
     /* num is never counted, so dCount ends at 0. Dust.cs 2002-2014. */
     sim->world.dust_d_count = 0.0f;

@@ -139,7 +139,7 @@ static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
 {
     const tr_tick_phase_info_t *info = NULL;
     int32_t resolved = TR_TICK_SLOT_NONE;
-    int32_t i;
+    int32_t i, n;
     int rc;
     int kind = strcmp(phase, "projectile") == 0 ? 1 : strcmp(phase, "item") == 0 ? 2 : 0;
     /* Resolve the name once. A slot-required phase with a function and
@@ -150,6 +150,29 @@ static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
         && info->slot_mode == TR_TICK_SLOT_REQUIRED
         && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
         && limit <= info->slot_limit) {
+        if (kind == 1) {
+            n = limit < sim->projectile_count ? limit : sim->projectile_count;
+            for (i = 0; i < n; i++) {
+                if (!sim->projectiles[i].active)
+                    continue;
+                rc = info->fn(sim, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        if (kind == 2) {
+            n = limit < sim->item_count ? limit : sim->item_count;
+            for (i = 0; i < n; i++) {
+                if (!sim->items[i].active && sim->items[i].who_am_i == i
+                    && sim->world.time_item_slot_cannot_be_reused_for[i] <= 0)
+                    continue;
+                rc = info->fn(sim, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
         for (i = 0; i < limit; i++) {
             if (slot_idle(sim, kind, i))
                 continue;
@@ -174,7 +197,7 @@ static int run_npc_slots(tr_tick_sim_t *sim)
 {
     const tr_tick_phase_info_t *info = NULL;
     int32_t resolved = TR_TICK_SLOT_NONE;
-    int32_t i;
+    int32_t i, n;
     int any = 0;
     int direct;
     int rc;
@@ -183,20 +206,31 @@ static int run_npc_slots(tr_tick_sim_t *sim)
         && info->slot_mode == TR_TICK_SLOT_REQUIRED
         && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
         && 200 <= info->slot_limit;
-    for (i = 0; i < 200; i++) {
-        /* tr_tick_phase_npc writes whoAmI, then returns for an inactive
-         * slot (or one past the pool): skip the call when that changes
-         * nothing. */
-        if (direct && (i >= sim->npc_count || (!sim->npcs[i].active && sim->npcs[i].who_am_i == i)))
-            continue;
-        rc = direct ? info->fn(sim, i) : tr_tick_phase_run(sim, "npc", i);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (i < TR_TICK_SIM_NPC_CAP && sim->npcs[i].active
-            && (sim->npcs[i].boss
-                || (sim->npcs[i].type >= 0
-                    && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
-            any = 1;
+    if (direct) {
+        n = 200 < sim->npc_count ? 200 : sim->npc_count;
+        for (i = 0; i < n; i++) {
+            if (!sim->npcs[i].active && sim->npcs[i].who_am_i == i)
+                continue;
+            rc = info->fn(sim, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (i < TR_TICK_SIM_NPC_CAP && sim->npcs[i].active
+                && (sim->npcs[i].boss
+                    || (sim->npcs[i].type >= 0
+                        && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
+                any = 1;
+        }
+    } else {
+        for (i = 0; i < 200; i++) {
+            rc = tr_tick_phase_run(sim, "npc", i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (i < TR_TICK_SIM_NPC_CAP && sim->npcs[i].active
+                && (sim->npcs[i].boss
+                    || (sim->npcs[i].type >= 0
+                        && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
+                any = 1;
+        }
     }
     sim->frame_any_active_boss_npc = any;
     sim->frame_any_active_boss_ready = 1;

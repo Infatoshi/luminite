@@ -2183,9 +2183,11 @@ const char *tr_ck_nested_layout_blocker(void)
 enum { CK_FIELD_CACHE = TR_CK_FIELD_CACHE };
 typedef struct {
     const char *type;
+    const void *names;
     const char *name;
     const char *interned;
     int32_t idx;
+    int32_t n;
 } ck_field_slot_t;
 /* Process-wide by design: a name-lookup cache checked by name before use. */
 static _Thread_local ck_field_slot_t g_ck_field_cache[CK_FIELD_CACHE];
@@ -2195,22 +2197,37 @@ tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name)
     int32_t i;
     uintptr_t h;
     ck_field_slot_t *slot;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name || obj->n <= 0)
         return NULL;
     h = ((uintptr_t)obj->u.object.type_name >> 3) * 0x9E3779B1u ^ ((uintptr_t)name >> 2) * 0x85EBCA77u;
     slot = &g_ck_field_cache[(h ^ (h >> 15)) & (CK_FIELD_CACHE - 1)];
-    if (slot->type == obj->u.object.type_name && slot->name == name && slot->type
-        && slot->idx < obj->n && obj->u.object.names[slot->idx] == slot->interned)
-        return &obj->u.object.fields[slot->idx];
+    if (slot->name == name) {
+        if (slot->idx >= 0) {
+            if (slot->type == obj->u.object.type_name && slot->type
+                && slot->idx < obj->n && obj->u.object.names[slot->idx] == slot->interned)
+                return &obj->u.object.fields[slot->idx];
+        } else if (slot->idx == -1 && slot->names == (const void *)obj->u.object.names
+                   && slot->n == obj->n && obj->u.object.names[0] == slot->interned) {
+            return NULL;
+        }
+    }
     for (i = 0; i < obj->n; i++) {
         if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0) {
             slot->type = obj->u.object.type_name;
+            slot->names = (const void *)obj->u.object.names;
             slot->name = name;
             slot->interned = obj->u.object.names[i];
             slot->idx = i;
+            slot->n = obj->n;
             return &obj->u.object.fields[i];
         }
     }
+    slot->type = obj->u.object.type_name;
+    slot->names = (const void *)obj->u.object.names;
+    slot->name = name;
+    slot->interned = obj->u.object.names[0];
+    slot->idx = -1;
+    slot->n = obj->n;
     return NULL;
 }
 
