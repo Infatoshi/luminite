@@ -38,6 +38,11 @@
 #pragma GCC diagnostic pop
 
 #include "terraria/mt_env.h"
+#include "terraria/prog_env.h"
+
+_Static_assert(TR_MT_PROG_OBS == TR_PROG_OBS, "TR_MT_PROG_OBS mismatch");
+_Static_assert(TR_MT_PROG_CRITIC_OBS == TR_PROG_CRITIC_OBS, "TR_MT_PROG_CRITIC_OBS mismatch");
+_Static_assert(TR_MT_ACT == TR_PROG_ACT, "TR_MT_ACT mismatch");
 
 #include <ctype.h>
 #include <limits.h>
@@ -67,6 +72,7 @@ typedef struct {
     int tile_updates;
     int arena;
     int player_full;
+    int env_mode;
     int refs;
 } mt_image_t;
 
@@ -86,9 +92,11 @@ typedef struct {
     int32_t err;
     int32_t fresh; /* no step since the episode started */
     uint32_t episode;
-    float obs[TE_OBS];
+    float obs[TR_PROG_OBS];
+    float critic_obs[TR_PROG_CRITIC_OBS];
     float info[TE_INFO];
     float term_info[TE_INFO];
+    tr_prog_state_t prog;
     int32_t term_done;
     int32_t term_err;
     int32_t term_steps;
@@ -176,6 +184,8 @@ static pthread_mutex_t g_img_mu = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_off_sim;
 static size_t g_off_ck;
 static size_t g_off_arena;
+static int g_env_mode;
+static int32_t g_prog_max_ticks;
 static char g_mt_err[8192];
 
 static const mt_image_t *mt_bank_img(const tr_mt_pool_t *p, int32_t slot)
@@ -302,9 +312,17 @@ static int mt_load_at(const char *input, uint8_t *base, size_t *end, double *sec
         mt_fail("no local player in %s", input);
         return -1;
     }
-    if (te_setup(sim, ck) < 0) {
-        mt_fail("setup failed: %s", sim->err);
-        return -1;
+    if (g_env_mode == TR_MT_MODE_PROGRESSION) {
+        tr_prog_state_t st_tmp;
+        if (tr_prog_setup(sim, ck, &st_tmp, g_prog_max_ticks) != TR_TICK_OK) {
+            mt_fail("prog setup failed: %s", sim->err);
+            return -1;
+        }
+    } else {
+        if (te_setup(sim, ck) < 0) {
+            mt_fail("setup failed: %s", sim->err);
+            return -1;
+        }
     }
     if (mt_move_world(ck, &h->arena) != 0) {
         mt_fail("tile arrays do not fit the region%s", NULL);
@@ -476,16 +494,70 @@ static int32_t mt_initial_seed(const tr_mt_pool_t *p, int32_t i, uint32_t episod
     return (int32_t)(1 + (z % 2147483646ull));
 }
 
-static void mt_episode_start(mt_env_t *e, int32_t seed)
+static int32_t mt_count_item(const tr_tick_player_t *pl, int32_t type)
+{
+    int i;
+    int32_t n = 0;
+    for (i = 0; i < 58; i++) {
+        if (pl->inventory[i].type == type && pl->inventory[i].stack > 0)
+            n += pl->inventory[i].stack;
+    }
+    return n;
+}
+
+static void mt_prog_fill_info(const tr_tick_sim_t *sim, const tr_prog_state_t *st,
+                              float info[TE_INFO], float step_rew, int dead, int err,
+                              int32_t ticks)
+{
+    const tr_tick_player_t *pl = &sim->players[0];
+    info[0] = step_rew;
+    info[1] = (float)st->milestones;
+    info[2] = (pl->position.x + (float)pl->width * 0.5f) / 16.0f;
+    info[3] = (pl->position.y + (float)pl->height * 0.5f) / 16.0f;
+    info[4] = (float)pl->stat_life;
+    info[5] = (float)pl->stat_life_max2;
+    info[6] = dead ? 1.0f : 0.0f;
+    info[7] = (float)st->prev_wood;
+    info[8] = (float)st->prev_stone;
+    info[9] = (float)st->prev_ore;
+    info[10] = (float)mt_count_item(pl, 36); /* Work Bench */
+    info[11] = (float)mt_count_item(pl, 33); /* Furnace */
+    info[12] = (float)st->kills;
+    info[13] = err ? 1.0f : 0.0f;
+    info[14] = (float)ticks;
+    info[15] = (float)sim->world.time;
+    info[16] = sim->world.day_time ? 1.0f : 0.0f;
+    info[17] = (float)pl->selected_item;
+    info[18] = (float)st->last_craft_item;
+    info[19] = (float)mt_count_item(pl, 8);  /* Torch */
+    info[20] = (float)mt_count_item(pl, 23); /* Gel */
+    info[21] = (float)mt_count_item(pl, 2);  /* Dirt */
+    info[22] = (float)(mt_count_item(pl, 22) + mt_count_item(pl, 704)); /* Iron/Lead Bar */
+    info[23] = (float)__builtin_popcount(st->milestones);
+}
+
+static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
 {
     tr_tick_sim_t *sim = e->cur.sim;
-    if (seed != 0)
-        tr_rng_stream_seed(&sim->main_rand, seed);
-    sim->main_rand.verify = 0;
-    sim->main_rand.calls = NULL;
-    track_init(sim, &e->tr);
-    observe(sim, e->obs, e->info, 0, 0, 0);
-    e->info[7] = e->info[8] = e->info[9] = e->info[21] = 0.0f;
+    if (p->cfg.env_mode == TR_MT_MODE_PROGRESSION) {
+        if (tr_prog_setup(sim, sim->ck, &e->prog,
+                          p->cfg.max_steps * p->cfg.frame_skip) != TR_TICK_OK) {
+            atomic_store(&p->failed, 1);
+        }
+        if (seed != 0)
+            tr_rng_stream_seed(&sim->main_rand, seed);
+        tr_prog_observe_actor(sim, e->obs);
+        tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
+        mt_prog_fill_info(sim, &e->prog, e->info, 0.0f, 0, 0, 0);
+    } else {
+        if (seed != 0)
+            tr_rng_stream_seed(&sim->main_rand, seed);
+        sim->main_rand.verify = 0;
+        sim->main_rand.calls = NULL;
+        track_init(sim, &e->tr);
+        observe(sim, e->obs, e->info, 0, 0, 0);
+        e->info[7] = e->info[8] = e->info[9] = e->info[21] = 0.0f;
+    }
     e->steps = 0;
     e->ticks = 0;
     e->done = 0;
@@ -496,6 +568,39 @@ static void mt_episode_start(mt_env_t *e, int32_t seed)
 static void mt_episode_step(const tr_mt_pool_t *p, mt_env_t *e, const int32_t *act)
 {
     tr_tick_sim_t *sim = e->cur.sim;
+    if (p->cfg.env_mode == TR_MT_MODE_PROGRESSION) {
+        int32_t tick_act[TR_PROG_ACT];
+        float step_rew = 0.0f;
+        int dead = 0;
+        int err = 0;
+        int32_t k;
+        memcpy(tick_act, act, sizeof(tick_act));
+        for (k = 0; k < p->cfg.frame_skip; k++) {
+            int rc;
+            if (k > 0)
+                tick_act[5] = TR_PROG_CRAFT_NONE;
+            rc = tr_prog_step(sim, &e->prog, tick_act);
+            e->ticks++;
+            if (rc != TR_TICK_OK) {
+                err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
+                break;
+            }
+            step_rew += tr_prog_reward(sim, &e->prog, 1);
+            if (te_dead(sim)) {
+                dead = 1;
+                break;
+            }
+        }
+        e->steps++;
+        e->fresh = 0;
+        tr_prog_observe_actor(sim, e->obs);
+        tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
+        e->err = err;
+        mt_prog_fill_info(sim, &e->prog, e->info, step_rew, dead, err, e->ticks);
+        if (err || dead || e->steps >= p->cfg.max_steps)
+            e->done = 1;
+        return;
+    }
     float dealt = 0.0f;
     float kills = 0.0f;
     float taken = 0.0f;
@@ -593,7 +698,7 @@ static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed
         atomic_fetch_add_explicit(&p->st_sync, 1, memory_order_relaxed);
     }
     e->episode++;
-    mt_episode_start(e, seed);
+    mt_episode_start(p, e, seed);
     dt = mt_ns() - t0;
     atomic_fetch_add_explicit(&p->st_resets, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&p->st_reset_ns, dt, memory_order_relaxed);
@@ -648,16 +753,23 @@ static void mt_save_term(mt_env_t *e)
 }
 
 static void mt_copy_group_out(const tr_mt_pool_t *p, const mt_group_t *g, float *obs_out,
-                              float *info_out, int32_t *done_out, int32_t *err_out,
-                              int32_t *steps_out)
+                              float *critic_out, float *info_out, int32_t *done_out,
+                              int32_t *err_out, int32_t *steps_out)
 {
     int32_t i;
-    if (!obs_out && !info_out && !done_out && !err_out && !steps_out)
+    size_t obs_dim;
+    int copy_critic;
+    if (!obs_out && !critic_out && !info_out && !done_out && !err_out && !steps_out)
         return;
+    obs_dim = (size_t)tr_mt_obs_dim(p);
+    copy_critic = (critic_out != NULL && p->cfg.env_mode == TR_MT_MODE_PROGRESSION);
     for (i = g->start; i < g->end; i++) {
         const mt_env_t *e = &p->envs[i];
         if (obs_out)
-            memcpy(obs_out + (size_t)i * TE_OBS, e->obs, sizeof(e->obs));
+            memcpy(obs_out + (size_t)i * obs_dim, e->obs, obs_dim * sizeof(float));
+        if (copy_critic)
+            memcpy(critic_out + (size_t)i * TR_PROG_CRITIC_OBS, e->critic_obs,
+                   sizeof(e->critic_obs));
         if (info_out)
             memcpy(info_out + (size_t)i * TE_INFO, e->term_info, sizeof(e->term_info));
         if (done_out)
@@ -695,7 +807,7 @@ static void mt_do_env(mt_group_t *g, int32_t i)
             pthread_mutex_unlock(&p->q_mu);
         }
         e->episode = 0;
-        mt_episode_start(e, mt_initial_seed(p, i, 0));
+        mt_episode_start(p, e, mt_initial_seed(p, i, 0));
         mt_save_term(e);
         return;
     }
@@ -894,19 +1006,42 @@ static void mt_wait_group_internal(tr_mt_pool_t *p, int group_id)
 }
 
 static void mt_run(tr_mt_pool_t *p, int g0, int g1, int op, const int32_t *actions,
-                   const int32_t *seeds, float *obs_out, float *info_out, int32_t *done_out,
-                   int32_t *err_out, int32_t *steps_out)
+                   const int32_t *seeds, float *obs_out, float *critic_out, float *info_out,
+                   int32_t *done_out, int32_t *err_out, int32_t *steps_out)
 {
     int g;
     for (g = g0; g < g1; g++)
         mt_submit_op(p, g, op, actions, seeds);
     for (g = g0; g < g1; g++) {
         mt_wait_group_internal(p, g);
-        mt_copy_group_out(p, &p->groups[g], obs_out, info_out, done_out, err_out, steps_out);
+        mt_copy_group_out(p, &p->groups[g], obs_out, critic_out, info_out, done_out, err_out,
+                          steps_out);
     }
 }
 
 /* ---- public API ------------------------------------------------------ */
+
+int tr_mt_obs_dim(const tr_mt_pool_t *p)
+{
+    return (p && p->cfg.env_mode == TR_MT_MODE_PROGRESSION) ? TR_PROG_OBS : TR_MT_OBS;
+}
+
+int tr_mt_critic_dim(const tr_mt_pool_t *p)
+{
+    return (p && p->cfg.env_mode == TR_MT_MODE_PROGRESSION) ? TR_PROG_CRITIC_OBS : 0;
+}
+
+int tr_mt_info_dim(const tr_mt_pool_t *p)
+{
+    (void)p;
+    return TR_MT_INFO;
+}
+
+int tr_mt_act_dim(const tr_mt_pool_t *p)
+{
+    (void)p;
+    return TR_MT_ACT;
+}
 
 void tr_mt_cfg_default(tr_mt_cfg_t *cfg)
 {
@@ -923,6 +1058,7 @@ void tr_mt_cfg_default(tr_mt_cfg_t *cfg)
     cfg->passthrough_reset = 0;
     cfg->prestage = 1;
     cfg->spin_us = 200;
+    cfg->env_mode = TR_MT_MODE_COMBAT;
 }
 
 int tr_mt_group_of(const tr_mt_pool_t *p, int i)
@@ -1030,7 +1166,8 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
         if (!g_bank[i].valid || g_bank[i].img.refs <= 0)
             continue;
         if (g_bank[i].img.client != c->client || g_bank[i].img.tile_updates != c->tile_updates
-            || g_bank[i].img.arena != c->arena || g_bank[i].img.player_full != c->player_full) {
+            || g_bank[i].img.arena != c->arena || g_bank[i].img.player_full != c->player_full
+            || g_bank[i].img.env_mode != c->env_mode) {
             pthread_mutex_unlock(&g_img_mu);
             mt_fail("a live pool in this process uses another option set (%s); "
                     "destroy it first",
@@ -1046,6 +1183,8 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
     g_tile_updates = c->tile_updates;
     g_arena = c->arena;
     g_player_full = c->player_full;
+    g_env_mode = c->env_mode;
+    g_prog_max_ticks = c->max_steps * c->frame_skip;
 
     for (i = 0; i < n_paths; i++) {
         const char *input = paths[i];
@@ -1056,7 +1195,8 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
                 && g_bank[k].img.client == c->client
                 && g_bank[k].img.tile_updates == c->tile_updates
                 && g_bank[k].img.arena == c->arena
-                && g_bank[k].img.player_full == c->player_full) {
+                && g_bank[k].img.player_full == c->player_full
+                && g_bank[k].img.env_mode == c->env_mode) {
                 found = k;
                 break;
             }
@@ -1110,6 +1250,7 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
         g_bank[found].img.tile_updates = c->tile_updates;
         g_bank[found].img.arena = c->arena;
         g_bank[found].img.player_full = c->player_full;
+        g_bank[found].img.env_mode = c->env_mode;
         g_bank[found].img.refs = 1;
         g_bank[found].valid = 1;
         newly_reffed[n_new++] = found;
@@ -1191,6 +1332,10 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         c.frame_skip = 4;
     if (c.max_steps <= 0)
         c.max_steps = 1000;
+    if (c.env_mode != TR_MT_MODE_COMBAT && c.env_mode != TR_MT_MODE_PROGRESSION) {
+        mt_fail("bad env_mode%s", NULL);
+        return NULL;
+    }
     if (c.n_scenarios < 0 || c.n_scenarios > TR_MT_MAX_SCENARIOS) {
         mt_fail("bad n_scenarios (must be 0..%d)", NULL);
         return NULL;
@@ -1352,7 +1497,7 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         p->cfg.n_stagers = p->n_stagers;
     }
     /* Clone every world in parallel on the shared worker pool. */
-    mt_run(p, 0, c.n_groups, MT_OP_INIT, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    mt_run(p, 0, c.n_groups, MT_OP_INIT, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
     if (atomic_load(&p->failed)) {
         mt_fail("world clone failed (mmap)%s", NULL);
         tr_mt_destroy(p);
@@ -1362,12 +1507,18 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
     return p;
 }
 
-int tr_mt_reset_all(tr_mt_pool_t *p, float *obs_out, float *info_out)
+int tr_mt_reset_all_ex(tr_mt_pool_t *p, float *obs_out, float *critic_out, float *info_out)
 {
     if (!p)
         return -1;
-    mt_run(p, 0, p->n_groups, MT_OP_RESET, NULL, NULL, obs_out, info_out, NULL, NULL, NULL);
+    mt_run(p, 0, p->n_groups, MT_OP_RESET, NULL, NULL, obs_out, critic_out, info_out, NULL, NULL,
+           NULL);
     return atomic_load(&p->failed) ? -1 : 0;
+}
+
+int tr_mt_reset_all(tr_mt_pool_t *p, float *obs_out, float *info_out)
+{
+    return tr_mt_reset_all_ex(p, obs_out, NULL, info_out);
 }
 
 int tr_mt_submit_range(tr_mt_pool_t *p, int group_id, int start, int count, const int32_t *actions,
@@ -1385,14 +1536,21 @@ int tr_mt_submit_range(tr_mt_pool_t *p, int group_id, int start, int count, cons
     return 0;
 }
 
-int tr_mt_wait_group(tr_mt_pool_t *p, int group_id, float *obs_out, float *info_out,
-                     int32_t *done_out, int32_t *err_out, int32_t *steps_out)
+int tr_mt_wait_group_ex(tr_mt_pool_t *p, int group_id, float *obs_out, float *critic_out,
+                        float *info_out, int32_t *done_out, int32_t *err_out, int32_t *steps_out)
 {
     if (!p || group_id < 0 || group_id >= p->n_groups)
         return -1;
     mt_wait_group_internal(p, group_id);
-    mt_copy_group_out(p, &p->groups[group_id], obs_out, info_out, done_out, err_out, steps_out);
+    mt_copy_group_out(p, &p->groups[group_id], obs_out, critic_out, info_out, done_out, err_out,
+                      steps_out);
     return atomic_load(&p->failed) ? -1 : 0;
+}
+
+int tr_mt_wait_group(tr_mt_pool_t *p, int group_id, float *obs_out, float *info_out,
+                     int32_t *done_out, int32_t *err_out, int32_t *steps_out)
+{
+    return tr_mt_wait_group_ex(p, group_id, obs_out, NULL, info_out, done_out, err_out, steps_out);
 }
 
 int tr_mt_step_range(tr_mt_pool_t *p, int start, int count, const int32_t *actions,
@@ -1426,6 +1584,11 @@ int tr_mt_step_range(tr_mt_pool_t *p, int start, int count, const int32_t *actio
 const float *tr_mt_env_obs(const tr_mt_pool_t *p, int i)
 {
     return p->envs[i].obs;
+}
+
+const float *tr_mt_env_critic_obs(const tr_mt_pool_t *p, int i)
+{
+    return p->envs[i].critic_obs;
 }
 
 const float *tr_mt_env_info(const tr_mt_pool_t *p, int i)
