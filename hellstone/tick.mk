@@ -1083,3 +1083,11 @@ $(PROG_RECORD): tests/prog_record.c $(MT_ENV_LIB) $(PROG_ENV_OBJ) $(TICK_DRIVER_
 		$(MT_ENV_LIB) -Wl,-rpath,'$$ORIGIN' $(LDLIBS) -lpthread
 .PHONY: prog-record
 prog-record: $(PROG_RECORD)
+
+TEST_MT_SNAPSHOT := $(OUT)/test_mt_snapshot
+$(TEST_MT_SNAPSHOT): tests/test_mt_snapshot.c $(MT_ENV_LIB) include/terraria/mt_env.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/test_mt_snapshot.c \
+		$(MT_ENV_LIB) -Wl,-rpath,'$$ORIGIN' $(LDLIBS) -lpthread
+.PHONY: test-mt-snapshot
+test-mt-snapshot: $(TEST_MT_SNAPSHOT)

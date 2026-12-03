@@ -33,6 +33,7 @@
 #ifndef TERRARIA_MT_ENV_H
 #define TERRARIA_MT_ENV_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -54,6 +55,7 @@ extern "C" {
 #define TR_MT_MAX_GROUPS 64
 #define TR_MT_MAX_SCENARIOS 64
 #define TR_MT_HAS_FASTPATH 1
+#define TR_MT_HAS_SNAPSHOT 1
 
 enum {
     TR_MT_MODE_COMBAT = 0,
@@ -153,6 +155,48 @@ TR_MT_API int tr_mt_group_of(const tr_mt_pool_t *p, int i);
 TR_MT_API int tr_mt_group_start(const tr_mt_pool_t *p, int g);
 TR_MT_API void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out);
 TR_MT_API void tr_mt_destroy(tr_mt_pool_t *p);
+
+/* ---- Go-Explore sparse dirty-page snapshot / restore ------------------ */
+
+typedef struct tr_mt_snap tr_mt_snap_t;
+
+/* Capture env_idx's complete live state (sparse dirty 4 KiB pages vs its
+ * memfd image, plus env metadata/prog/obs/critic/info). Must be called when
+ * env_idx's group is idle (not mid-step). Returns NULL on error. */
+TR_MT_API tr_mt_snap_t *tr_mt_snapshot_capture(tr_mt_pool_t *p, int env_idx);
+
+/* Free a snapshot created by tr_mt_snapshot_capture. NULL-safe. */
+TR_MT_API void tr_mt_snapshot_free(tr_mt_snap_t *snap);
+
+/* Total heap bytes occupied by snap (struct + dirty page data). */
+TR_MT_API size_t tr_mt_snapshot_bytes(const tr_mt_snap_t *snap);
+
+/* Metadata getters on a snapshot. */
+TR_MT_API int32_t tr_mt_snapshot_img_slot(const tr_mt_snap_t *snap);
+TR_MT_API uint32_t tr_mt_snapshot_milestones(const tr_mt_snap_t *snap);
+
+/* Restore snap immediately into env_idx (which must be idle; handles
+ * cross-scenario img_slot switches cleanly by mapping/swapping to snap's
+ * img_slot if different). Writes restored obs/critic/info to optional outputs.
+ * Returns 0 on success. */
+TR_MT_API int tr_mt_snapshot_restore_now(tr_mt_pool_t *p, int env_idx,
+                                         const tr_mt_snap_t *snap,
+                                         float *obs_out, float *critic_out,
+                                         float *info_out);
+
+/* Arm snap to be restored into env_idx on its NEXT episode reset (when
+ * done==1 triggers reset in immediate mode, or on pass-through reset).
+ * Passing snap == NULL clears any armed snapshot (returns to normal t=0 reset).
+ * Snapshots are reference-counted internally (capture starts at 1, arm
+ * retains, free/disarm/destroy releases) so freeing a snapshot while armed
+ * cannot cause use-after-free. */
+TR_MT_API int tr_mt_snapshot_arm(tr_mt_pool_t *p, int env_idx,
+                                 tr_mt_snap_t *snap);
+
+/* Fast O(1) getters on live env_idx for Go-Explore archive checks. */
+TR_MT_API uint32_t tr_mt_env_milestones(const tr_mt_pool_t *p, int env_idx);
+TR_MT_API int32_t tr_mt_env_img_slot(const tr_mt_pool_t *p, int env_idx);
+TR_MT_API int32_t tr_mt_env_steps(const tr_mt_pool_t *p, int env_idx);
 
 #ifdef __cplusplus
 }

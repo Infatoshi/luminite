@@ -100,7 +100,39 @@ typedef struct {
     int32_t term_done;
     int32_t term_err;
     int32_t term_steps;
+    tr_mt_snap_t *armed_snap;
 } mt_env_t;
+
+typedef struct {
+    uint64_t off;
+    uint64_t val;
+} mt_raw_reloc_t;
+
+struct tr_mt_snap {
+    atomic_int refcnt;
+    int32_t img_slot;
+    int32_t bank_idx;
+    int32_t env_mode;
+    size_t img_end;
+    size_t scan_end;
+    uint32_t n_pages;
+    uint32_t *page_idx;
+    uint8_t *page_data;
+    uint32_t n_extra_reloc;
+    uint64_t *extra_reloc;
+    uint32_t n_raw_reloc;
+    mt_raw_reloc_t *raw_reloc;
+    te_track tr;
+    tr_prog_state_t prog;
+    int32_t steps;
+    int32_t ticks;
+    int32_t done;
+    int32_t err;
+    int32_t fresh;
+    float obs[TR_PROG_OBS];
+    float critic_obs[TR_PROG_CRITIC_OBS];
+    float info[TE_INFO];
+};
 
 typedef struct mt_group mt_group_t;
 
@@ -679,6 +711,66 @@ static int mt_swap_spare(tr_mt_pool_t *p, mt_world_t *cur, int32_t old_slot, int
     return ok;
 }
 
+static void mt_save_term(mt_env_t *e);
+
+static int mt_restore_snap_into_env(tr_mt_pool_t *p, mt_env_t *e, const tr_mt_snap_t *snap)
+{
+    const mt_image_t *im;
+    uint64_t dst_delta;
+    tr_tick_sim_t *sim;
+    uint32_t k;
+    if (!p || !e || !snap)
+        return -1;
+    if (snap->img_slot < 0 || snap->img_slot >= p->n_images)
+        return -1;
+    if (p->bank_idx[snap->img_slot] != snap->bank_idx || p->cfg.env_mode != snap->env_mode)
+        return -1;
+    im = mt_bank_img(p, snap->img_slot);
+    if (e->img_slot != snap->img_slot || !e->cur.base) {
+        void *mp;
+        mt_drop(&e->cur);
+        mp = mmap(NULL, MT_REG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE, im->fd, 0);
+        if (mp == MAP_FAILED)
+            return -1;
+        mt_bind(&e->cur, (uint8_t *)mp, snap->img_slot);
+        e->img_slot = snap->img_slot;
+    } else {
+        if (madvise(e->cur.base, MT_REG, MADV_DONTNEED) != 0)
+            return -1;
+    }
+    for (k = 0; k < snap->n_pages; k++) {
+        memcpy(e->cur.base + (size_t)snap->page_idx[k] * MT_PAGE,
+               snap->page_data + (size_t)k * MT_PAGE, MT_PAGE);
+    }
+    mt_relocate(im, e->cur.base);
+    for (k = 0; k < snap->n_raw_reloc; k++) {
+        uint64_t *w = (uint64_t *)(void *)(e->cur.base + snap->raw_reloc[k].off);
+        *w = snap->raw_reloc[k].val;
+    }
+    dst_delta = (uint64_t)(uintptr_t)e->cur.base - (uint64_t)(uintptr_t)im->base;
+    for (k = 0; k < snap->n_extra_reloc; k++) {
+        uint64_t *w = (uint64_t *)(void *)(e->cur.base + snap->extra_reloc[k]);
+        *w += dst_delta;
+    }
+    sim = e->cur.sim;
+    sim->rl_liquid_radius = p->cfg.liquid_radius;
+    sim->rl_skip_dust = p->cfg.skip_dust ? 1 : 0;
+    sim->rl_skip_dirty = p->cfg.skip_dirty ? 1 : 0;
+    if (sim->ck)
+        sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
+    e->tr = snap->tr;
+    e->prog = snap->prog;
+    e->steps = snap->steps;
+    e->ticks = snap->ticks;
+    e->done = 0;
+    e->err = 0;
+    e->fresh = 1;
+    memcpy(e->obs, snap->obs, sizeof(e->obs));
+    memcpy(e->critic_obs, snap->critic_obs, sizeof(e->critic_obs));
+    memcpy(e->info, snap->info, sizeof(e->info));
+    return 0;
+}
+
 /* A fresh episode in env i: rotate to the next scenario and swap in a staged
  * spare world, or reset the current world in place when no spare is ready. */
 static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed)
@@ -688,6 +780,18 @@ static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed
     int32_t old_slot = e->img_slot;
     int32_t next_slot = p->n_images > 1 ? (old_slot + 1) % p->n_images : old_slot;
     (void)i;
+    if (e->armed_snap) {
+        if (mt_restore_snap_into_env(p, e, e->armed_snap) != 0)
+            atomic_store(&p->failed, 1);
+        if (seed != 0 && e->cur.sim)
+            tr_rng_stream_seed(&e->cur.sim->main_rand, seed);
+        e->episode++;
+        dt = mt_ns() - t0;
+        atomic_fetch_add_explicit(&p->st_resets, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&p->st_reset_ns, dt, memory_order_relaxed);
+        mt_stat_max(&p->st_reset_max, dt);
+        return;
+    }
     if (mt_swap_spare(p, &e->cur, old_slot, next_slot, &e->img_slot)) {
         atomic_fetch_add_explicit(&p->st_swap, 1, memory_order_relaxed);
     } else {
@@ -1304,8 +1408,11 @@ void tr_mt_destroy(tr_mt_pool_t *p)
         return;
     mt_stop_threads(p);
     if (p->envs) {
-        for (i = 0; i < p->n_envs; i++)
+        for (i = 0; i < p->n_envs; i++) {
+            tr_mt_snapshot_free(p->envs[i].armed_snap);
+            p->envs[i].armed_snap = NULL;
             mt_drop(&p->envs[i].cur);
+        }
     }
     for (s = 0; s < p->n_images; s++) {
         for (i = 0; p->ready[s] && i < p->n_ready[s]; i++)
@@ -1639,4 +1746,305 @@ void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out)
     out->threads_per_group = p->tpg;
     out->n_stagers = p->n_stagers;
     out->n_spares = p->n_spares;
+}
+
+/* ---- Go-Explore sparse dirty-page snapshot / restore ------------------ */
+
+tr_mt_snap_t *tr_mt_snapshot_capture(tr_mt_pool_t *p, int env_idx)
+{
+    const mt_env_t *e;
+    const mt_image_t *im;
+    const mt_hdr_t *h;
+    size_t live_end;
+    size_t scan_end;
+    size_t n_total_pages;
+    uint64_t src_base;
+    uint64_t im_base;
+    uint64_t delta;
+    tr_mt_snap_t *snap;
+    uint32_t *page_idx = NULL;
+    uint8_t *page_data = NULL;
+    uint64_t *extra_reloc = NULL;
+    mt_raw_reloc_t *raw_reloc = NULL;
+    size_t n_pages = 0, cap_pages = 256;
+    size_t n_extra = 0, cap_extra = 64;
+    size_t n_raw = 0, cap_raw = 16;
+    size_t rk = 0;
+    size_t pg;
+
+    if (!p || env_idx < 0 || env_idx >= p->n_envs) {
+        mt_fail("snapshot_capture: invalid pool or env_idx%s", NULL);
+        return NULL;
+    }
+    e = &p->envs[env_idx];
+    if (!e->cur.base || e->img_slot < 0 || e->img_slot >= p->n_images) {
+        mt_fail("snapshot_capture: env has no mapped world%s", NULL);
+        return NULL;
+    }
+    im = mt_bank_img(p, e->img_slot);
+    h = (const mt_hdr_t *)(const void *)e->cur.base;
+    live_end = mt_rup(g_off_arena + h->arena.used, MT_PAGE);
+    scan_end = live_end > im->end ? live_end : im->end;
+    if (scan_end > MT_REG)
+        scan_end = MT_REG;
+    n_total_pages = scan_end / MT_PAGE;
+    src_base = (uint64_t)(uintptr_t)e->cur.base;
+    im_base = (uint64_t)(uintptr_t)im->base;
+    delta = src_base - im_base;
+
+    snap = (tr_mt_snap_t *)calloc(1, sizeof(*snap));
+    page_idx = (uint32_t *)malloc(cap_pages * sizeof(uint32_t));
+    page_data = (uint8_t *)malloc(cap_pages * MT_PAGE);
+    extra_reloc = (uint64_t *)malloc(cap_extra * sizeof(uint64_t));
+    raw_reloc = (mt_raw_reloc_t *)malloc(cap_raw * sizeof(mt_raw_reloc_t));
+    if (!snap || !page_idx || !page_data || !extra_reloc || !raw_reloc) {
+        free(snap);
+        free(page_idx);
+        free(page_data);
+        free(extra_reloc);
+        free(raw_reloc);
+        mt_fail("snapshot_capture: out of memory%s", NULL);
+        return NULL;
+    }
+
+    for (pg = 0; pg < n_total_pages; pg++) {
+        size_t pg_off = pg * MT_PAGE;
+        int has_reloc = (rk < im->nreloc && im->reloc[rk] < pg_off + MT_PAGE);
+        uint64_t tmp[MT_PAGE / 8];
+        size_t n_extra_before = n_extra;
+        size_t n_raw_before = n_raw;
+        size_t j;
+
+        if (!has_reloc && memcmp(e->cur.base + pg_off, im->base + pg_off, MT_PAGE) == 0)
+            continue;
+
+        memcpy(tmp, e->cur.base + pg_off, MT_PAGE);
+
+        while (rk < im->nreloc && im->reloc[rk] < pg_off + MT_PAGE) {
+            size_t in_pg = (size_t)(im->reloc[rk] - pg_off);
+            uint64_t v = tmp[in_pg / 8];
+            if (v >= src_base && v < src_base + MT_REG) {
+                tmp[in_pg / 8] = v - delta;
+            } else {
+                if (n_raw == cap_raw) {
+                    mt_raw_reloc_t *nr =
+                        (mt_raw_reloc_t *)realloc(raw_reloc, cap_raw * 2 * sizeof(*nr));
+                    if (!nr)
+                        goto oom;
+                    raw_reloc = nr;
+                    cap_raw *= 2;
+                }
+                raw_reloc[n_raw].off = im->reloc[rk];
+                raw_reloc[n_raw].val = v;
+                n_raw++;
+            }
+            rk++;
+        }
+
+        for (j = 0; j < MT_PAGE / 8; j++) {
+            uint64_t v = tmp[j];
+            if (v >= src_base && v < src_base + scan_end) {
+                tmp[j] = v - delta;
+                if (n_extra == cap_extra) {
+                    uint64_t *ne = (uint64_t *)realloc(extra_reloc, cap_extra * 2 * sizeof(*ne));
+                    if (!ne)
+                        goto oom;
+                    extra_reloc = ne;
+                    cap_extra *= 2;
+                }
+                extra_reloc[n_extra++] = (uint64_t)(pg_off + j * 8);
+            }
+        }
+
+        if (n_extra == n_extra_before && n_raw == n_raw_before
+            && memcmp(tmp, im->base + pg_off, MT_PAGE) == 0) {
+            continue;
+        }
+
+        if (n_pages == cap_pages) {
+            uint32_t *ni = (uint32_t *)realloc(page_idx, cap_pages * 2 * sizeof(uint32_t));
+            uint8_t *nd = (uint8_t *)realloc(page_data, cap_pages * 2 * MT_PAGE);
+            if (!ni || !nd) {
+                if (ni)
+                    page_idx = ni;
+                if (nd)
+                    page_data = nd;
+                goto oom;
+            }
+            page_idx = ni;
+            page_data = nd;
+            cap_pages *= 2;
+        }
+        page_idx[n_pages] = (uint32_t)pg;
+        memcpy(page_data + n_pages * MT_PAGE, tmp, MT_PAGE);
+        n_pages++;
+    }
+
+    if (n_pages == 0) {
+        free(page_idx);
+        free(page_data);
+        page_idx = NULL;
+        page_data = NULL;
+    } else {
+        uint32_t *ni = (uint32_t *)realloc(page_idx, n_pages * sizeof(uint32_t));
+        uint8_t *nd = (uint8_t *)realloc(page_data, n_pages * MT_PAGE);
+        if (ni)
+            page_idx = ni;
+        if (nd)
+            page_data = nd;
+    }
+    if (n_extra == 0) {
+        free(extra_reloc);
+        extra_reloc = NULL;
+    } else {
+        uint64_t *ne = (uint64_t *)realloc(extra_reloc, n_extra * sizeof(uint64_t));
+        if (ne)
+            extra_reloc = ne;
+    }
+    if (n_raw == 0) {
+        free(raw_reloc);
+        raw_reloc = NULL;
+    } else {
+        mt_raw_reloc_t *nr = (mt_raw_reloc_t *)realloc(raw_reloc, n_raw * sizeof(*nr));
+        if (nr)
+            raw_reloc = nr;
+    }
+
+    atomic_init(&snap->refcnt, 1);
+    snap->img_slot = e->img_slot;
+    snap->bank_idx = p->bank_idx[e->img_slot];
+    snap->env_mode = p->cfg.env_mode;
+    snap->img_end = im->end;
+    snap->scan_end = scan_end;
+    snap->n_pages = (uint32_t)n_pages;
+    snap->page_idx = page_idx;
+    snap->page_data = page_data;
+    snap->n_extra_reloc = (uint32_t)n_extra;
+    snap->extra_reloc = extra_reloc;
+    snap->n_raw_reloc = (uint32_t)n_raw;
+    snap->raw_reloc = raw_reloc;
+    snap->tr = e->tr;
+    snap->prog = e->prog;
+    snap->steps = e->steps;
+    snap->ticks = e->ticks;
+    snap->done = e->done;
+    snap->err = e->err;
+    snap->fresh = e->fresh;
+    memcpy(snap->obs, e->obs, sizeof(snap->obs));
+    memcpy(snap->critic_obs, e->critic_obs, sizeof(snap->critic_obs));
+    memcpy(snap->info, e->info, sizeof(snap->info));
+    return snap;
+
+oom:
+    free(snap);
+    free(page_idx);
+    free(page_data);
+    free(extra_reloc);
+    free(raw_reloc);
+    mt_fail("snapshot_capture: out of memory%s", NULL);
+    return NULL;
+}
+
+void tr_mt_snapshot_free(tr_mt_snap_t *snap)
+{
+    if (!snap)
+        return;
+    if (atomic_fetch_sub_explicit(&snap->refcnt, 1, memory_order_acq_rel) == 1) {
+        free(snap->page_idx);
+        free(snap->page_data);
+        free(snap->extra_reloc);
+        free(snap->raw_reloc);
+        free(snap);
+    }
+}
+
+size_t tr_mt_snapshot_bytes(const tr_mt_snap_t *snap)
+{
+    if (!snap)
+        return 0;
+    return sizeof(*snap) + (size_t)snap->n_pages * (sizeof(uint32_t) + MT_PAGE)
+        + (size_t)snap->n_extra_reloc * sizeof(uint64_t)
+        + (size_t)snap->n_raw_reloc * sizeof(mt_raw_reloc_t);
+}
+
+int32_t tr_mt_snapshot_img_slot(const tr_mt_snap_t *snap)
+{
+    return snap ? snap->img_slot : -1;
+}
+
+uint32_t tr_mt_snapshot_milestones(const tr_mt_snap_t *snap)
+{
+    if (!snap || snap->env_mode != TR_MT_MODE_PROGRESSION)
+        return 0;
+    return snap->prog.milestones;
+}
+
+int tr_mt_snapshot_restore_now(tr_mt_pool_t *p, int env_idx, const tr_mt_snap_t *snap,
+                               float *obs_out, float *critic_out, float *info_out)
+{
+    mt_env_t *e;
+    if (!p || !snap || env_idx < 0 || env_idx >= p->n_envs) {
+        mt_fail("snapshot_restore_now: invalid arguments%s", NULL);
+        return -1;
+    }
+    e = &p->envs[env_idx];
+    if (mt_restore_snap_into_env(p, e, snap) != 0) {
+        mt_fail("snapshot_restore_now: restore failed (slot/mode mismatch or mmap)%s", NULL);
+        return -1;
+    }
+    mt_save_term(e);
+    if (obs_out) {
+        size_t obs_dim = (size_t)tr_mt_obs_dim(p);
+        memcpy(obs_out, e->obs, obs_dim * sizeof(float));
+    }
+    if (critic_out && p->cfg.env_mode == TR_MT_MODE_PROGRESSION)
+        memcpy(critic_out, e->critic_obs, sizeof(e->critic_obs));
+    if (info_out)
+        memcpy(info_out, e->info, sizeof(e->info));
+    return 0;
+}
+
+int tr_mt_snapshot_arm(tr_mt_pool_t *p, int env_idx, tr_mt_snap_t *snap)
+{
+    mt_env_t *e;
+    tr_mt_snap_t *old;
+    if (!p || env_idx < 0 || env_idx >= p->n_envs) {
+        mt_fail("snapshot_arm: invalid pool or env_idx%s", NULL);
+        return -1;
+    }
+    if (snap) {
+        if (snap->img_slot < 0 || snap->img_slot >= p->n_images
+            || p->bank_idx[snap->img_slot] != snap->bank_idx
+            || p->cfg.env_mode != snap->env_mode) {
+            mt_fail("snapshot_arm: snapshot slot/mode mismatch%s", NULL);
+            return -1;
+        }
+        atomic_fetch_add_explicit(&snap->refcnt, 1, memory_order_relaxed);
+    }
+    e = &p->envs[env_idx];
+    old = e->armed_snap;
+    e->armed_snap = snap;
+    tr_mt_snapshot_free(old);
+    return 0;
+}
+
+uint32_t tr_mt_env_milestones(const tr_mt_pool_t *p, int env_idx)
+{
+    if (!p || env_idx < 0 || env_idx >= p->n_envs || p->cfg.env_mode != TR_MT_MODE_PROGRESSION)
+        return 0;
+    return p->envs[env_idx].prog.milestones;
+}
+
+int32_t tr_mt_env_img_slot(const tr_mt_pool_t *p, int env_idx)
+{
+    if (!p || env_idx < 0 || env_idx >= p->n_envs)
+        return -1;
+    return p->envs[env_idx].img_slot;
+}
+
+int32_t tr_mt_env_steps(const tr_mt_pool_t *p, int env_idx)
+{
+    if (!p || env_idx < 0 || env_idx >= p->n_envs)
+        return -1;
+    return p->envs[env_idx].steps;
 }
