@@ -2,11 +2,12 @@
  * Legal Terraria Progression RL ABI:
  *   - 100% legal discrete+aim action space (TR_PROG_ACT = 6), zero teleports,
  *     zero auto-aim, zero item injection, real Recipe.FindRecipes + CraftItem.
- *   - Legal actor observation (TR_PROG_OBS = 433): 15x21 material-encoded tile
+ *   - Legal actor observation (TR_PROG_OBS = 453): 15x21 material-encoded tile
  *     grid at [0..314], player state, 6 local NPCs, 6 local dropped items, 10
  *     hotbar slots, key material totals, the craftable mask of recipes 1..10
  *     at [405..414], the explored-map memory at [415..430] and the craftable
- *     mask of recipes 11..12 at [431..432]. [0..414] keeps the 415-float
+ *     mask of recipes 11..12 at [431..432] and the episode's own milestone bits
+ *     0..19 at [433..452] (past self-history, 0 at t=0). [0..414] keeps the 415-float
  *     layout of the boss env (TR_BOSS_OBS) and of earlier progression data.
  *   - Separate privileged critic observation (TR_PROG_CRITIC_OBS = 32) for
  *     asymmetric actor-critic training.
@@ -81,6 +82,7 @@ enum {
     TR_PROG_CRAFT_BASE = 10,       /* recipes 1..10 masked at TR_PROG_OBS_CRAFT */
     TR_PROG_MEM_SLOTS = 6,
     TR_PROG_MEM_FEAT = 16,
+    TR_PROG_SELF_HIST = 20,        /* milestone bits 0..19 (TR_PROG_MILESTONE_COUNT) */
     TR_PROG_OBS_PSTATE = TR_PROG_GRID_CELLS,                                     /* 315 */
     TR_PROG_OBS_NPC = TR_PROG_OBS_PSTATE + TR_PROG_PLAYER_STATE,                 /* 328 */
     TR_PROG_OBS_ITEM = TR_PROG_OBS_NPC + TR_PROG_NPCS * TR_PROG_NPC_FEAT,        /* 358 */
@@ -89,8 +91,9 @@ enum {
     TR_PROG_OBS_CRAFT = TR_PROG_OBS_MAT + TR_PROG_MAT_TOTALS,                    /* 405 */
     TR_PROG_OBS_MEM = TR_PROG_OBS_CRAFT + TR_PROG_CRAFT_BASE,                    /* 415 */
     TR_PROG_OBS_CRAFT_EXT = TR_PROG_OBS_MEM + TR_PROG_MEM_FEAT,                  /* 431 */
-    TR_PROG_OBS = TR_PROG_OBS_CRAFT_EXT
+    TR_PROG_OBS_SELF_HIST = TR_PROG_OBS_CRAFT_EXT
         + (TR_PROG_CRAFT_COUNT - TR_PROG_CRAFT_BASE),                            /* 433 */
+    TR_PROG_OBS = TR_PROG_OBS_SELF_HIST + TR_PROG_SELF_HIST,                     /* 453 */
     TR_PROG_CRITIC_OBS = 32,
     TR_PROG_AIM_COUNT = 16,
     TR_PROG_NEAR_KINDS = 5

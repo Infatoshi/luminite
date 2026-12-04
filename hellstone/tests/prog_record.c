@@ -150,9 +150,14 @@ static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int3
     tc->stall_ticks = stall_ticks;
 }
 
+/* DAgger-style execution jitter: clean_act is the teacher's label for this
+ * observation (what the dataset records); exec_act is what the env runs. With
+ * probability noise one head of exec_act is replaced by a uniform random
+ * value, so the recorded states include off-policy slips (wrong hotbar slot,
+ * a bad step or jump) while every label stays the clean teacher action. */
 static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
                         const float info[TR_MT_INFO], float noise, uint64_t *rng,
-                        int32_t act[TR_PROG_ACT])
+                        int32_t clean_act[TR_PROG_ACT], int32_t exec_act[TR_PROG_ACT])
 {
     pt_view_t v;
     v.milestones = (uint32_t)info[1];
@@ -161,10 +166,12 @@ static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
     v.ticks = (int32_t)info[14];
     v.max_ticks = tc->max_ticks;
     v.stall_ticks = tc->stall_ticks;
-    pt_act(&tc->pt, obs, &v, act);
+    pt_act(&tc->pt, obs, &v, clean_act);
+    if (exec_act != clean_act)
+        memcpy(exec_act, clean_act, sizeof(int32_t) * TR_PROG_ACT);
     if (noise > 0.0f && rng != NULL && pr_rng_f01(rng) < noise) {
         int h = (int)(pr_rng_next(rng) % 6u);
-        act[h] = (int)(pr_rng_next(rng) % (uint64_t)k_prog_act_sizes[h]);
+        exec_act[h] = (int)(pr_rng_next(rng) % (uint64_t)k_prog_act_sizes[h]);
     }
 }
 
@@ -236,14 +243,15 @@ static int verify_lbc_file(const char *path, uint32_t want_eps, uint64_t *out_fr
 
 static int record_episodes(const char *out_path, const char *const *scenarios, int n_scen,
                            int n_envs, int n_eps, int max_steps, int stall_steps, int frame_skip,
-                           uint64_t seed, float noise, int trace_env)
+                           uint64_t seed, float noise, int min_milestones, int trace_env)
 {
     tr_mt_cfg_t cfg;
     tr_mt_pool_t *p;
     float *obs;
     float *critic;
     float *info;
-    int32_t *acts;
+    int32_t *acts;   /* executed (possibly jittered) actions sent to the env */
+    int32_t *labels; /* clean teacher labels written to the .lbc */
     int32_t *done;
     int32_t *err;
     int32_t *steps;
@@ -265,6 +273,9 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
     uint64_t rng = seed * 7919ULL + 1ULL;
     uint32_t rung_hits[TR_PROG_MILESTONE_COUNT] = {0};
     int err_eps = 0;
+    int filtered_eps = 0;
+    int64_t filtered_frames = 0;
+    int64_t jitter_frames = 0;
     double t0;
     double wall;
     int i;
@@ -299,6 +310,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
     critic = (float *)calloc((size_t)n_envs * TR_MT_PROG_CRITIC_OBS, sizeof(float));
     info = (float *)calloc((size_t)n_envs * TR_MT_INFO, sizeof(float));
     acts = (int32_t *)calloc((size_t)n_envs * TR_MT_ACT, sizeof(int32_t));
+    labels = (int32_t *)calloc((size_t)n_envs * TR_MT_ACT, sizeof(int32_t));
     done = (int32_t *)calloc((size_t)n_envs, sizeof(int32_t));
     err = (int32_t *)calloc((size_t)n_envs, sizeof(int32_t));
     steps = (int32_t *)calloc((size_t)n_envs, sizeof(int32_t));
@@ -340,7 +352,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         for (i = 0; i < n_envs; i++) {
             const float *cur_info = ep_len[i] == 0 ? tr_mt_env_info(p, i) : &info[i * TR_MT_INFO];
             teacher_act(&teachers[i], &obs[i * TR_MT_PROG_OBS], cur_info,
-                        noise, &rng, &acts[i * TR_MT_ACT]);
+                        noise, &rng, &labels[i * TR_MT_ACT], &acts[i * TR_MT_ACT]);
             if (i == trace_env && ep_len[i] % 10 == 0) {
                 const int32_t *a = &acts[i * TR_MT_ACT];
                 printf("TRACE t=%d mode=%d dir=%d pos=(%.1f,%.1f) ms=0x%05x act=%d,%d,%d,%d,%d,%d "
@@ -375,7 +387,10 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 memcpy(ep_obs[i] + (size_t)ep_len[i] * TR_MT_PROG_OBS,
                        &obs[i * TR_MT_PROG_OBS], TR_MT_PROG_OBS * sizeof(float));
                 for (h = 0; h < TR_MT_ACT; h++)
-                    ep_act[i][ep_len[i] * TR_MT_ACT + h] = (uint8_t)acts[i * TR_MT_ACT + h];
+                    ep_act[i][ep_len[i] * TR_MT_ACT + h] = (uint8_t)labels[i * TR_MT_ACT + h];
+                if (memcmp(&labels[i * TR_MT_ACT], &acts[i * TR_MT_ACT],
+                           TR_MT_ACT * sizeof(int32_t)) != 0)
+                    jitter_frames++;
                 ep_len[i]++;
             }
         }
@@ -419,6 +434,27 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 continue;
             }
             ep_rew[i] += (double)info[i * TR_MT_INFO + 0];
+            if (done[i] && min_milestones > 0
+                && __builtin_popcount((uint32_t)info[i * TR_MT_INFO + 1]) < min_milestones) {
+                /* Below --min-milestones (early drown/death): not recorded. */
+                printf("FILTER env=%d len=%d ms=0x%05x n=%d\n", i, ep_len[i],
+                       (unsigned)info[i * TR_MT_INFO + 1],
+                       __builtin_popcount((uint32_t)info[i * TR_MT_INFO + 1]));
+                fflush(stdout);
+                filtered_eps++;
+                filtered_frames += ep_len[i];
+                if (filtered_eps > 4 * n_eps + 64) {
+                    fprintf(stderr, "FAIL %d episodes below --min-milestones %d\n",
+                            filtered_eps, min_milestones);
+                    rc = 1;
+                    break;
+                }
+                ep_len[i] = 0;
+                ep_rew[i] = 0.0;
+                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip,
+                              stall_steps * frame_skip);
+                continue;
+            }
             if (done[i]) {
                 uint32_t ms = (uint32_t)info[i * TR_MT_INFO + 1];
                 int b;
@@ -472,12 +508,15 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         } else {
             stat(out_path, &st);
             printf("RECORD path=%s eps=%d scenarios=%d frames=%lld wall_s=%.2f "
-                   "frames_per_s=%.1f mean_milestones=%.2f mean_rew=%.2f bytes=%lld err_dropped=%d\n",
+                   "frames_per_s=%.1f mean_milestones=%.2f mean_rew=%.2f bytes=%lld err_dropped=%d "
+                   "noise=%.3f min_milestones=%d filtered_eps=%d filtered_frames=%lld "
+                   "jittered_steps=%lld\n",
                    out_path, done_eps, n_scen, (long long)frames, wall,
                    wall > 0.0 ? (double)frames / wall : 0.0,
                    done_eps > 0 ? sum_milestones / (double)done_eps : 0.0,
                    done_eps > 0 ? sum_rew / (double)done_eps : 0.0,
-                   (long long)st.st_size, err_eps);
+                   (long long)st.st_size, err_eps, (double)noise, min_milestones,
+                   filtered_eps, (long long)filtered_frames, (long long)jitter_frames);
             {
                 static const char *k_names[TR_PROG_MILESTONE_COUNT] = {
                     "wood1", "wood10", "craft_bench", "place_bench", "stone20",
@@ -512,6 +551,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
     free(critic);
     free(info);
     free(acts);
+    free(labels);
     free(done);
     free(err);
     free(steps);
@@ -596,7 +636,7 @@ static int run_self_test(const char *const *scenarios, int n_scen)
     for (s = 0; s < ST_STEPS; s++) {
         for (i = 0; i < ST_ENVS; i++) {
             teacher_act(&teachers[i], &obs[i * TR_MT_PROG_OBS], &info[i * TR_MT_INFO],
-                        0.0f, NULL, &acts[i * TR_MT_ACT]);
+                        0.0f, NULL, &acts[i * TR_MT_ACT], &acts[i * TR_MT_ACT]);
             memcpy(&action_log[((size_t)i * ST_STEPS + (size_t)s) * TR_MT_ACT],
                    &acts[i * TR_MT_ACT], TR_MT_ACT * sizeof(int32_t));
         }
@@ -728,7 +768,7 @@ static int run_self_test(const char *const *scenarios, int n_scen)
     free(action_log);
 
     /* Verify .lbc recording & header/frame counts. */
-    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 0, 4, 7, 0.05f, -1) != 0) {
+    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 0, 4, 7, 0.05f, 0, -1) != 0) {
         remove("/tmp/h6_selftest.lbc");
         return 1;
     }
@@ -808,7 +848,7 @@ static int run_skip_light_ab(const char *const *scenarios, int n_scen, int ab_st
             for (i = 0; i < AB_ENVS; i++)
                 teacher_act(&teachers[k][i], &obs[k][i * TR_MT_PROG_OBS],
                             &info[k][i * TR_MT_INFO], 0.0f, NULL,
-                            &acts[k][i * TR_MT_ACT]);
+                            &acts[k][i * TR_MT_ACT], &acts[k][i * TR_MT_ACT]);
             for (g = 0; g < AB_GROUPS; g++) {
                 int gs = tr_mt_group_start(pool[k], g);
                 int ge = g + 1 < AB_GROUPS ? tr_mt_group_start(pool[k], g + 1) : AB_ENVS;
@@ -904,6 +944,7 @@ int main(int argc, char **argv)
     int frame_skip = 4;
     uint64_t seed = 1;
     float noise = 0.05f;
+    int min_milestones = 0;
     int trace_env = -1;
     char scen_bufs[TR_MT_MAX_SCENARIOS][4096];
     const char *scenarios[TR_MT_MAX_SCENARIOS];
@@ -931,6 +972,8 @@ int main(int argc, char **argv)
             seed = strtoull(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--noise") == 0 && i + 1 < argc) {
             noise = strtof(argv[++i], NULL);
+        } else if (strcmp(argv[i], "--min-milestones") == 0 && i + 1 < argc) {
+            min_milestones = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--trace-env") == 0 && i + 1 < argc) {
             trace_env = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--scenarios-file") == 0 && i + 1 < argc) {
@@ -968,10 +1011,10 @@ int main(int argc, char **argv)
                 "usage: prog_record --self-test | --skip-light-ab STEPS | --out OUT.lbc "
                 "[--episodes N] [--envs N] "
                 "[--max-steps N] [--stall-steps N] [--frame-skip N] [--seed S] [--noise F] "
-                "[--scenarios-file FILE] [--trace-env K]\n");
+                "[--min-milestones N] [--scenarios-file FILE] [--trace-env K]\n");
         return 2;
     }
     return record_episodes(out_path, scenarios, n_scen, n_envs, n_eps, max_steps, stall_steps,
                            frame_skip,
-                           seed, noise, trace_env);
+                           seed, noise, min_milestones, trace_env);
 }

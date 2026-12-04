@@ -1163,10 +1163,19 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     /* Craftable-recipe bitmask of recipes 11..12 (2 floats). */
     for (k = TR_PROG_CRAFT_BASE + 1; k <= TR_PROG_CRAFT_COUNT; k++)
         obs[o++] = pg_find_available_candidate(sim, k) > 0 ? 1.0f : 0.0f;
+
+    /* Episode self-history (20 floats): the milestone bits this player has
+     * already earned this episode (0 at t=0). Past events of the agent's own
+     * episode only; no world state beyond what it did. */
+    for (k = 0; k < TR_PROG_SELF_HIST; k++)
+        obs[o++] = (st->milestones >> k) & 1u ? 1.0f : 0.0f;
 }
 
 _Static_assert(TR_PROG_MEM_FEAT == 4 * 3 + 2 * 2, "memory layout");
-_Static_assert(TR_PROG_OBS == 433, "TR_PROG_OBS");
+_Static_assert((int)TR_PROG_SELF_HIST == (int)TR_PROG_MILESTONE_COUNT,
+               "self-history covers every milestone");
+_Static_assert(TR_PROG_OBS_SELF_HIST == 433, "TR_PROG_OBS_SELF_HIST");
+_Static_assert(TR_PROG_OBS == 453, "TR_PROG_OBS");
 
 enum {
     PG_NEAR_RX = 96,
