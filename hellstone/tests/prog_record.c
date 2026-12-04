@@ -17,6 +17,8 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_sim.h"
 
+#include "prog_teacher.h"
+
 #ifndef LUMINITE_ROOT
 #define LUMINITE_ROOT "."
 #endif
@@ -89,360 +91,76 @@ static int ensure_default_scenarios(const char *base_scen, const char *s2_scen)
     return 0;
 }
 
-/* ---- scripted legal teacher (uses only actor obs + info) ------------ */
-
-static float grid_at(const float obs[TR_PROG_OBS], int dx, int dy)
+/* Trace view of the actor tile grid, one character per tile code; the
+ * grid center (the tile holding the player center) prints as '@'. */
+static void print_grid(const float *obs)
 {
-    int gx = TR_PROG_GRID_W / 2 + dx;
-    int gy = TR_PROG_GRID_H / 2 + dy;
-    if (gx < 0 || gx >= TR_PROG_GRID_W || gy < 0 || gy >= TR_PROG_GRID_H)
-        return 1.0f;
-    return obs[gy * TR_PROG_GRID_W + gx];
-}
-
-static int is_solid_obs(float v) { return v >= 0.59f; }
-static int is_tree_obs(float v) { return v > 0.35f && v < 0.45f; }
-static int is_bench_obs(float v) { return v > 0.75f && v < 0.85f; }
-static int is_ore_obs(float v) { return v > 0.55f && v < 0.65f; }
-
-static int aim_for_delta(int dx, int dy)
-{
-    static const float k_dirs[8][2] = {
-        {1.0f, 0.0f}, {0.70710678f, 0.70710678f}, {0.0f, 1.0f},
-        {-0.70710678f, 0.70710678f}, {-1.0f, 0.0f}, {-0.70710678f, -0.70710678f},
-        {0.0f, -1.0f}, {0.70710678f, -0.70710678f}
+    static const struct { float v; char c; } k_codes[] = {
+        {TR_PROG_TILE_AIR, '.'}, {TR_PROG_TILE_FOLIAGE, ','}, {TR_PROG_TILE_SOFT, 'd'},
+        {TR_PROG_TILE_PLATFORM, '='}, {TR_PROG_TILE_STONE, 's'}, {TR_PROG_TILE_TREE, 'T'},
+        {TR_PROG_TILE_SPECIAL, 'C'}, {TR_PROG_TILE_ORE, 'o'}, {TR_PROG_TILE_BENCH, 'B'},
+        {TR_PROG_TILE_FURNACE, 'F'}, {TR_PROG_TILE_ANVIL, 'A'}, {TR_PROG_TILE_SOLID, '#'},
+        {TR_PROG_TILE_WATER, '~'}, {TR_PROG_TILE_LAVA, 'L'}
     };
-    float fx = (float)dx;
-    float fy = (float)dy;
-    float dist = sqrtf(fx * fx + fy * fy);
-    int best_dir = 0;
-    float best_dot = -1e9f;
-    int k;
-    int ring;
-
-    if (dist < 0.01f)
-        return 2;
-    fx /= dist;
-    fy /= dist;
-    for (k = 0; k < 8; k++) {
-        float dot = fx * k_dirs[k][0] + fy * k_dirs[k][1];
-        if (dot > best_dot) {
-            best_dot = dot;
-            best_dir = k;
+    int x;
+    int y;
+    size_t k;
+    for (y = 0; y < TR_PROG_GRID_H; y++) {
+        char line[TR_PROG_GRID_W + 1];
+        for (x = 0; x < TR_PROG_GRID_W; x++) {
+            float v = obs[y * TR_PROG_GRID_W + x];
+            char c = '?';
+            for (k = 0; k < sizeof(k_codes) / sizeof(k_codes[0]); k++) {
+                if (fabsf(v - k_codes[k].v) < 0.02f)
+                    c = k_codes[k].c;
+            }
+            if (x == TR_PROG_GRID_W / 2 && y == TR_PROG_GRID_H / 2)
+                c = '@';
+            line[x] = c;
         }
+        line[TR_PROG_GRID_W] = 0;
+        printf("  |%s|\n", line);
     }
-    ring = (dist > 3.2f) ? 8 : 0;
-    return ring + best_dir;
 }
 
-static int find_hotbar_category(const float obs[TR_PROG_OBS], float target_cat)
-{
-    int base = TR_PROG_GRID_CELLS + TR_PROG_PLAYER_STATE
-        + TR_PROG_NPCS * TR_PROG_NPC_FEAT
-        + TR_PROG_ITEMS * TR_PROG_ITEM_FEAT;
-    int k;
-    for (k = 0; k < TR_PROG_HOTBAR; k++) {
-        float cat = obs[base + k * TR_PROG_HOTBAR_FEAT];
-        float stk = obs[base + k * TR_PROG_HOTBAR_FEAT + 1];
-        if (stk > 0.0f && fabsf(cat - target_cat) < 0.05f)
-            return k;
-    }
-    return -1;
-}
-
-static float craftable_bit(const float obs[TR_PROG_OBS], int recipe_slot)
-{
-    int base = TR_PROG_OBS - TR_PROG_CRAFT_COUNT;
-    if (recipe_slot < 1 || recipe_slot > TR_PROG_CRAFT_COUNT)
-        return 0.0f;
-    return obs[base + (recipe_slot - 1)];
-}
+/* ---- scripted legal teacher (prog_teacher.h) ----------------------- */
 
 typedef struct {
-    int phase;
-    int walk_dir;
-    int sweep_ticks;
-    int stuck_ticks;
-    int chop_ticks;
-    int skip_ticks;
-    int no_stone_ticks;
-    int tunnel_ticks;
-    int tunnel_dir;
-    float last_x;
-    float max_y;
-    float last_wood;
-    float last_stone;
-    int32_t step;
+    pt_teacher_t pt;
+    int32_t frame_skip;
+    int32_t max_ticks;
 } teacher_t;
 
-static void teacher_reset(teacher_t *tc, const float info[TR_MT_INFO])
+static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int32_t max_ticks)
 {
-    memset(tc, 0, sizeof(*tc));
-    tc->walk_dir = TR_PROG_MOVE_RIGHT;
-    tc->tunnel_dir = 1;
-    tc->last_x = info ? info[2] * 16.0f : 0.0f;
+    /* Variants: random first walk direction and wood target so the policy
+     * does not memorize one seed layout. rng NULL = deterministic. */
+    int dir = 1;
+    int wood_target = 45;
+    if (rng) {
+        dir = (pr_rng_next(rng) & 1u) ? 1 : -1;
+        wood_target = 36 + (int)(pr_rng_next(rng) % 15u);
+    }
+    pt_reset(&tc->pt, dir, wood_target);
+    tc->frame_skip = frame_skip > 0 ? frame_skip : 1;
+    tc->max_ticks = max_ticks;
 }
 
 static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
-                        const float info[TR_MT_INFO], int32_t frame_skip,
-                        float noise, uint64_t *rng, int32_t act[TR_PROG_ACT])
+                        const float info[TR_MT_INFO], float noise, uint64_t *rng,
+                        int32_t act[TR_PROG_ACT])
 {
-    uint32_t milestones = (uint32_t)info[1];
-    float pos_x = info[2] * 16.0f;
-    float pos_y = info[3] * 16.0f;
-    float cur_wood = info[7];
-    float cur_stone = info[8];
-    int axe_slot = find_hotbar_category(obs, 0.3f);
-    int pick_slot = find_hotbar_category(obs, 0.2f);
-    int wb_slot = find_hotbar_category(obs, 0.8f);
-    int sword_slot = find_hotbar_category(obs, 0.1f);
-    int32_t t = tc->step * frame_skip;
-    int32_t fs = frame_skip > 0 ? frame_skip : 1;
-
-    memset(act, 0, sizeof(int32_t) * TR_PROG_ACT);
-
-    if (fabsf(pos_x - tc->last_x) < 0.05f * (float)fs)
-        tc->stuck_ticks += fs;
-    else
-        tc->stuck_ticks = 0;
-    tc->last_x = pos_x;
-
-    if (tc->phase == 0) {
-        if (cur_wood > tc->last_wood + 0.5f) {
-            tc->chop_ticks = 0;
-            tc->last_wood = cur_wood;
-        }
-        if (milestones & TR_PROG_M_WOOD_10) {
-            tc->phase = 1;
-        } else if (tc->sweep_ticks > 0) {
-            act[0] = ((tc->sweep_ticks / 25) % 2 == 0) ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
-            act[1] = (tc->stuck_ticks > 20) ? TR_PROG_VERT_JUMP : TR_PROG_VERT_NONE;
-            act[4] = axe_slot >= 0 ? axe_slot : 0;
-            tc->sweep_ticks -= fs;
-        } else if (tc->skip_ticks > 0) {
-            int fdx = (tc->walk_dir == TR_PROG_MOVE_RIGHT) ? 1 : -1;
-            act[0] = tc->walk_dir;
-            if (is_solid_obs(grid_at(obs, fdx, 1)) || is_solid_obs(grid_at(obs, fdx, 0))
-                || tc->stuck_ticks > 15) {
-                act[1] = TR_PROG_VERT_JUMP;
-            }
-            tc->skip_ticks -= fs;
-        } else {
-            int best_dx = 0;
-            int best_dy = 0;
-            int best_score = 9999;
-            int dx;
-            int dy;
-            for (dy = -2; dy <= 2; dy++) {
-                for (dx = -9; dx <= 9; dx++) {
-                    if (is_tree_obs(grid_at(obs, dx, dy))) {
-                        int score = dx * dx + dy * dy * 4;
-                        if (score < best_score) {
-                            best_score = score;
-                            best_dx = dx;
-                            best_dy = dy;
-                        }
-                    }
-                }
-            }
-            if (best_score < 9999) {
-                if (best_dx > 2) {
-                    act[0] = TR_PROG_MOVE_RIGHT;
-                    tc->walk_dir = TR_PROG_MOVE_RIGHT;
-                    tc->chop_ticks = 0;
-                } else if (best_dx < -2) {
-                    act[0] = TR_PROG_MOVE_LEFT;
-                    tc->walk_dir = TR_PROG_MOVE_LEFT;
-                    tc->chop_ticks = 0;
-                } else {
-                    act[4] = axe_slot >= 0 ? axe_slot : 0;
-                    act[3] = aim_for_delta(best_dx, best_dy);
-                    act[2] = TR_PROG_USE_LEFT;
-                    tc->chop_ticks += fs;
-                    if (tc->chop_ticks > 350) {
-                        tc->skip_ticks = 140;
-                        tc->chop_ticks = 0;
-                    } else if ((tc->step % 24) == 23) {
-                        tc->sweep_ticks = 70;
-                    }
-                }
-                if (act[0] != 0) {
-                    int fdx = (act[0] == TR_PROG_MOVE_RIGHT) ? 1 : -1;
-                    if (is_solid_obs(grid_at(obs, fdx, 1)) || is_solid_obs(grid_at(obs, fdx, 0))
-                        || tc->stuck_ticks > 15) {
-                        act[1] = TR_PROG_VERT_JUMP;
-                    }
-                }
-            } else {
-                int fdx = (tc->walk_dir == TR_PROG_MOVE_RIGHT) ? 1 : -1;
-                act[0] = tc->walk_dir;
-                if (is_solid_obs(grid_at(obs, fdx, 1)) || is_solid_obs(grid_at(obs, fdx, 0))
-                    || tc->stuck_ticks > 15) {
-                    act[1] = TR_PROG_VERT_JUMP;
-                }
-                if (tc->stuck_ticks > 80) {
-                    if (pick_slot >= 0) {
-                        act[4] = pick_slot;
-                        act[3] = aim_for_delta(fdx * 2, 0);
-                        act[2] = TR_PROG_USE_LEFT;
-                    }
-                    if (tc->stuck_ticks > 160) {
-                        tc->walk_dir = (tc->walk_dir == TR_PROG_MOVE_RIGHT)
-                            ? TR_PROG_MOVE_LEFT : TR_PROG_MOVE_RIGHT;
-                        tc->stuck_ticks = 0;
-                    }
-                }
-            }
-        }
-    } else if (tc->phase == 1) {
-        if (milestones & TR_PROG_M_CRAFT_BENCH) {
-            tc->phase = 2;
-        } else if (craftable_bit(obs, TR_PROG_CRAFT_WORKBENCH) > 0.5f) {
-            act[5] = TR_PROG_CRAFT_WORKBENCH;
-        } else {
-            act[0] = (t % 30 < 15) ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
-        }
-    } else if (tc->phase == 2) {
-        if (milestones & TR_PROG_M_PLACE_BENCH) {
-            tc->phase = 3;
-        } else if (wb_slot >= 0) {
-            int r_ok = !is_solid_obs(grid_at(obs, 2, 1)) && !is_solid_obs(grid_at(obs, 3, 1))
-                && is_solid_obs(grid_at(obs, 2, 2)) && is_solid_obs(grid_at(obs, 3, 2));
-            int l_ok = !is_solid_obs(grid_at(obs, -2, 1)) && !is_solid_obs(grid_at(obs, -3, 1))
-                && is_solid_obs(grid_at(obs, -2, 2)) && is_solid_obs(grid_at(obs, -3, 2));
-            if (r_ok) {
-                act[4] = wb_slot;
-                act[3] = 1;
-                act[2] = (tc->step % 2 == 0) ? TR_PROG_USE_LEFT : TR_PROG_USE_NONE;
-                if (t % 24 < 6)
-                    act[1] = TR_PROG_VERT_JUMP;
-            } else if (l_ok) {
-                act[4] = wb_slot;
-                act[3] = 3;
-                act[2] = (tc->step % 2 == 0) ? TR_PROG_USE_LEFT : TR_PROG_USE_NONE;
-                if (t % 24 < 6)
-                    act[1] = TR_PROG_VERT_JUMP;
-            } else {
-                int fdx = (tc->walk_dir == TR_PROG_MOVE_RIGHT) ? 1 : -1;
-                act[0] = tc->walk_dir;
-                if (is_solid_obs(grid_at(obs, fdx, 1)) || tc->stuck_ticks > 15)
-                    act[1] = TR_PROG_VERT_JUMP;
-                if (tc->stuck_ticks > 100) {
-                    tc->walk_dir = (tc->walk_dir == TR_PROG_MOVE_RIGHT)
-                        ? TR_PROG_MOVE_LEFT : TR_PROG_MOVE_RIGHT;
-                    tc->stuck_ticks = 0;
-                }
-            }
-        }
-    } else {
-        /* Phase 3+: mine stone & ore, craft sword/torch/furnace when available. */
-        if (cur_stone > tc->last_stone + 0.5f || pos_y > tc->max_y + 12.0f) {
-            tc->no_stone_ticks = 0;
-            if (cur_stone > tc->last_stone + 0.5f)
-                tc->last_stone = cur_stone;
-            if (pos_y > tc->max_y)
-                tc->max_y = pos_y;
-        } else {
-            tc->no_stone_ticks += fs;
-        }
-        if (sword_slot < 0 && craftable_bit(obs, TR_PROG_CRAFT_WOOD_SWORD) > 0.5f) {
-            act[5] = TR_PROG_CRAFT_WOOD_SWORD;
-        } else if (!(milestones & TR_PROG_M_CRAFT_FURNACE)
-                   && craftable_bit(obs, TR_PROG_CRAFT_FURNACE) > 0.5f) {
-            act[5] = TR_PROG_CRAFT_FURNACE;
-        } else if (!(milestones & TR_PROG_M_CRAFT_TORCH)
-                   && craftable_bit(obs, TR_PROG_CRAFT_TORCH) > 0.5f) {
-            act[5] = TR_PROG_CRAFT_TORCH;
-        } else if (tc->tunnel_ticks > 0 && pick_slot >= 0) {
-            int cdy = (t / 15) % 3 - 1;
-            act[0] = (tc->tunnel_dir > 0) ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
-            act[4] = pick_slot;
-            act[3] = aim_for_delta(tc->tunnel_dir * 2, cdy);
-            act[2] = TR_PROG_USE_LEFT;
-            if (tc->stuck_ticks > 40)
-                act[1] = TR_PROG_VERT_JUMP;
-            tc->tunnel_ticks -= fs;
-            if (tc->tunnel_ticks <= 0) {
-                tc->tunnel_ticks = 0;
-                tc->tunnel_dir = -tc->tunnel_dir;
-                tc->max_y = pos_y;
-            }
-        } else if (pick_slot >= 0) {
-            static const int k_cands[9][2] = {
-                {0, 2}, {1, 2}, {-1, 2}, {1, 1}, {1, 0}, {1, -1}, {-1, 1}, {-1, 0}, {-1, -1}
-            };
-            int best_dx = 0;
-            int best_dy = 2;
-            int found_target = 0;
-            int dx;
-            int dy;
-            if (tc->no_stone_ticks > 400) {
-                tc->tunnel_ticks = 300;
-                tc->no_stone_ticks = 0;
-            }
-            for (dy = -2; dy <= 2 && !found_target; dy++) {
-                for (dx = -2; dx <= 2 && !found_target; dx++) {
-                    if (is_ore_obs(grid_at(obs, dx, dy))) {
-                        best_dx = dx;
-                        best_dy = dy;
-                        found_target = 1;
-                    }
-                }
-            }
-            if (!found_target) {
-                int c;
-                for (c = 0; c < 9; c++) {
-                    int cdx = k_cands[c][0];
-                    int cdy = k_cands[c][1];
-                    float tv = grid_at(obs, cdx, cdy);
-                    if (is_solid_obs(tv) && !is_bench_obs(tv)) {
-                        best_dx = cdx;
-                        best_dy = cdy;
-                        found_target = 1;
-                        break;
-                    }
-                }
-            }
-            act[4] = pick_slot;
-            act[3] = aim_for_delta(best_dx, best_dy);
-            act[2] = TR_PROG_USE_LEFT;
-            if (best_dx > 0)
-                act[0] = TR_PROG_MOVE_RIGHT;
-            else if (best_dx < 0)
-                act[0] = TR_PROG_MOVE_LEFT;
-            if (tc->stuck_ticks > 120) {
-                int hdir = ((t / 600) % 2 == 0) ? 1 : -1;
-                int cdy = (t / 15) % 3 - 1;
-                act[0] = (hdir > 0) ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
-                act[3] = aim_for_delta(hdir * 2, cdy);
-                act[2] = TR_PROG_USE_LEFT;
-            }
-        }
-    }
-
-    if (sword_slot >= 0) {
-        int npc_base = TR_PROG_GRID_CELLS + TR_PROG_PLAYER_STATE;
-        int k;
-        for (k = 0; k < TR_PROG_NPCS; k++) {
-            float hostile = obs[npc_base + k * TR_PROG_NPC_FEAT + 4];
-            if (hostile > 0.0f) {
-                float ndx = obs[npc_base + k * TR_PROG_NPC_FEAT + 0];
-                float ndy = obs[npc_base + k * TR_PROG_NPC_FEAT + 1];
-                if (ndx * ndx + ndy * ndy < (64.0f / 800.0f) * (64.0f / 800.0f)) {
-                    act[4] = sword_slot;
-                    act[3] = aim_for_delta((int)(ndx * 50.0f), (int)(ndy * 50.0f));
-                    act[2] = (tc->step % 2 == 0) ? TR_PROG_USE_LEFT : TR_PROG_USE_NONE;
-                    break;
-                }
-            }
-        }
-    }
-
+    pt_view_t v;
+    v.milestones = (uint32_t)info[1];
+    v.cx = info[2] * 16.0f;
+    v.cy = info[3] * 16.0f;
+    v.ticks = (int32_t)info[14];
+    v.max_ticks = tc->max_ticks;
+    pt_act(&tc->pt, obs, &v, act);
     if (noise > 0.0f && rng != NULL && pr_rng_f01(rng) < noise) {
-        int h = (int)(pr_rng_next(rng) % 5u);
+        int h = (int)(pr_rng_next(rng) % 6u);
         act[h] = (int)(pr_rng_next(rng) % (uint64_t)k_prog_act_sizes[h]);
     }
-    tc->step++;
 }
 
 /* ---- .lbc recorder --------------------------------------------------- */
@@ -513,7 +231,7 @@ static int verify_lbc_file(const char *path, uint32_t want_eps, uint64_t *out_fr
 
 static int record_episodes(const char *out_path, const char *const *scenarios, int n_scen,
                            int n_envs, int n_eps, int max_steps, int frame_skip,
-                           uint64_t seed, float noise)
+                           uint64_t seed, float noise, int trace_env)
 {
     tr_mt_cfg_t cfg;
     tr_mt_pool_t *p;
@@ -540,6 +258,8 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
     double sum_rew = 0.0;
     double *ep_rew;
     uint64_t rng = seed * 7919ULL + 1ULL;
+    uint32_t rung_hits[TR_PROG_MILESTONE_COUNT] = {0};
+    int err_eps = 0;
     double t0;
     double wall;
     int i;
@@ -595,7 +315,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         return 1;
     }
     for (i = 0; i < n_envs; i++)
-        teacher_reset(&teachers[i], &info[i * TR_MT_INFO]);
+        teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
 
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", out_path);
     f = fopen(tmp_path, "wb");
@@ -613,7 +333,32 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         for (i = 0; i < n_envs; i++) {
             const float *cur_info = ep_len[i] == 0 ? tr_mt_env_info(p, i) : &info[i * TR_MT_INFO];
             teacher_act(&teachers[i], &obs[i * TR_MT_PROG_OBS], cur_info,
-                        frame_skip, noise, &rng, &acts[i * TR_MT_ACT]);
+                        noise, &rng, &acts[i * TR_MT_ACT]);
+            if (i == trace_env && ep_len[i] % 10 == 0) {
+                const int32_t *a = &acts[i * TR_MT_ACT];
+                printf("TRACE t=%d mode=%d dir=%d pos=(%.1f,%.1f) ms=0x%05x act=%d,%d,%d,%d,%d,%d "
+                       "wood=%.0f stone=%.0f ore=%.0f life=%.0f\n",
+                       ep_len[i], teachers[i].pt.mode, teachers[i].pt.dir,
+                       (double)cur_info[2], (double)cur_info[3], (unsigned)cur_info[1],
+                       a[0], a[1], a[2], a[3], a[4], a[5], (double)cur_info[7],
+                       (double)cur_info[8], (double)cur_info[9], (double)cur_info[4]);
+                if (ep_len[i] % 50 == 0) {
+                    const float *o = &obs[i * TR_MT_PROG_OBS];
+                    int k;
+                    printf("  hotbar");
+                    for (k = 0; k < TR_PROG_HOTBAR; k++)
+                        printf(" %.2f:%.0f", (double)o[PT_OBS_HOTBAR + 2 * k],
+                               (double)(o[PT_OBS_HOTBAR + 2 * k + 1] * 99.0f));
+                    printf("  mats");
+                    for (k = 0; k < TR_PROG_MAT_TOTALS; k++)
+                        printf(" %d", pt_mat(o, k));
+                    printf("  craft");
+                    for (k = 0; k < TR_PROG_CRAFT_COUNT; k++)
+                        printf("%d", o[PT_OBS_CRAFT + k] > 0.5f ? 1 : 0);
+                    printf("\n");
+                    print_grid(o);
+                }
+            }
             if (ep_len[i] < (int32_t)cap) {
                 int h;
                 memcpy(ep_obs[i] + (size_t)ep_len[i] * TR_MT_PROG_OBS,
@@ -645,15 +390,37 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
             break;
         for (i = 0; i < n_envs && done_eps < n_eps; i++) {
             if (err[i] != 0) {
-                fprintf(stderr, "FAIL env %d err=%d at step %d\n", i, err[i], steps[i]);
-                rc = 1;
-                break;
+                /* The env failed closed (1 = UNIMPLEMENTED path): drop the
+                 * episode from the dataset, count it, and keep recording. */
+                printf("ERRDROP env=%d err=%d step=%d len=%d ms=0x%05x\n", i, err[i], steps[i],
+                       ep_len[i], (unsigned)info[i * TR_MT_INFO + 1]);
+                fflush(stdout);
+                err_eps++;
+                if (err_eps > n_eps / 4 + 1) {
+                    fprintf(stderr, "FAIL %d errored episodes\n", err_eps);
+                    rc = 1;
+                    break;
+                }
+                ep_len[i] = 0;
+                ep_rew[i] = 0.0;
+                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
+                continue;
             }
             ep_rew[i] += (double)info[i * TR_MT_INFO + 0];
             if (done[i]) {
                 uint32_t ms = (uint32_t)info[i * TR_MT_INFO + 1];
+                int b;
                 sum_milestones += (double)__builtin_popcount(ms);
                 sum_rew += ep_rew[i];
+                for (b = 0; b < TR_PROG_MILESTONE_COUNT; b++)
+                    rung_hits[b] += (ms >> b) & 1u;
+                printf("EP %d env=%d len=%d ms=0x%05x n=%d rew=%.2f ore=%.0f wood=%.0f "
+                       "stone=%.0f torch=%.0f gel=%.0f\n",
+                       done_eps, i, ep_len[i], (unsigned)ms, __builtin_popcount(ms),
+                       ep_rew[i], (double)info[i * TR_MT_INFO + 9],
+                       (double)info[i * TR_MT_INFO + 7], (double)info[i * TR_MT_INFO + 8],
+                       (double)info[i * TR_MT_INFO + 19], (double)info[i * TR_MT_INFO + 20]);
+                fflush(stdout);
                 fwrite(ep_obs[i], sizeof(float), (size_t)ep_len[i] * TR_MT_PROG_OBS, f);
                 memcpy(all_act + (size_t)frames * TR_MT_ACT, ep_act[i],
                        (size_t)ep_len[i] * TR_MT_ACT);
@@ -662,7 +429,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 done_eps++;
                 ep_len[i] = 0;
                 ep_rew[i] = 0.0;
-                teacher_reset(&teachers[i], tr_mt_env_info(p, i));
+                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
             }
         }
         if (rc != 0)
@@ -692,12 +459,25 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         } else {
             stat(out_path, &st);
             printf("RECORD path=%s eps=%d scenarios=%d frames=%lld wall_s=%.2f "
-                   "frames_per_s=%.1f mean_milestones=%.2f mean_rew=%.2f bytes=%lld\n",
+                   "frames_per_s=%.1f mean_milestones=%.2f mean_rew=%.2f bytes=%lld err_dropped=%d\n",
                    out_path, done_eps, n_scen, (long long)frames, wall,
                    wall > 0.0 ? (double)frames / wall : 0.0,
                    done_eps > 0 ? sum_milestones / (double)done_eps : 0.0,
                    done_eps > 0 ? sum_rew / (double)done_eps : 0.0,
-                   (long long)st.st_size);
+                   (long long)st.st_size, err_eps);
+            {
+                static const char *k_names[TR_PROG_MILESTONE_COUNT] = {
+                    "wood1", "wood10", "craft_bench", "place_bench", "stone20",
+                    "mine_ore", "craft_torch", "craft_furnace", "craft_sword",
+                    "kill_hostile", "place_furnace", "metal_bar", "craft_anvil",
+                    "place_anvil", "metal_pick", "craft_bow", "armor", "life_crystal",
+                    "boss_summon", "kill_boss"
+                };
+                int b;
+                for (b = 0; b < TR_PROG_MILESTONE_COUNT; b++)
+                    printf("RUNG %2d %-14s %u/%d %.1f%%\n", b, k_names[b], rung_hits[b],
+                           done_eps, done_eps > 0 ? 100.0 * rung_hits[b] / done_eps : 0.0);
+            }
         }
     } else {
         fclose(f);
@@ -798,12 +578,12 @@ static int run_self_test(const char *const *scenarios, int n_scen)
         return 1;
     }
     for (i = 0; i < ST_ENVS; i++)
-        teacher_reset(&teachers[i], &info[i * TR_MT_INFO]);
+        teacher_reset(&teachers[i], NULL, ST_FS, (ST_STEPS + 50) * ST_FS);
 
     for (s = 0; s < ST_STEPS; s++) {
         for (i = 0; i < ST_ENVS; i++) {
             teacher_act(&teachers[i], &obs[i * TR_MT_PROG_OBS], &info[i * TR_MT_INFO],
-                        ST_FS, 0.0f, NULL, &acts[i * TR_MT_ACT]);
+                        0.0f, NULL, &acts[i * TR_MT_ACT]);
             memcpy(&action_log[((size_t)i * ST_STEPS + (size_t)s) * TR_MT_ACT],
                    &acts[i * TR_MT_ACT], TR_MT_ACT * sizeof(int32_t));
         }
@@ -871,6 +651,9 @@ static int run_self_test(const char *const *scenarios, int n_scen)
         }
         if (eseed != 0)
             tr_rng_stream_seed(&sim->main_rand, eseed);
+        /* Observe exactly when mt_env does (episode start, after every
+         * step): the critic's nearest-tile cache depends on that cadence. */
+        tr_prog_observe_critic(sim, &pst, s_cobs);
 
         for (s = 0; s < ST_STEPS; s++) {
             int32_t tick_act[TR_PROG_ACT];
@@ -889,9 +672,9 @@ static int run_self_test(const char *const *scenarios, int n_scen)
                 }
                 (void)tr_prog_reward(sim, &pst, 1);
             }
+            tr_prog_observe_critic(sim, &pst, s_cobs);
         }
         tr_prog_observe_actor(sim, s_obs);
-        tr_prog_observe_critic(sim, &pst, s_cobs);
 
         if (memcmp(s_obs, &obs[i * TR_MT_PROG_OBS], sizeof(s_obs)) != 0) {
             fprintf(stderr, "FAIL parity obs mismatch env %d\n", i);
@@ -929,7 +712,7 @@ static int run_self_test(const char *const *scenarios, int n_scen)
     free(action_log);
 
     /* Verify .lbc recording & header/frame counts. */
-    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 4, 7, 0.05f) != 0) {
+    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 4, 7, 0.05f, -1) != 0) {
         remove("/tmp/h6_selftest.lbc");
         return 1;
     }
@@ -983,6 +766,7 @@ int main(int argc, char **argv)
     int frame_skip = 4;
     uint64_t seed = 1;
     float noise = 0.05f;
+    int trace_env = -1;
     char scen_bufs[TR_MT_MAX_SCENARIOS][4096];
     const char *scenarios[TR_MT_MAX_SCENARIOS];
     int n_scen = 0;
@@ -1005,6 +789,8 @@ int main(int argc, char **argv)
             seed = strtoull(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--noise") == 0 && i + 1 < argc) {
             noise = strtof(argv[++i], NULL);
+        } else if (strcmp(argv[i], "--trace-env") == 0 && i + 1 < argc) {
+            trace_env = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--scenarios-file") == 0 && i + 1 < argc) {
             scen_file = argv[++i];
         } else if (strcmp(argv[i], "--base") == 0 && i + 1 < argc) {
@@ -1037,9 +823,9 @@ int main(int argc, char **argv)
         fprintf(stderr,
                 "usage: prog_record --self-test | --out OUT.lbc [--episodes N] [--envs N] "
                 "[--max-steps N] [--frame-skip N] [--seed S] [--noise F] "
-                "[--scenarios-file FILE]\n");
+                "[--scenarios-file FILE] [--trace-env K]\n");
         return 2;
     }
     return record_episodes(out_path, scenarios, n_scen, n_envs, n_eps, max_steps, frame_skip,
-                           seed, noise);
+                           seed, noise, trace_env);
 }

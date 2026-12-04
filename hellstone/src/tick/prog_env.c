@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "terraria/client_frame.h"
@@ -304,6 +305,172 @@ static int pg_refresh_recipes(tr_tick_sim_t *sim)
     return rc;
 }
 
+static uint64_t pg_mix(uint64_t h, uint64_t v)
+{
+    h ^= v + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+    return h * 0xBF58476D1CE4E5B9ULL;
+}
+
+/* Every input of Player.AdjTiles (Player.cs 29396-29491) and of the
+ * progression recipes in Recipe.FindRecipes: inventory, mouse item, the
+ * feet tile and the AdjTiles box (tile active/type and liquid). When the key
+ * is unchanged, available_recipe is unchanged, so the refresh is skipped. */
+static uint64_t pg_recipe_key(const tr_tick_sim_t *sim)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = p->ate_artisan_bread ? 8 : 4;
+    int32_t num2 = p->ate_artisan_bread ? 7 : 3;
+    int32_t px = (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f);
+    int32_t py = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+    uint64_t h = 0xCBF29CE484222325ULL;
+    int32_t i;
+    int32_t j;
+    int32_t k;
+
+    for (i = 0; i < 58; i++) {
+        h = pg_mix(h, ((uint64_t)(uint32_t)p->inventory[i].type << 32)
+                   | (uint64_t)(uint32_t)p->inventory[i].stack);
+    }
+    h = pg_mix(h, ((uint64_t)(uint32_t)sim->world.mouse_item.type << 32)
+               | (uint64_t)(uint32_t)sim->world.mouse_item.stack);
+    h = pg_mix(h, ((uint64_t)(uint32_t)px << 32) | (uint64_t)(uint32_t)py);
+    h = pg_mix(h, (uint64_t)num);
+    for (j = px - num; j <= px + num; j++) {
+        if (j < 0 || j >= w->width)
+            continue;
+        for (k = py - num2; k < py + num2; k++) {
+            size_t id;
+            uint64_t v = 0;
+            if (k < 0 || k >= w->height)
+                continue;
+            id = tr_tile_id(w, j, k);
+            if (w->state[id].bits & TR_STATE_ACTIVE)
+                v = 0x10000u | (uint64_t)w->tile_type[id];
+            if (w->liquid)
+                v |= ((uint64_t)w->liquid[id].amount << 24)
+                    | ((uint64_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK) << 32);
+            h = pg_mix(h, v);
+        }
+    }
+    return h;
+}
+
+/* Hotbar eviction priority for the backpack swap: higher evicts first,
+ * -1 never (tools, weapons, stations, torches, platforms, life crystals). */
+static int pg_evict_score(const tr_tick_item_t *it)
+{
+    int32_t t = it->type;
+    if (t <= 0 || it->stack <= 0)
+        return 100;
+    if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->damage > 0)
+        return -1;
+    if (t == PG_IT_WORKBENCH || t == PG_IT_FURNACE || t == PG_IT_IRON_ANVIL
+        || t == PG_IT_LEAD_ANVIL || t == PG_IT_TORCH || t == PG_IT_PLATFORM
+        || t == 29 /* Life Crystal */ || pg_is_boss_summon_item(t))
+        return -1;
+    if (t == PG_IT_GEL || t == 27 /* Acorn */ || t == 5 /* Mushroom */
+        || t == 313 /* Daybloom */ || t == 60 /* Vile Mushroom */
+        || t == 2887 /* Vicious Mushroom */)
+        return 90;
+    if (t == PG_IT_DIRT || t == 176 /* Mud */ || t == 169 /* Sand */
+        || t == 133 /* Clay */ || t == 593 /* Snow */ || t == 172 /* Ash */)
+        return 80;
+    if (t == PG_IT_STONE)
+        return 70;
+    if (pg_is_ore_item(t))
+        return 50;
+    if (pg_is_bar_item(t))
+        return 45;
+    if (t == PG_IT_WOOD)
+        return 40;
+    return 30;
+}
+
+/* Legal inventory swap (a player drags the item onto the hotbar): when a
+ * crafted station or tool landed in backpack slots 10..49 because hotbar
+ * 0..9 was full (Player.GetItem fills 49 down to 10 once 0..9 are taken,
+ * crafting.c get_item), swap it with the lowest-priority hotbar slot 3..9
+ * so act[4] can always select it. Never moves the item in use. */
+static void pg_promote_to_hotbar(tr_tick_sim_t *sim, tr_prog_state_t *st, int32_t item_id)
+{
+    tr_tick_player_t *p = &sim->players[0];
+    int32_t src = -1;
+    int32_t best = -1;
+    int best_score = -1;
+    int32_t k;
+
+    for (k = 0; k < 10; k++) {
+        if (p->inventory[k].type == item_id && p->inventory[k].stack > 0)
+            return;
+    }
+    for (k = 10; k < 50; k++) {
+        if (p->inventory[k].type == item_id && p->inventory[k].stack > 0) {
+            src = k;
+            break;
+        }
+    }
+    if (src < 0)
+        return;
+    for (k = 9; k >= 3; k--) {
+        int score;
+        if (k == p->selected_item && p->item_animation > 0)
+            continue;
+        score = pg_evict_score(&p->inventory[k]);
+        if (score > best_score) {
+            best_score = score;
+            best = k;
+        }
+    }
+    if (best < 0 || best_score < 0)
+        return;
+    {
+        tr_tick_item_t tmp = p->inventory[best];
+        uint8_t cs = p->inventory_chest_stack[best];
+        p->inventory[best] = p->inventory[src];
+        p->inventory[src] = tmp;
+        p->inventory_chest_stack[best] = p->inventory_chest_stack[src];
+        p->inventory_chest_stack[src] = cs;
+    }
+    st->hotbar_swaps++;
+}
+
+/* Stations and tools the agent must be able to select with act[4]. */
+static const int32_t k_pg_hotbar_keep[] = {
+    PG_IT_WORKBENCH, PG_IT_FURNACE, PG_IT_IRON_ANVIL, PG_IT_LEAD_ANVIL,
+    PG_IT_IRON_PICK, PG_IT_LEAD_PICK, PG_IT_SILVER_PICK, PG_IT_TUNGSTEN_PICK,
+    PG_IT_GOLD_PICK, PG_IT_PLAT_PICK, PG_IT_WOOD_SWORD, PG_IT_WOOD_BOW,
+    PG_IT_TORCH, PG_IT_PLATFORM
+};
+
+/* Runs whenever the inventory (part of the recipe key) changed: a crafted
+ * station or tool, or one picked back up after its tile was mined, never
+ * stays stuck in the backpack. Returns the number of swaps. */
+static int pg_promote_carried(tr_tick_sim_t *sim, tr_prog_state_t *st)
+{
+    int32_t before = st->hotbar_swaps;
+    size_t k;
+    for (k = 0; k < sizeof(k_pg_hotbar_keep) / sizeof(k_pg_hotbar_keep[0]); k++)
+        pg_promote_to_hotbar(sim, st, k_pg_hotbar_keep[k]);
+    return st->hotbar_swaps - before;
+}
+
+static int pg_refresh_recipes_if_dirty(tr_tick_sim_t *sim, tr_prog_state_t *st)
+{
+    uint64_t key = pg_recipe_key(sim);
+    int rc;
+    if (st->recipe_key_valid && st->recipe_key == key)
+        return TR_TICK_OK;
+    if (pg_promote_carried(sim, st) > 0)
+        key = pg_recipe_key(sim);
+    rc = pg_refresh_recipes(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+    st->recipe_key = key;
+    st->recipe_key_valid = 1;
+    return TR_TICK_OK;
+}
+
 int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
                   tr_prog_state_t *st, int32_t max_ticks)
 {
@@ -363,6 +530,8 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
 
     memset(st, 0, sizeof(*st));
     st->max_ticks = max_ticks > 0 ? max_ticks : 1;
+    st->recipe_key = pg_recipe_key(sim);
+    st->recipe_key_valid = 1;
     p = &sim->players[0];
     st->prev_life = p->stat_life;
     st->prev_wood = pg_count_item(p, PG_IT_WOOD);
@@ -378,29 +547,53 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
     return TR_TICK_OK;
 }
 
+/* Feet-anchored reach table: (dx, dy) tile offsets from (px, floor_y), where
+ * floor_y is the tile row under the feet. Standing on flat ground the player
+ * occupies rows floor_y-3..floor_y-1, so dy = -1 is the empty tile resting
+ * on the floor (furniture placement, tunnel foot, tree base), dy = 0 is the
+ * floor itself, and dy = -4 is the ceiling above the head (dy = -3 overlaps
+ * the head and is always air while standing). Every entry but (+3, -1) is
+ * inside Copper Pickaxe/Axe reach (Player.tileRange 5x4, tileBoost -1,
+ * ItemCheck tile range test); (+3, -1) is inside block-placement reach. */
+static const int8_t k_pg_aim[TR_PROG_AIM_COUNT][2] = {
+    { 1, -1}, { 2, -1}, {-1, -1}, {-2, -1},
+    { 0,  0}, { 1,  0}, {-1,  0},
+    { 1, -2}, {-1, -2}, { 2, -2}, {-2, -2},
+    { 0, -4}, { 1, -3}, {-1, -3},
+    { 3, -1}, {-3, -1}
+};
+
+void tr_prog_aim_offset(int32_t aim, int32_t *dx, int32_t *dy)
+{
+    if (aim < 0)
+        aim = 0;
+    if (aim >= TR_PROG_AIM_COUNT)
+        aim = TR_PROG_AIM_COUNT - 1;
+    if (dx)
+        *dx = k_pg_aim[aim][0];
+    if (dy)
+        *dy = k_pg_aim[aim][1];
+}
+
+static void pg_feet_tile(const tr_tick_player_t *p, int32_t *px, int32_t *floor_y)
+{
+    *px = (int32_t)floorf((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    *floor_y = (int32_t)floorf((p->position.y + (float)p->height) / 16.0f);
+}
+
 static void pg_build_tick_action(const tr_tick_sim_t *sim,
                                  const int32_t act[TR_PROG_ACT],
                                  tr_tick_action_t *ta)
 {
-    static const float k_dirs[8][2] = {
-        {1.0f, 0.0f}, {0.70710678f, 0.70710678f}, {0.0f, 1.0f},
-        {-0.70710678f, 0.70710678f}, {-1.0f, 0.0f}, {-0.70710678f, -0.70710678f},
-        {0.0f, -1.0f}, {0.70710678f, -0.70710678f}
-    };
     const tr_tick_player_t *p = &sim->players[0];
-    float cx = p->position.x + (float)p->width * 0.5f;
-    float cy = p->position.y + (float)p->height * 0.5f;
-    int32_t aim = act[3];
-    int32_t dir_idx;
-    float radius;
+    int32_t px;
+    int32_t floor_y;
+    int32_t adx;
+    int32_t ady;
     int32_t slot = act[4];
 
-    if (aim < 0)
-        aim = 0;
-    if (aim > 15)
-        aim = 15;
-    dir_idx = aim & 7;
-    radius = (aim >= 8) ? (4.5f * 16.0f) : (2.0f * 16.0f);
+    pg_feet_tile(p, &px, &floor_y);
+    tr_prog_aim_offset(act[3], &adx, &ady);
 
     if (slot < 0)
         slot = 0;
@@ -419,8 +612,8 @@ static void pg_build_tick_action(const tr_tick_sim_t *sim,
         ta->interact = 1;
         ta->mouse_right = 1;
     }
-    ta->mouse_x = (int32_t)(cx + k_dirs[dir_idx][0] * radius);
-    ta->mouse_y = (int32_t)(cy + k_dirs[dir_idx][1] * radius);
+    ta->mouse_x = (px + adx) * 16 + 8;
+    ta->mouse_y = (floor_y + ady) * 16 + 8;
     ta->selected_item = slot;
 }
 
@@ -471,27 +664,53 @@ int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
         st->npc_boss[i] = n->boss ? 1u : 0u;
     }
 
-    /* Refresh adj_tile + available_recipe; attempt discrete recipe if requested. */
-    rc = pg_refresh_recipes(sim);
-    if (rc != TR_TICK_OK)
-        return rc;
-
+    /* Attempt the discrete recipe if requested, then keep available_recipe
+     * (and the actor's craftable mask) current. FindRecipes over all 2,940
+     * recipes runs only when its inputs changed (pg_recipe_key). */
     st->last_craft_rc = TR_TICK_OK;
     st->last_craft_item = 0;
     if (act[5] >= 1 && act[5] <= TR_PROG_CRAFT_COUNT) {
-        int32_t item_id = pg_find_available_candidate(sim, act[5]);
+        int32_t item_id;
+        rc = pg_refresh_recipes_if_dirty(sim, st);
+        if (rc != TR_TICK_OK)
+            return rc;
+        item_id = pg_find_available_candidate(sim, act[5]);
         if (item_id > 0) {
             sim->craft_item_id = item_id;
             rc = tr_tick_player_craft(sim, 0);
             sim->craft_item_id = 0;
             st->last_craft_rc = rc;
             st->last_craft_item = item_id;
+            st->recipe_key_valid = 0;
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = pg_refresh_recipes(sim);
         }
     }
-    return rc;
+    return pg_refresh_recipes_if_dirty(sim, st);
+}
+
+/* Diggable soft solids: dirt, grasses, clay, mud, sand, wood block, snow. */
+static int pg_is_soft_tile(uint16_t t)
+{
+    switch (t) {
+    case 0:   /* Dirt */
+    case 2:   /* Grass */
+    case 23:  /* Corrupt Grass */
+    case 30:  /* Wood */
+    case 40:  /* Clay */
+    case 53:  /* Sand */
+    case 59:  /* Mud */
+    case 60:  /* Jungle Grass */
+    case 70:  /* Mushroom Grass */
+    case 109: /* Hallowed Grass */
+    case 147: /* Snow */
+    case 199: /* Crimson Grass */
+    case 477: /* Mowed Grass */
+    case 492: /* Mowed Hallowed Grass */
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 static float pg_encode_tile(const tr_tick_sim_t *sim, const tr_world_t *w,
@@ -500,23 +719,36 @@ static float pg_encode_tile(const tr_tick_sim_t *sim, const tr_world_t *w,
     size_t id;
     uint16_t t;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height)
-        return 1.0f;
+        return TR_PROG_TILE_SOLID;
     id = tr_tile_id(w, x, y);
     if (w->state[id].bits & TR_STATE_ACTIVE) {
         t = w->tile_type[id];
+        if (t == PG_TL_STONE)
+            return TR_PROG_TILE_STONE;
         if (t == PG_TL_TREE)
-            return 0.4f;
+            return TR_PROG_TILE_TREE;
+        if (t == 21 || t == 12 || t == 26) /* Chest, Life Crystal, Altar */
+            return TR_PROG_TILE_SPECIAL;
         if (pg_is_ore_tile(t))
-            return 0.6f;
-        if (t == PG_TL_ANVIL || t == PG_TL_FURNACE || t == PG_TL_WORKBENCH)
-            return 0.8f;
-        if (t < 699 && sim->world.tile_solid[t])
-            return sim->world.tile_solid_top[t] ? 0.25f : 1.0f;
-        return 0.1f;
+            return TR_PROG_TILE_ORE;
+        if (t == PG_TL_WORKBENCH)
+            return TR_PROG_TILE_BENCH;
+        if (t == PG_TL_FURNACE)
+            return TR_PROG_TILE_FURNACE;
+        if (t == PG_TL_ANVIL)
+            return TR_PROG_TILE_ANVIL;
+        if (t < 699 && sim->world.tile_solid[t]) {
+            if (sim->world.tile_solid_top[t])
+                return TR_PROG_TILE_PLATFORM;
+            return pg_is_soft_tile(t) ? TR_PROG_TILE_SOFT : TR_PROG_TILE_SOLID;
+        }
+        return TR_PROG_TILE_FOLIAGE;
     }
-    if (w->liquid && w->liquid[id].amount > 0)
-        return -0.5f;
-    return 0.0f;
+    if (w->liquid && w->liquid[id].amount > 0) {
+        return (w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == 1
+            ? TR_PROG_TILE_LAVA : TR_PROG_TILE_WATER;
+    }
+    return TR_PROG_TILE_AIR;
 }
 
 static float pg_item_drop_category(int32_t t)
@@ -555,6 +787,8 @@ static float pg_hotbar_category(const tr_tick_item_t *it)
         return 0.8f;
     if (t == PG_IT_FURNACE)
         return 0.9f;
+    if (t == PG_IT_IRON_ANVIL || t == PG_IT_LEAD_ANVIL)
+        return 0.95f;
     if (it->damage > 0)
         return 0.1f;
     return 1.0f;
@@ -705,8 +939,8 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS])
         float stone = (float)pg_count_item(p, PG_IT_STONE);
         float dirt = (float)pg_count_item(p, PG_IT_DIRT);
         float gel = (float)pg_count_item(p, PG_IT_GEL);
-        float ore = (float)(pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE));
-        float bars = (float)(pg_count_item(p, PG_IT_IRON_BAR) + pg_count_item(p, PG_IT_LEAD_BAR));
+        float ore = (float)pg_count_ore(p);
+        float bars = (float)pg_count_bars(p);
         float torches = (float)pg_count_item(p, PG_IT_TORCH);
         float bench = (float)pg_count_item(p, PG_IT_WORKBENCH);
         float furnace = (float)pg_count_item(p, PG_IT_FURNACE);
@@ -726,136 +960,208 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS])
         obs[o++] = pg_find_available_candidate(sim, k) > 0 ? 1.0f : 0.0f;
 }
 
-static void pg_nearest_tile_kind(const tr_tick_sim_t *sim, int kind,
-                                 int32_t rx, int32_t ry, float out[3])
+enum {
+    PG_NEAR_RX = 96,
+    PG_NEAR_RY = 64,
+    PG_NEAR_MAX_AGE = 4,
+    PG_NEAR_MOVE = 2
+};
+
+/* Critic nearest-tile kind of an active tile: 0 surface tree trunk, 1 stone,
+ * 2 metal ore, 3 work bench, 4 furnace, -1 none. */
+static int pg_near_kind(const tr_tick_sim_t *sim, uint16_t t, int32_t y)
 {
-    const tr_tick_player_t *p = &sim->players[0];
+    if (t == PG_TL_STONE)
+        return 1;
+    if (t == PG_TL_TREE)
+        return y <= (int32_t)sim->world.world_surface + 20 ? 0 : -1;
+    if (pg_is_ore_tile(t))
+        return 2;
+    if (t == PG_TL_WORKBENCH)
+        return 3;
+    if (t == PG_TL_FURNACE)
+        return 4;
+    return -1;
+}
+
+/* One fused column-major pass over [-96..+96] x [-64..+64] around (px, py):
+ * tr_tile_id is y + x * height, so the inner y loop walks memory with
+ * stride 1. Writes the nearest absolute tile per kind (-1 = none). */
+static void pg_scan_nearest(const tr_tick_sim_t *sim, int32_t px, int32_t py,
+                            int32_t nx[TR_PROG_NEAR_KINDS],
+                            int32_t ny[TR_PROG_NEAR_KINDS])
+{
     const tr_world_t *w = &sim->ck->world;
-    int32_t px = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f);
-    int32_t py = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f);
-    int32_t x0 = px - rx < 1 ? 1 : px - rx;
-    int32_t x1 = px + rx >= w->width ? w->width - 1 : px + rx;
-    int32_t y0 = py - ry < 1 ? 1 : py - ry;
-    int32_t y1 = py + ry >= w->height ? w->height - 1 : py + ry;
-    int32_t best_d2 = 1 << 30;
-    int32_t bx = 0;
-    int32_t by = 0;
+    int32_t x0 = px - PG_NEAR_RX < 1 ? 1 : px - PG_NEAR_RX;
+    int32_t x1 = px + PG_NEAR_RX >= w->width ? w->width - 1 : px + PG_NEAR_RX;
+    int32_t y0 = py - PG_NEAR_RY < 1 ? 1 : py - PG_NEAR_RY;
+    int32_t y1 = py + PG_NEAR_RY >= w->height ? w->height - 1 : py + PG_NEAR_RY;
+    int32_t best[TR_PROG_NEAR_KINDS];
     int32_t x;
     int32_t y;
+    int k;
 
-    for (y = y0; y <= y1; y++) {
-        for (x = x0; x <= x1; x++) {
-            size_t id = tr_tile_id(w, x, y);
-            uint16_t t;
-            int match = 0;
-            int32_t dx;
+    for (k = 0; k < TR_PROG_NEAR_KINDS; k++) {
+        best[k] = 1 << 30;
+        nx[k] = -1;
+        ny[k] = -1;
+    }
+    for (x = x0; x <= x1; x++) {
+        int32_t dx = x - px;
+        int32_t dx2 = dx * dx;
+        size_t base = tr_tile_id(w, x, 0);
+        const tr_tile_state_t *col = &w->state[base];
+        const uint16_t *types = &w->tile_type[base];
+        for (y = y0; y <= y1; y++) {
             int32_t dy;
             int32_t d2;
-            if (!(w->state[id].bits & TR_STATE_ACTIVE))
+            int kind;
+            if (!(col[y].bits & TR_STATE_ACTIVE))
                 continue;
-            t = w->tile_type[id];
-            switch (kind) {
-            case 0: /* surface tree trunk */
-                match = (t == PG_TL_TREE && y <= (int32_t)sim->world.world_surface + 20);
-                break;
-            case 1: /* stone */
-                match = (t == PG_TL_STONE);
-                break;
-            case 2: /* ore */
-                match = pg_is_ore_tile(t);
-                break;
-            case 3: /* workbench */
-                match = (t == PG_TL_WORKBENCH);
-                break;
-            case 4: /* furnace */
-                match = (t == PG_TL_FURNACE);
-                break;
-            default:
-                break;
-            }
-            if (!match)
+            kind = pg_near_kind(sim, types[y], y);
+            if (kind < 0)
                 continue;
-            dx = x - px;
             dy = y - py;
-            d2 = dx * dx + dy * dy;
-            if (d2 < best_d2) {
-                best_d2 = d2;
-                bx = dx;
-                by = dy;
+            d2 = dx2 + dy * dy;
+            if (d2 < best[kind]) {
+                best[kind] = d2;
+                nx[kind] = x;
+                ny[kind] = y;
             }
         }
     }
+}
 
-    if (best_d2 < (1 << 30)) {
-        out[0] = pg_clampf((float)bx / 100.0f, -2.0f, 2.0f);
-        out[1] = pg_clampf((float)by / 100.0f, -2.0f, 2.0f);
-        out[2] = pg_clampf(sqrtf((float)best_d2) / 100.0f, 0.0f, 2.0f);
-    } else {
-        out[0] = 0.0f;
-        out[1] = 0.0f;
-        out[2] = 1.0f;
+static int pg_inventory_total(const tr_tick_player_t *p)
+{
+    int i;
+    int n = 0;
+    for (i = 0; i < 58; i++) {
+        if (p->inventory[i].type > 0 && p->inventory[i].stack > 0)
+            n += p->inventory[i].stack;
     }
+    return n;
+}
+
+/* Refresh the nearest-tile cache unless it is younger than 4 observations,
+ * the player moved at most 2 tiles, no milestone or inventory decrease
+ * (a placement or craft) happened, and every cached target still exists. */
+static void pg_update_near_cache(const tr_tick_sim_t *sim, tr_prog_state_t *st,
+                                 int32_t px, int32_t py)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t inv = pg_inventory_total(&sim->players[0]);
+    int fresh = st->near_valid
+        && st->near_age < PG_NEAR_MAX_AGE
+        && abs(px - st->near_px) <= PG_NEAR_MOVE
+        && abs(py - st->near_py) <= PG_NEAR_MOVE
+        && st->near_ms == st->milestones
+        && inv >= st->near_inv;
+    int k;
+
+    for (k = 0; fresh && k < TR_PROG_NEAR_KINDS; k++) {
+        size_t id;
+        if (st->near_x[k] < 0)
+            continue;
+        id = tr_tile_id(w, st->near_x[k], st->near_y[k]);
+        if (!(w->state[id].bits & TR_STATE_ACTIVE)
+            || pg_near_kind(sim, w->tile_type[id], st->near_y[k]) != k)
+            fresh = 0;
+    }
+    if (fresh) {
+        st->near_age++;
+        st->near_inv = inv;
+        return;
+    }
+    pg_scan_nearest(sim, px, py, st->near_x, st->near_y);
+    st->near_valid = 1;
+    st->near_age = 1;
+    st->near_px = px;
+    st->near_py = py;
+    st->near_ms = st->milestones;
+    st->near_inv = inv;
 }
 
 void tr_prog_observe_critic(const tr_tick_sim_t *sim,
-                            const tr_prog_state_t *st,
+                            const tr_prog_state_t *st_in,
                             float critic_obs[TR_PROG_CRITIC_OBS])
 {
+    /* The nearest-tile cache lives in the episode state; every caller owns
+     * a mutable tr_prog_state_t (the const in the ABI predates the cache). */
+    tr_prog_state_t *st = (tr_prog_state_t *)st_in;
     const tr_tick_player_t *p = &sim->players[0];
+    int32_t px = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    int32_t py = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f);
     int o = 0;
     int32_t i;
     int k;
     int32_t hostiles = 0;
 
-    pg_nearest_tile_kind(sim, 0, 140, 80, &critic_obs[o]); o += 3;
-    pg_nearest_tile_kind(sim, 1, 100, 80, &critic_obs[o]); o += 3;
-    pg_nearest_tile_kind(sim, 2, 100, 80, &critic_obs[o]); o += 3;
-    pg_nearest_tile_kind(sim, 3, 60, 40, &critic_obs[o]); o += 3;
-    pg_nearest_tile_kind(sim, 4, 60, 40, &critic_obs[o]); o += 3;
+    pg_update_near_cache(sim, st, px, py);
+    for (k = 0; k < 3; k++) {
+        if (st->near_x[k] >= 0) {
+            critic_obs[o++] = pg_clampf((float)(st->near_x[k] - px) / 100.0f, -2.0f, 2.0f);
+            critic_obs[o++] = pg_clampf((float)(st->near_y[k] - py) / 100.0f, -2.0f, 2.0f);
+        } else {
+            critic_obs[o++] = 0.0f;
+            critic_obs[o++] = 0.0f;
+        }
+    }
+    for (k = 3; k < 5; k++) {
+        if (st->near_x[k] >= 0) {
+            float dx = (float)(st->near_x[k] - px);
+            float dy = (float)(st->near_y[k] - py);
+            critic_obs[o++] = pg_clampf(sqrtf(dx * dx + dy * dy) / 100.0f, 0.0f, 1.5f);
+        } else {
+            critic_obs[o++] = 1.5f;
+        }
+    }
 
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
         if (pg_is_hostile(&sim->npcs[i]))
             hostiles++;
     }
     critic_obs[o++] = pg_clampf((float)hostiles / 10.0f, 0.0f, 2.0f);
-
-    /* 12 milestone bits (bits 0..9 active, bits 10..11 reserved). */
-    for (k = 0; k < 12; k++)
-        critic_obs[o++] = (st->milestones & (1u << k)) ? 1.0f : 0.0f;
-
     critic_obs[o++] = st->max_ticks > 0
         ? pg_clampf((float)(st->max_ticks - st->ticks) / (float)st->max_ticks, 0.0f, 1.0f)
         : 0.0f;
     critic_obs[o++] = p->stat_life_max2 > 0
         ? (float)p->stat_life / (float)p->stat_life_max2 : 0.0f;
-    critic_obs[o++] = pg_clampf((float)pg_count_item(p, PG_IT_WOOD) / 50.0f, 0.0f, 2.0f);
-    critic_obs[o++] = pg_clampf((float)pg_count_item(p, PG_IT_STONE) / 50.0f, 0.0f, 2.0f);
+    critic_obs[o++] = (float)__builtin_popcount(st->milestones)
+        / (float)TR_PROG_MILESTONE_COUNT;
+
+    /* All 20 milestone bits. */
+    for (k = 0; k < TR_PROG_MILESTONE_COUNT; k++)
+        critic_obs[o++] = (st->milestones & (1u << k)) ? 1.0f : 0.0f;
 }
 
 float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                      int enable_shaping)
 {
+    /* Milestone rewards at 0.25x the original ladder: every single-step
+     * reward (max KILL_BOSS 6.25) fits inside reward_clip = 10 and episode
+     * returns stay in a range the value head can track. */
     static const float k_m_rew[TR_PROG_MILESTONE_COUNT] = {
-        1.0f,  /* 0: WOOD_1 */
-        2.0f,  /* 1: WOOD_10 */
-        3.0f,  /* 2: CRAFT_BENCH */
-        4.0f,  /* 3: PLACE_BENCH */
-        3.0f,  /* 4: STONE_20 */
-        3.0f,  /* 5: MINE_ORE */
-        2.0f,  /* 6: CRAFT_TORCH */
-        3.0f,  /* 7: CRAFT_FURNACE */
-        3.0f,  /* 8: CRAFT_SWORD */
-        3.0f,  /* 9: KILL_HOSTILE */
-        3.5f,  /* 10: PLACE_FURNACE */
-        5.0f,  /* 11: METAL_BAR */
-        5.0f,  /* 12: CRAFT_ANVIL */
-        5.5f,  /* 13: PLACE_ANVIL */
-        5.0f,  /* 14: METAL_PICK */
-        4.0f,  /* 15: CRAFT_BOW */
-        5.0f,  /* 16: ARMOR_PIECE */
-        10.0f, /* 17: LIFE_CRYSTAL */
-        10.0f, /* 18: BOSS_SUMMON */
-        25.0f  /* 19: KILL_BOSS */
+        0.25f,  /* 0: WOOD_1 */
+        0.50f,  /* 1: WOOD_10 */
+        0.75f,  /* 2: CRAFT_BENCH */
+        1.00f,  /* 3: PLACE_BENCH */
+        0.75f,  /* 4: STONE_20 */
+        0.75f,  /* 5: MINE_ORE */
+        0.50f,  /* 6: CRAFT_TORCH */
+        0.75f,  /* 7: CRAFT_FURNACE */
+        0.75f,  /* 8: CRAFT_SWORD */
+        0.75f,  /* 9: KILL_HOSTILE */
+        0.875f, /* 10: PLACE_FURNACE */
+        1.25f,  /* 11: METAL_BAR */
+        1.25f,  /* 12: CRAFT_ANVIL */
+        1.375f, /* 13: PLACE_ANVIL */
+        1.25f,  /* 14: METAL_PICK */
+        1.00f,  /* 15: CRAFT_BOW */
+        1.25f,  /* 16: ARMOR_PIECE */
+        2.50f,  /* 17: LIFE_CRYSTAL */
+        2.50f,  /* 18: BOSS_SUMMON */
+        6.25f   /* 19: KILL_BOSS */
     };
     static const int32_t k_subgoal_slots[5] = {
         TR_PROG_CRAFT_WORKBENCH,
@@ -945,36 +1251,44 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     }
 
     if (enable_shaping) {
-        /* Capped raw resource delta shaping (anti-rut). */
+        /* Capped raw resource delta shaping (anti-rut), scaled 0.25x with
+         * the milestone ladder so the shaping-to-milestone ratio holds. */
         int32_t w_old = st->prev_wood < 30 ? st->prev_wood : 30;
         int32_t w_new = wood < 30 ? wood : 30;
         int32_t s_old = st->prev_stone < 40 ? st->prev_stone : 40;
         int32_t s_new = stone < 40 ? stone : 40;
         int32_t o_old = st->prev_ore < 24 ? st->prev_ore : 24;
         int32_t o_new = ore < 24 ? ore : 24;
+        int32_t ptx = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f);
+        int32_t pty = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f);
+        int32_t feet_y = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+        int32_t surface = (int32_t)sim->world.world_surface;
 
         if (w_new > w_old)
-            rew += 0.05f * (float)(w_new - w_old);
+            rew += 0.0125f * (float)(w_new - w_old);
         if (s_new > s_old)
-            rew += 0.03f * (float)(s_new - s_old);
+            rew += 0.0075f * (float)(s_new - s_old);
         if (o_new > o_old)
-            rew += 0.10f * (float)(o_new - o_old);
+            rew += 0.025f * (float)(o_new - o_old);
 
-        /* One-time craft-readiness subgoal bonuses (+0.5 each). */
+        /* One-time craft-readiness subgoal bonuses (+0.125 each). */
         for (k = 0; k < 5; k++) {
             uint32_t sbit = 1u << k;
             if (!(st->subgoals & sbit)
                 && pg_find_available_candidate(sim, k_subgoal_slots[k]) > 0) {
                 st->subgoals |= sbit;
-                rew += 0.5f;
+                rew += 0.125f;
             }
         }
 
-        /* Coarse (tx / 8, ty / 8) exploration novelty bonus (capped at 64 cells). */
+        /* Coarse (tx / 8, ty / 8) exploration novelty bonus, +0.05 per new
+         * cell, at most 64 cells of which at most 16 lie on the surface
+         * (ty <= world_surface), so surface wandering pays at most +0.80. */
         if (st->explore_count < 64) {
-            int32_t cx = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f) / 8;
-            int32_t cy = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f) / 8;
+            int32_t cx = ptx / 8;
+            int32_t cy = pty / 8;
             uint32_t key = ((uint32_t)(cx & 0xFFFF) << 16) | (uint32_t)(cy & 0xFFFF);
+            int on_surface = pty <= surface;
             int seen = 0;
             for (k = 0; k < st->explore_count; k++) {
                 if (st->explore_cells[k] == key) {
@@ -982,16 +1296,29 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                     break;
                 }
             }
-            if (!seen) {
+            if (!seen && (!on_surface || st->explore_surface < 16)) {
                 st->explore_cells[st->explore_count++] = key;
+                if (on_surface)
+                    st->explore_surface++;
                 rew += 0.05f;
             }
         }
 
+        /* Monotonic depth shaping: +0.08 per new 4 tiles of feet depth below
+         * world_surface, capped at 60 tiles (+1.20). */
+        if (feet_y > surface) {
+            int32_t depth = feet_y - surface;
+            int32_t buckets = (depth < 60 ? depth : 60) / 4;
+            if (buckets > st->depth_buckets) {
+                rew += 0.08f * (float)(buckets - st->depth_buckets);
+                st->depth_buckets = buckets;
+            }
+        }
+
         if (p->stat_life < st->prev_life)
-            rew -= 0.02f * (float)(st->prev_life - p->stat_life);
+            rew -= 0.005f * (float)(st->prev_life - p->stat_life);
         if (p->dead || p->stat_life <= 0)
-            rew -= 2.0f;
+            rew -= 0.5f;
     }
 
     st->prev_wood = wood;
