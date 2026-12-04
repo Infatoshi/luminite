@@ -1068,8 +1068,8 @@ $(PROG_ENV_OBJ): src/tick/prog_env.c include/terraria/prog_env.h \
 -include $(PROG_ENV_OBJ:.o=.d)
 
 TEST_PROG_ACTIONS := $(OUT)/test_prog_actions
-$(TEST_PROG_ACTIONS): tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_STAMP) \
-		include/terraria/prog_env.h include/terraria/tick_checkpoint.h \
+$(TEST_PROG_ACTIONS): tests/test_prog_actions.c tests/prog_teacher.h $(PROG_ENV_OBJ) \
+		$(TICK_DRIVER_STAMP) include/terraria/prog_env.h include/terraria/tick_checkpoint.h \
 		include/terraria/tick_sim.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/test_prog_actions.c $(PROG_ENV_OBJ) $(TICK_DRIVER_OBJS) $(LDLIBS)
@@ -1078,7 +1078,8 @@ test-prog-actions: $(TEST_PROG_ACTIONS) $(WORLDGEN_SCEN)
 
 # Multi-seed legal progression .lbc trajectory recorder + env_mode=1 parity gate.
 PROG_RECORD := $(OUT)/prog_record
-$(PROG_RECORD): tests/prog_record.c $(MT_ENV_LIB) $(PROG_ENV_OBJ) $(TICK_DRIVER_STAMP) \
+$(PROG_RECORD): tests/prog_record.c tests/prog_teacher.h $(MT_ENV_LIB) $(PROG_ENV_OBJ) \
+		$(TICK_DRIVER_STAMP) \
 		include/terraria/mt_env.h include/terraria/prog_env.h \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)

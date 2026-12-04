@@ -49,7 +49,8 @@ extern "C" {
 
 #define TR_MT_ACT 6
 #define TR_MT_OBS 379
-#define TR_MT_PROG_OBS 415
+#define TR_MT_PROG_OBS 433      /* env_mode 1 actor obs (prog_env.h TR_PROG_OBS) */
+#define TR_MT_BOSS_OBS 415      /* env_mode 2 actor obs (boss_env.h TR_BOSS_OBS) */
 #define TR_MT_PROG_CRITIC_OBS 32
 #define TR_MT_INFO 24
 #define TR_MT_MAX_GROUPS 64
@@ -58,6 +59,7 @@ extern "C" {
 #define TR_MT_HAS_SNAPSHOT 1
 #define TR_MT_HAS_SKIP_LIGHT 1
 #define TR_MT_HAS_BOSS 1
+#define TR_MT_HAS_STALL 1       /* tr_mt_cfg_t.stall_steps; env_mode 1 obs is TR_MT_PROG_OBS */
 
 enum {
     TR_MT_MODE_COMBAT = 0,
@@ -104,6 +106,10 @@ typedef struct {
                                      113 WoF), default 50 */
     int32_t boss_hp_pct;          /* env_mode 2: boss starting HP percent 1..100, default 100
                                      (eval_mode 1 requires 100) */
+    int32_t stall_steps;          /* env_mode 1: end the episode after this many env steps
+                                     without a new milestone bit (0 = off). An episode-end
+                                     rule only, so eval_mode 1 allows it. An armed Go-Explore
+                                     restore starts a fresh stall window. */
 } tr_mt_cfg_t;
 
 typedef struct {

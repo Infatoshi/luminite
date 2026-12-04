@@ -1373,7 +1373,8 @@ static void diff_tiles(rr_t *r, const tr_tick_sim_t *sim, int tick, long prev_ti
 
 /* ---- X-ray panel ------------------------------------------------------- */
 
-static void draw_xray(rr_t *r, const tr_tick_sim_t *sim, int boss_mode)
+static void draw_xray(rr_t *r, const tr_tick_sim_t *sim, int boss_mode,
+                      const tr_prog_state_t *pst)
 {
     la_fb_t *fb = &r->xfb;
     float obs[TR_PROG_OBS];
@@ -1389,7 +1390,16 @@ static void draw_xray(rr_t *r, const tr_tick_sim_t *sim, int boss_mode)
                                                      ? (int)TR_BOSS_OBS : (int)TR_PROG_OBS));
     } else
 #endif
-        tr_prog_observe_actor(sim, obs);
+    {
+        /* Observe on a copy: the trace loop advances the memory once per
+         * env step (mt_env cadence); a render frame must not. */
+        static tr_prog_state_t scratch;
+        if (pst)
+            scratch = *pst;
+        else
+            memset(&scratch, 0, sizeof(scratch));
+        tr_prog_observe_actor(sim, &scratch, obs);
+    }
     nnpc = boss_mode ? 8 : TR_PROG_NPCS;
     nfeat = boss_mode ? 6 : TR_PROG_NPC_FEAT;
     npc_off = TR_PROG_GRID_CELLS + (boss_mode ? 15 : TR_PROG_PLAYER_STATE);
@@ -1509,6 +1519,7 @@ typedef struct {
     long frames;
     int scale, boss_mode;
     double render_s;
+    const tr_prog_state_t *pst; /* env_mode 1 trace: explored-map memory, else NULL */
 } out_t;
 
 static int emit_frame(out_t *o, const tr_tick_sim_t *sim, int tick, const char *verdict, int ok,
@@ -1544,7 +1555,7 @@ static int emit_frame(out_t *o, const tr_tick_sim_t *sim, int tick, const char *
     draw_hud(r, sim, tick, cfg->label, verdict, ok, reticle);
     if (cfg->xray && split < r->fb.w) {
         int y;
-        draw_xray(r, sim, o->boss_mode);
+        draw_xray(r, sim, o->boss_mode, o->pst);
         for (y = 0; y < r->fb.h; y++)
             memcpy(r->fb.px + ((size_t)y * r->fb.w + split) * 4, r->xfb.px + ((size_t)y * r->fb.w + split) * 4,
                    (size_t)(r->fb.w - split) * 4);
@@ -1916,6 +1927,13 @@ int main(int argc, char **argv)
                 return 1;
             }
         }
+        if (!boss_mode) {
+            /* Explored-map memory at the mt_env cadence: episode start, then
+             * after every env step. */
+            static float mem_obs[TR_PROG_OBS];
+            tr_prog_observe_actor(sim, &pst, mem_obs);
+            o.pst = &pst;
+        }
         /* Boss mode keeps the trace's client mode (tr_boss_setup_ex). */
         sim->world.ded_serv = sim->client.on ? 0 : 1;
         printf("trace %s scenario=%s env_mode=%d boss=%s hp_pct=%d frame_skip=%d steps=%d seed=%d "
@@ -1955,6 +1973,10 @@ int main(int argc, char **argv)
                 }
                 if (boss_end || (cfg.ticks > 0 && t >= cfg.ticks))
                     break;
+            }
+            if (!boss_mode && rc == TR_TICK_OK) {
+                static float mem_obs[TR_PROG_OBS];
+                tr_prog_observe_actor(sim, &pst, mem_obs);
             }
             if (boss_end || (cfg.ticks > 0 && t >= cfg.ticks))
                 break;

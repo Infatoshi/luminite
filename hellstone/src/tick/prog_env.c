@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "terraria/client_frame.h"
+#include "terraria/item/item.h"
 #include "terraria/player/player.h"
 #include "terraria/tables/recipes.h"
 #include "terraria/tick_driver.h"
@@ -38,6 +39,7 @@ enum {
     PG_IT_IRON_BAR = 22,
     PG_IT_GEL = 23,
     PG_IT_WOOD_SWORD = 24,
+    PG_IT_LIFE_CRYSTAL = 29,
     PG_IT_FURNACE = 33,
     PG_IT_IRON_ANVIL = 35,
     PG_IT_WORKBENCH = 36,
@@ -236,11 +238,55 @@ static int pg_tile_near(const tr_tick_sim_t *sim, uint16_t type, int32_t radius)
     return 0;
 }
 
-/* Map discrete recipe slot 1..10 to up to 8 candidate created item IDs. */
-static int pg_recipe_candidates(int32_t slot, int32_t out[8])
+enum {
+    PG_CAND_MAX = 32
+};
+
+/* Armor recipes, cheapest first: Wood (Work Bench), then Copper, Tin, Iron,
+ * Lead, Silver, Tungsten, Gold, Platinum (Anvil). Each row: head, body,
+ * legs (recipes.c rows 1520-1522, 2058-2170). */
+static const int32_t k_pg_armor[9][3] = {
+    {727, 728, 729}, {89, 80, 76}, {687, 688, 689}, {90, 81, 77}, {690, 691, 692},
+    {91, 82, 78}, {693, 694, 695}, {92, 83, 79}, {696, 697, 698}
+};
+
+/* Armor slot (0 head, 1 body, 2 legs) of a craftable armor item, -1 none. */
+static int pg_armor_slot(int32_t t)
+{
+    int r;
+    int s;
+    for (r = 0; r < 9; r++) {
+        for (s = 0; s < 3; s++) {
+            if (k_pg_armor[r][s] == t)
+                return s;
+        }
+    }
+    return -1;
+}
+
+/* 1 when armor slot s is worn or an armor item for it is carried. */
+static int pg_armor_slot_covered(const tr_tick_player_t *p, int s)
+{
+    int i;
+    if (p->armor_type[s] > 0 && p->armor_stack[s] > 0)
+        return 1;
+    for (i = 0; i < 58; i++) {
+        const tr_tick_item_t *it = &p->inventory[i];
+        if (it->type <= 0 || it->stack <= 0)
+            continue;
+        if ((s == 0 && it->head_slot > 0) || (s == 1 && it->body_slot > 0)
+            || (s == 2 && it->leg_slot > 0))
+            return 1;
+    }
+    return 0;
+}
+
+/* Map discrete recipe slot 1..12 to up to PG_CAND_MAX candidate created
+ * item IDs, in preference order. */
+static int pg_recipe_candidates(int32_t slot, int32_t out[PG_CAND_MAX])
 {
     int k;
-    for (k = 0; k < 8; k++)
+    for (k = 0; k < PG_CAND_MAX; k++)
         out[k] = 0;
     switch (slot) {
     case TR_PROG_CRAFT_WORKBENCH:  out[0] = PG_IT_WORKBENCH; return 1;
@@ -272,19 +318,47 @@ static int pg_recipe_candidates(int32_t slot, int32_t out[8])
         out[4] = PG_IT_GOLD_PICK;
         out[5] = PG_IT_PLAT_PICK;
         return 6;
+    case TR_PROG_CRAFT_ARMOR: {
+        int r;
+        int s;
+        k = 0;
+        for (r = 0; r < 9; r++) {
+            for (s = 0; s < 3; s++)
+                out[k++] = k_pg_armor[r][s];
+        }
+        return k;
+    }
+    case TR_PROG_CRAFT_SUMMON:
+        out[0] = PG_IT_SLIME_CROWN;
+        out[1] = PG_IT_EYE_SUMMON;
+        out[2] = PG_IT_WORM_FOOD;
+        out[3] = PG_IT_BLOODY_SPINE;
+        return 4;
     default:
         return 0;
     }
 }
 
+/* First candidate of slot whose recipe Recipe.FindRecipes made available.
+ * Armor skips pieces for a slot already worn or carried, so the slot never
+ * spends materials on a duplicate. */
 static int32_t pg_find_available_candidate(const tr_tick_sim_t *sim, int32_t slot)
 {
-    int32_t cands[8];
+    int32_t cands[PG_CAND_MAX];
     int n = pg_recipe_candidates(slot, cands);
+    int covered[3] = {0, 0, 0};
     int k;
     int32_t i;
 
+    if (slot == TR_PROG_CRAFT_ARMOR) {
+        for (k = 0; k < 3; k++)
+            covered[k] = pg_armor_slot_covered(&sim->players[0], k);
+        if (covered[0] && covered[1] && covered[2])
+            return 0;
+    }
     for (k = 0; k < n; k++) {
+        if (slot == TR_PROG_CRAFT_ARMOR && covered[pg_armor_slot(cands[k])])
+            continue;
         for (i = 0; i < sim->world.num_available_recipes; i++) {
             int32_t ri = sim->world.available_recipe[i];
             if (ri >= 0 && ri < TR_RECIPES_COUNT
@@ -440,7 +514,8 @@ static const int32_t k_pg_hotbar_keep[] = {
     PG_IT_WORKBENCH, PG_IT_FURNACE, PG_IT_IRON_ANVIL, PG_IT_LEAD_ANVIL,
     PG_IT_IRON_PICK, PG_IT_LEAD_PICK, PG_IT_SILVER_PICK, PG_IT_TUNGSTEN_PICK,
     PG_IT_GOLD_PICK, PG_IT_PLAT_PICK, PG_IT_WOOD_SWORD, PG_IT_WOOD_BOW,
-    PG_IT_TORCH, PG_IT_PLATFORM
+    PG_IT_TORCH, PG_IT_PLATFORM, PG_IT_LIFE_CRYSTAL, PG_IT_SLIME_CROWN,
+    PG_IT_EYE_SUMMON, PG_IT_WORM_FOOD, PG_IT_BLOODY_SPINE
 };
 
 /* Runs whenever the inventory (part of the recipe key) changed: a crafted
@@ -614,7 +689,38 @@ static void pg_build_tick_action(const tr_tick_sim_t *sim,
     }
     ta->mouse_x = (px + adx) * 16 + 8;
     ta->mouse_y = (floor_y + ady) * 16 + 8;
-    ta->selected_item = slot;
+    /* Hotbar keys do nothing mid-swing (Player.cs hotbar block runs only
+     * while itemAnimation == 0); otherwise a placement finishing after the
+     * switch consumes the newly selected stack. */
+    ta->selected_item = p->item_animation == 0 ? slot : p->selected_item;
+}
+
+/* Legal inventory move (a player drags the piece onto its equipment slot):
+ * a crafted armor piece goes from the inventory into the empty armor slot
+ * 0 / 1 / 2 it fits (Player.armor[k], equips.c tr_player_armor_store).
+ * A worn slot leaves the piece in the inventory. */
+static int pg_equip_crafted_armor(tr_tick_sim_t *sim, tr_prog_state_t *st, int32_t item_id)
+{
+    tr_tick_player_t *p = &sim->players[0];
+    int s = pg_armor_slot(item_id);
+    int32_t i;
+    int rc;
+
+    if (s < 0 || (p->armor_type[s] > 0 && p->armor_stack[s] > 0))
+        return TR_TICK_OK;
+    for (i = 0; i < 58; i++) {
+        if (p->inventory[i].type == item_id && p->inventory[i].stack > 0)
+            break;
+    }
+    if (i >= 58)
+        return TR_TICK_OK;
+    rc = tr_player_armor_store(sim, p, s, &p->inventory[i]);
+    if (rc != TR_TICK_OK)
+        return rc;
+    tr_item_construct_new(&p->inventory[i]);
+    p->inventory_chest_stack[i] = 0;
+    st->armor_equips++;
+    return TR_TICK_OK;
 }
 
 int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
@@ -684,6 +790,11 @@ int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
             st->recipe_key_valid = 0;
             if (rc != TR_TICK_OK)
                 return rc;
+            if (act[5] == TR_PROG_CRAFT_ARMOR) {
+                rc = pg_equip_crafted_armor(sim, st, item_id);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     return pg_refresh_recipes_if_dirty(sim, st);
@@ -777,10 +888,16 @@ static float pg_hotbar_category(const tr_tick_item_t *it)
         return 0.3f;
     if (t == PG_IT_WOOD)
         return 0.4f;
+    if (it->head_slot > 0 || it->body_slot > 0 || it->leg_slot > 0)
+        return 0.45f;
     if (t == PG_IT_STONE)
         return 0.5f;
+    if (pg_is_boss_summon_item(t))
+        return 0.55f;
     if (t == PG_IT_DIRT)
         return 0.6f;
+    if (t == PG_IT_LIFE_CRYSTAL)
+        return 0.65f;
     if (t == PG_IT_TORCH)
         return 0.7f;
     if (t == PG_IT_WORKBENCH)
@@ -794,7 +911,47 @@ static float pg_hotbar_category(const tr_tick_item_t *it)
     return 1.0f;
 }
 
-void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS])
+/* Explored-map memory slot of a grid tile code, -1 for none. */
+static int pg_mem_slot(float code)
+{
+    if (code == TR_PROG_TILE_BENCH)
+        return TR_PROG_MEM_BENCH;
+    if (code == TR_PROG_TILE_FURNACE)
+        return TR_PROG_MEM_FURNACE;
+    if (code == TR_PROG_TILE_ANVIL)
+        return TR_PROG_MEM_ANVIL;
+    if (code == TR_PROG_TILE_ORE)
+        return TR_PROG_MEM_ORE;
+    if (code == TR_PROG_TILE_STONE)
+        return TR_PROG_MEM_STONE;
+    if (code == TR_PROG_TILE_SPECIAL)
+        return TR_PROG_MEM_SPECIAL;
+    return -1;
+}
+
+static float pg_mem_rel(int32_t d)
+{
+    return pg_clampf((float)d / 100.0f, -1.0f, 1.0f);
+}
+
+void tr_prog_set_stall_ticks(tr_prog_state_t *st, int32_t stall_ticks)
+{
+    if (!st)
+        return;
+    st->stall_ticks = stall_ticks > 0 ? stall_ticks : 0;
+    st->ticks_since_milestone = 0;
+}
+
+int tr_prog_done(const tr_tick_sim_t *sim, const tr_prog_state_t *st)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    if (p->dead || p->stat_life <= 0)
+        return 1;
+    return st->stall_ticks > 0 && st->ticks_since_milestone >= st->stall_ticks;
+}
+
+void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
+                           float obs[TR_PROG_OBS])
 {
     const tr_tick_player_t *p = &sim->players[0];
     const tr_world_t *w = &sim->ck->world;
@@ -810,13 +967,48 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS])
     int32_t best_i[TR_PROG_NPCS];
     float ibest_d[TR_PROG_ITEMS];
     int32_t ibest_i[TR_PROG_ITEMS];
+    int32_t view_d2[TR_PROG_MEM_SLOTS];
+    int32_t view_x[TR_PROG_MEM_SLOTS];
+    int32_t view_y[TR_PROG_MEM_SLOTS];
 
-    /* [0..314]: 15x21 material-encoded tile grid (row-major for Conv2D). */
+    for (k = 0; k < TR_PROG_MEM_SLOTS; k++)
+        view_d2[k] = -1;
+
+    /* [0..314]: 15x21 material-encoded tile grid (row-major for Conv2D).
+     * The same pass finds the nearest in-view tile of each memory kind. */
     for (j = 0; j < TR_PROG_GRID_H; j++) {
         for (i = 0; i < TR_PROG_GRID_W; i++) {
             int32_t gx = tx - TR_PROG_GRID_W / 2 + i;
             int32_t gy = ty - TR_PROG_GRID_H / 2 + j;
-            obs[o++] = pg_encode_tile(sim, w, gx, gy);
+            float code = pg_encode_tile(sim, w, gx, gy);
+            int ms = pg_mem_slot(code);
+            obs[o++] = code;
+            if (ms >= 0 && gx >= 0 && gy >= 0 && gx < w->width && gy < w->height) {
+                int32_t d2 = (gx - tx) * (gx - tx) + (gy - ty) * (gy - ty);
+                if (view_d2[ms] < 0 || d2 < view_d2[ms]) {
+                    view_d2[ms] = d2;
+                    view_x[ms] = gx;
+                    view_y[ms] = gy;
+                }
+            }
+        }
+    }
+
+    /* Explored-map memory: drop remembered tiles that are no longer of
+     * their kind, then keep the nearer of the remembered and the nearest
+     * in-view tile (both measured from the current grid center). */
+    for (k = 0; k < TR_PROG_MEM_SLOTS; k++) {
+        if (st->mem_valid[k]
+            && pg_mem_slot(pg_encode_tile(sim, w, st->mem_x[k], st->mem_y[k])) != k)
+            st->mem_valid[k] = 0;
+        if (view_d2[k] >= 0) {
+            int32_t mdx = st->mem_x[k] - tx;
+            int32_t mdy = st->mem_y[k] - ty;
+            if (!st->mem_valid[k] || view_d2[k] < mdx * mdx + mdy * mdy) {
+                st->mem_x[k] = view_x[k];
+                st->mem_y[k] = view_y[k];
+                st->mem_valid[k] = 1;
+            }
         }
     }
 
@@ -955,10 +1147,26 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS])
         obs[o++] = furnace / (furnace + 2.0f);
     }
 
-    /* Craftable-recipe bitmask (10 floats). */
-    for (k = 1; k <= TR_PROG_CRAFT_COUNT; k++)
+    /* Craftable-recipe bitmask of recipes 1..10 (10 floats). */
+    for (k = 1; k <= TR_PROG_CRAFT_BASE; k++)
+        obs[o++] = pg_find_available_candidate(sim, k) > 0 ? 1.0f : 0.0f;
+
+    /* Explored-map memory (16 floats). */
+    for (k = 0; k < TR_PROG_MEM_SLOTS; k++) {
+        int v = st->mem_valid[k];
+        obs[o++] = v ? pg_mem_rel(st->mem_x[k] - tx) : 0.0f;
+        obs[o++] = v ? pg_mem_rel(st->mem_y[k] - ty) : 0.0f;
+        if (k < TR_PROG_MEM_STONE)
+            obs[o++] = v ? 1.0f : 0.0f;
+    }
+
+    /* Craftable-recipe bitmask of recipes 11..12 (2 floats). */
+    for (k = TR_PROG_CRAFT_BASE + 1; k <= TR_PROG_CRAFT_COUNT; k++)
         obs[o++] = pg_find_available_candidate(sim, k) > 0 ? 1.0f : 0.0f;
 }
+
+_Static_assert(TR_PROG_MEM_FEAT == 4 * 3 + 2 * 2, "memory layout");
+_Static_assert(TR_PROG_OBS == 433, "TR_PROG_OBS");
 
 enum {
     PG_NEAR_RX = 96,
@@ -1122,9 +1330,18 @@ void tr_prog_observe_critic(const tr_tick_sim_t *sim,
             hostiles++;
     }
     critic_obs[o++] = pg_clampf((float)hostiles / 10.0f, 0.0f, 2.0f);
-    critic_obs[o++] = st->max_ticks > 0
-        ? pg_clampf((float)(st->max_ticks - st->ticks) / (float)st->max_ticks, 0.0f, 1.0f)
-        : 0.0f;
+    {
+        float left = st->max_ticks > 0
+            ? pg_clampf((float)(st->max_ticks - st->ticks) / (float)st->max_ticks, 0.0f, 1.0f)
+            : 0.0f;
+        if (st->stall_ticks > 0) {
+            float stall_left = pg_clampf((float)(st->stall_ticks - st->ticks_since_milestone)
+                                         / (float)st->stall_ticks, 0.0f, 1.0f);
+            if (stall_left < left)
+                left = stall_left;
+        }
+        critic_obs[o++] = left;
+    }
     critic_obs[o++] = p->stat_life_max2 > 0
         ? (float)p->stat_life / (float)p->stat_life_max2 : 0.0f;
     critic_obs[o++] = (float)__builtin_popcount(st->milestones)
@@ -1184,6 +1401,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     int has_bow = pg_is_bow_item(st->last_craft_item);
     int has_boss_summon = 0;
     uint32_t hit = 0;
+    uint32_t new_bits = 0;
     float rew = 0.0f;
     int k;
     int i;
@@ -1246,9 +1464,15 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
         uint32_t bit = 1u << k;
         if ((hit & bit) && !(st->milestones & bit)) {
             st->milestones |= bit;
+            new_bits |= bit;
             rew += k_m_rew[k];
         }
     }
+    /* Stall horizon clock: one call per tick. */
+    if (new_bits != 0)
+        st->ticks_since_milestone = 0;
+    else
+        st->ticks_since_milestone++;
 
     if (enable_shaping) {
         /* Capped raw resource delta shaping (anti-rut), scaled 0.25x with

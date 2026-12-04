@@ -23,12 +23,14 @@
 #include "terraria/prog_env.h"
 
 enum {
-    PT_OBS_PSTATE = TR_PROG_GRID_CELLS,
-    PT_OBS_NPC = PT_OBS_PSTATE + TR_PROG_PLAYER_STATE,
-    PT_OBS_ITEM = PT_OBS_NPC + TR_PROG_NPCS * TR_PROG_NPC_FEAT,
-    PT_OBS_HOTBAR = PT_OBS_ITEM + TR_PROG_ITEMS * TR_PROG_ITEM_FEAT,
-    PT_OBS_MAT = PT_OBS_HOTBAR + TR_PROG_HOTBAR * TR_PROG_HOTBAR_FEAT,
-    PT_OBS_CRAFT = PT_OBS_MAT + TR_PROG_MAT_TOTALS
+    PT_OBS_PSTATE = TR_PROG_OBS_PSTATE,
+    PT_OBS_NPC = TR_PROG_OBS_NPC,
+    PT_OBS_ITEM = TR_PROG_OBS_ITEM,
+    PT_OBS_HOTBAR = TR_PROG_OBS_HOTBAR,
+    PT_OBS_MAT = TR_PROG_OBS_MAT,
+    PT_OBS_CRAFT = TR_PROG_OBS_CRAFT,
+    PT_OBS_MEM = TR_PROG_OBS_MEM,
+    PT_OBS_CRAFT_EXT = TR_PROG_OBS_CRAFT_EXT
 };
 
 enum {
@@ -58,6 +60,7 @@ typedef struct {
     float cy;
     int32_t ticks;
     int32_t max_ticks;
+    int32_t stall_ticks; /* env stall horizon in ticks, 0 = off */
 } pt_view_t;
 
 typedef struct {
@@ -81,6 +84,25 @@ typedef struct {
     int base_visits;   /* mini-bases built so far */
     int place_total;
     int pack_steps;
+    /* Stall clock: tick of the last new milestone bit. */
+    uint32_t last_ms;
+    int32_t ms_tick;
+    /* Weapon rotation: a target that takes no damage switches weapons. */
+    int weapon_skip;
+    int fight_steps;
+    float fight_life;
+    /* Dig-loop escape: steps spent inside one small box. */
+    float box_x;
+    float box_y;
+    int box_steps;
+    int escape;
+    /* Remembered special tile (chest / life crystal / altar) being mined. */
+    int32_t sp_x;
+    int32_t sp_y;
+    int sp_steps;
+    int n_black;
+    int32_t black_x[8];
+    int32_t black_y[8];
 } pt_teacher_t;
 
 static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
@@ -90,6 +112,20 @@ static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
     tc->dir = dir >= 0 ? 1 : -1;
     tc->last_cx = -1.0f;
     tc->wood_target = wood_target > 0 ? wood_target : 45;
+    tc->sp_x = -1;
+}
+
+/* Time pressure in [0, 1+]: the larger of the episode fraction used and the
+ * stall-window fraction used since the last new milestone. */
+static inline float pt_pressure(const pt_teacher_t *tc, const pt_view_t *v)
+{
+    float frac = v->max_ticks > 0 ? (float)v->ticks / (float)v->max_ticks : 0.0f;
+    if (v->stall_ticks > 0) {
+        float s = (float)(v->ticks - tc->ms_tick) / (float)v->stall_ticks;
+        if (s > frac)
+            frac = s;
+    }
+    return frac;
 }
 
 static inline int pt_feq(float a, float b) { return fabsf(a - b) < 0.02f; }
@@ -176,6 +212,8 @@ enum { PT_WOOD, PT_STONE, PT_DIRT, PT_GEL, PT_ORE, PT_BARS, PT_TORCH, PT_BENCH, 
 
 static inline int pt_craftable(const float *obs, int slot)
 {
+    if (slot > TR_PROG_CRAFT_BASE)
+        return obs[PT_OBS_CRAFT_EXT + slot - TR_PROG_CRAFT_BASE - 1] > 0.5f;
     return obs[PT_OBS_CRAFT + slot - 1] > 0.5f;
 }
 
@@ -341,6 +379,15 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     if (pt_craftable(obs, TR_PROG_CRAFT_WOOD_BOW) && !(ms & TR_PROG_M_CRAFT_BOW)
         && wood >= 10 + reserve)
         return TR_PROG_CRAFT_WOOD_BOW;
+    /* Armor: a Wood Helmet (20) once the sword is done and the base wood is
+     * kept; metal pieces from spare bars once the metal pickaxe exists. */
+    if (pt_craftable(obs, TR_PROG_CRAFT_ARMOR)
+        && ((!(ms & TR_PROG_M_ARMOR_PIECE) && (ms & TR_PROG_M_CRAFT_SWORD)
+             && wood >= 20 + reserve)
+            || ((ms & TR_PROG_M_METAL_PICK) && tc->mode == PT_BASE)))
+        return TR_PROG_CRAFT_ARMOR;
+    if (pt_craftable(obs, TR_PROG_CRAFT_SUMMON) && !(ms & TR_PROG_M_BOSS_SUMMON))
+        return TR_PROG_CRAFT_SUMMON;
     if (pt_craftable(obs, TR_PROG_CRAFT_WORKBENCH) && !have_bench
         && !pt_near(obs, v, TR_PROG_TILE_BENCH)
         && ((tc->mode == PT_SURFACE && !(ms & TR_PROG_M_PLACE_BENCH))
@@ -349,24 +396,27 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     return TR_PROG_CRAFT_NONE;
 }
 
-/* Attack the nearest hostile within ~4 tiles with the first weapon. */
-static inline int pt_fight(const pt_teacher_t *tc, const float *obs, const pt_view_t *v,
+/* Attack the nearest hostile within ~4 tiles. Weapons (Copper Shortsword,
+ * Wooden Sword, Wooden Bow) share one hotbar category, and a bow without
+ * arrows deals nothing: start with the second weapon (usually the Wooden
+ * Sword) and move to the next one whenever 24 fight steps leave the
+ * target's life fraction unchanged. */
+static inline int pt_fight(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
                            int32_t act[TR_PROG_ACT])
 {
-    /* Weapons sit in craft order: Copper Shortsword, Wooden Sword, Wooden
-     * Bow. Prefer the second (the swinging Wooden Sword) when present. */
-    int weapon = pt_hotbar(obs, PT_CAT_WEAPON);
+    int slots[TR_PROG_HOTBAR];
+    int n_w = 0;
+    int weapon;
     int w2;
-    for (w2 = weapon + 1; weapon >= 0 && w2 < TR_PROG_HOTBAR; w2++) {
-        const float *h = &obs[PT_OBS_HOTBAR + w2 * TR_PROG_HOTBAR_FEAT];
-        if (h[1] > 0.0f && fabsf(h[0] - PT_CAT_WEAPON) < 0.02f) {
-            weapon = w2;
-            break;
-        }
-    }
     int k;
-    if (weapon < 0)
+    for (w2 = 0; w2 < TR_PROG_HOTBAR; w2++) {
+        const float *h = &obs[PT_OBS_HOTBAR + w2 * TR_PROG_HOTBAR_FEAT];
+        if (h[1] > 0.0f && fabsf(h[0] - PT_CAT_WEAPON) < 0.02f)
+            slots[n_w++] = w2;
+    }
+    if (n_w == 0)
         return 0;
+    weapon = slots[(1 + tc->weapon_skip) % n_w];
     for (k = 0; k < TR_PROG_NPCS; k++) {
         const float *n = &obs[PT_OBS_NPC + k * TR_PROG_NPC_FEAT];
         float ndx;
@@ -387,10 +437,30 @@ static inline int pt_fight(const pt_teacher_t *tc, const float *obs, const pt_vi
             act[0] = ndx > 0.0f ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
             if (fabsf(ndx) < 24.0f)
                 act[0] = TR_PROG_MOVE_NONE;
+            if (tc->fight_steps == 0 || n[4] < tc->fight_life - 0.001f) {
+                tc->fight_life = n[4];
+                tc->fight_steps = 1;
+            } else if (++tc->fight_steps > 24) {
+                tc->weapon_skip++;
+                tc->fight_steps = 0;
+            }
             return 1;
         }
     }
+    tc->fight_steps = 0;
     return 0;
+}
+
+/* Use a carried Life Crystal (hotbar category 0.65). */
+static inline int pt_use_crystal(const pt_teacher_t *tc, const float *obs,
+                                 int32_t act[TR_PROG_ACT])
+{
+    int slot = pt_hotbar(obs, 0.65f);
+    if (slot < 0)
+        return 0;
+    act[4] = slot;
+    act[2] = (tc->step % 2 == 0) ? TR_PROG_USE_LEFT : TR_PROG_USE_NONE;
+    return 1;
 }
 
 static inline void pt_flip(pt_teacher_t *tc)
@@ -444,7 +514,9 @@ static void pt_explore(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         int offs[3][2] = {{tc->dir, -1}, {tc->dir, -2}, {tc->dir, -3}};
         if (pt_dig_first(obs, v, (const int (*)[2])offs, 3, pick, act)) {
             act[0] = tc->dir > 0 ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
-            if (tc->stuck > 80) {
+            /* A stone hill takes a copper pickaxe many swings per tile:
+             * keep tunneling instead of turning back and forth. */
+            if (tc->stuck > 240) {
                 pt_flip(tc);
                 tc->stuck = 0;
             }
@@ -569,6 +641,86 @@ static void pt_place(pt_teacher_t *tc, const float *obs, const pt_view_t *v, int
     pt_walk(tc, obs, v, tc->dir, act);
 }
 
+/* Go mine the remembered special tile (explored-map memory slot 5: chest,
+ * Life Crystal or altar; the code does not say which). A target that does
+ * not break within 200 steps (an altar, a full chest, out of reach) is
+ * blacklisted. Returns 1 when it chose the action. */
+static int pt_special(pt_teacher_t *tc, const float *obs, const pt_view_t *v, int pick,
+                      int32_t act[TR_PROG_ACT])
+{
+    const float *m = &obs[PT_OBS_MEM + 14]; /* special (dx, dy), (0, 0) = none */
+    int32_t tx = (int32_t)(v->cx / 16.0f);
+    int32_t ty = (int32_t)(v->cy / 16.0f);
+    int32_t px = (int32_t)floorf(v->cx / 16.0f);
+    int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
+    int32_t sx;
+    int32_t sy;
+    int a;
+    int k;
+    int d;
+
+    if (pick < 0 || (v->milestones & TR_PROG_M_LIFE_CRYSTAL) || (m[0] == 0.0f && m[1] == 0.0f))
+        return 0;
+    sx = tx + (int32_t)lroundf(m[0] * 100.0f);
+    sy = ty + (int32_t)lroundf(m[1] * 100.0f);
+    for (k = 0; k < tc->n_black; k++) {
+        if (abs(tc->black_x[k] - sx) <= 1 && abs(tc->black_y[k] - sy) <= 1)
+            return 0;
+    }
+    if (abs(sx - px) > 14 || sy - fy < -3 || sy - fy > 12)
+        return 0;
+    if (sx != tc->sp_x || sy != tc->sp_y) {
+        tc->sp_x = sx;
+        tc->sp_y = sy;
+        tc->sp_steps = 0;
+    }
+    if (++tc->sp_steps > 200) {
+        if (tc->n_black < 8) {
+            tc->black_x[tc->n_black] = sx;
+            tc->black_y[tc->n_black] = sy;
+            tc->n_black++;
+        } else {
+            tc->black_x[tc->sp_steps % 8] = sx;
+            tc->black_y[tc->sp_steps % 8] = sy;
+        }
+        return 0;
+    }
+    /* A special tile in reach: mine it. */
+    for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
+        int32_t ax;
+        int32_t ay;
+        tr_prog_aim_offset(a, &ax, &ay);
+        if (pt_feq(pt_tile(obs, v, ax, ay), TR_PROG_TILE_SPECIAL)) {
+            act[4] = pick;
+            act[3] = a;
+            act[2] = TR_PROG_USE_LEFT;
+            return 1;
+        }
+    }
+    /* Otherwise tunnel toward it: down when it is below and close in x,
+     * else sideways (stepping down a row when it lies lower). */
+    d = sx > px ? 1 : -1;
+    if (abs(sx - px) <= 1 && sy - fy > 0) {
+        if (pt_can_dig(obs, v, 0, 0)) {
+            act[4] = pick;
+            act[3] = pt_aim_for(0, 0);
+            act[2] = TR_PROG_USE_LEFT;
+            return 1;
+        }
+        return 0;
+    }
+    {
+        int offs[4][2] = {{d, -1}, {d, -2}, {d, -3}, {d, 0}};
+        if (pt_dig_first(obs, v, (const int (*)[2])offs, sy - fy > 0 ? 4 : 3, pick, act)) {
+            act[0] = d > 0 ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
+            return 1;
+        }
+    }
+    tc->dir = d;
+    pt_walk(tc, obs, v, d, act);
+    return 1;
+}
+
 static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
                    int32_t act[TR_PROG_ACT])
 {
@@ -587,6 +739,41 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     if (pick < 0) {
         pt_walk(tc, obs, v, tc->dir, act);
         return;
+    }
+    /* Dig-loop escape: after 150 steps inside a 3x2-tile box, sink a shaft
+     * (or tunnel on when the floor will not dig) for 100 steps. */
+    if (tc->escape > 0) {
+        int esc[4][2] = {{0, 0}, {tc->dir, 0}, {tc->dir, -1}, {tc->dir, -2}};
+        tc->escape--;
+        if (pt_dig_first(obs, v, (const int (*)[2])esc, 4, pick, act)) {
+            if (act[3] != pt_aim_for(0, 0))
+                act[0] = tc->dir > 0 ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
+            return;
+        }
+        pt_walk(tc, obs, v, tc->dir, act);
+        return;
+    }
+    if (pt_special(tc, obs, v, pick, act))
+        return;
+    /* The Furnace needs 20 Stone: short of it with ore in hand, mine stone
+     * in reach, else steer toward the remembered stone (memory slot 4). */
+    if (pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 6) {
+        for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
+            int32_t ax;
+            int32_t ay;
+            tr_prog_aim_offset(a, &ax, &ay);
+            if (pt_feq(pt_tile(obs, v, ax, ay), TR_PROG_TILE_STONE) && pt_can_dig(obs, v, ax, ay)) {
+                act[4] = pick;
+                act[3] = a;
+                act[2] = TR_PROG_USE_LEFT;
+                return;
+            }
+        }
+        if (obs[PT_OBS_MEM + 12] != 0.0f || obs[PT_OBS_MEM + 13] != 0.0f) {
+            int sdx = (int)lroundf(obs[PT_OBS_MEM + 12] * 100.0f);
+            if (sdx != 0 && tc->flip_cooldown == 0)
+                tc->dir = sdx > 0 ? 1 : -1;
+        }
     }
     /* Ore in reach: mine it. */
     for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
@@ -624,7 +811,23 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             }
         }
     }
-    if (ore_found && ore_dx != 0 && tc->flip_cooldown == 0)
+    /* None in view: steer toward the remembered ore (explored-map memory
+     * slot 3, feet-anchored like the grid offsets above). */
+    if (!ore_found && obs[PT_OBS_MEM + 11] > 0.5f) {
+        int32_t tx = (int32_t)(v->cx / 16.0f);
+        int32_t ty = (int32_t)(v->cy / 16.0f);
+        int32_t px = (int32_t)floorf(v->cx / 16.0f);
+        int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
+        int mdx = tx + (int)lroundf(obs[PT_OBS_MEM + 9] * 100.0f) - px;
+        int mdy = ty + (int)lroundf(obs[PT_OBS_MEM + 10] * 100.0f) - fy;
+        if (abs(mdx) <= 40 && mdy >= -6 && mdy <= 30) {
+            ore_dx = mdx;
+            ore_dy = mdy;
+            ore_found = 1;
+        }
+    }
+    if (ore_found && ore_dx != 0 && tc->flip_cooldown == 0
+        && !(pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 6))
         tc->dir = ore_dx > 0 ? 1 : -1;
     d = tc->dir;
 
@@ -696,7 +899,7 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
 
 static void pt_base_finish(pt_teacher_t *tc, const pt_view_t *v)
 {
-    float frac = v->max_ticks > 0 ? (float)v->ticks / (float)v->max_ticks : 0.0f;
+    float frac = pt_pressure(tc, v);
     tc->base_visits++;
     tc->idle_steps = 0;
     tc->pack_steps = 0;
@@ -719,6 +922,12 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     int anvil_slot = pt_hotbar(obs, PT_CAT_ANVIL);
 
     tc->base_steps++;
+    /* A carried Furnace goes down first (bars need only the furnace; its
+     * 3x2 footprint is the hard one to fit), the 2x1 bench then beside it. */
+    if (!furnace_near && furnace_slot >= 0 && bench_slot >= 0) {
+        pt_place(tc, obs, v, furnace_slot, 3, 2, 1, act, 1);
+        return;
+    }
     if (!bench_near && bench_slot >= 0) {
         pt_place(tc, obs, v, bench_slot, 2, 1, 0, act, 1);
         return;
@@ -732,6 +941,15 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         return;
     }
     tc->place_fail = 0;
+    /* Walked off the placed Work Bench (looking for a furnace spot): go
+     * back to it (explored-map memory slot 0) instead of abandoning it. */
+    if (!bench_near && bench_slot < 0 && obs[PT_OBS_MEM + 2] > 0.5f) {
+        int bdx = (int)lroundf(obs[PT_OBS_MEM] * 100.0f);
+        if (bdx != 0 && abs(bdx) <= 12) {
+            pt_walk(tc, obs, v, bdx > 0 ? 1 : -1, act);
+            return;
+        }
+    }
     if (!bench_near && bench_slot < 0 && pt_mat(obs, PT_WOOD) < 10) {
         pt_base_finish(tc, v);
         return;
@@ -768,7 +986,31 @@ static void pt_pack(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             return;
         }
     }
-    if (pt_drop_dx(obs, 1.0f, 5.0f, 3.0f, &drop_dx) && tc->pack_steps < 120) {
+    /* A placed station out of reach: walk back to it (explored-map memory
+     * slots 0..2: work bench, furnace, anvil). */
+    {
+        int32_t tx = (int32_t)(v->cx / 16.0f);
+        int32_t ty = (int32_t)(v->cy / 16.0f);
+        int32_t px = (int32_t)floorf(v->cx / 16.0f);
+        int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
+        int k;
+        for (k = 0; k < 3 && tc->pack_steps < 120; k++) {
+            const float *m = &obs[PT_OBS_MEM + 3 * k];
+            int sdx;
+            int sdy;
+            if (m[2] < 0.5f)
+                continue;
+            sdx = tx + (int)lroundf(m[0] * 100.0f) - px;
+            sdy = ty + (int)lroundf(m[1] * 100.0f) - fy;
+            if (abs(sdx) > 12 || sdy < -6 || sdy > 6)
+                continue;
+            if (sdx != 0) {
+                pt_walk(tc, obs, v, sdx > 0 ? 1 : -1, act);
+                return;
+            }
+        }
+    }
+    if (pt_drop_dx(obs, 1.0f, 5.0f, 3.0f, &drop_dx) && tc->pack_steps < 140) {
         if (drop_dx != 0)
             pt_walk(tc, obs, v, drop_dx > 0 ? 1 : -1, act);
         return;
@@ -787,10 +1029,14 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     int ore = pt_mat(obs, PT_ORE);
     int torch = pt_mat(obs, PT_TORCH);
     int gel = pt_mat(obs, PT_GEL);
-    int32_t elapsed = v->ticks;
-    float frac = v->max_ticks > 0 ? (float)elapsed / (float)v->max_ticks : 0.0f;
+    float frac;
 
     memset(act, 0, sizeof(int32_t) * TR_PROG_ACT);
+    if (v->milestones != tc->last_ms) {
+        tc->last_ms = v->milestones;
+        tc->ms_tick = v->ticks;
+    }
+    frac = pt_pressure(tc, v);
     if (fabsf(v->cx - tc->last_cx) < 0.5f)
         tc->stuck++;
     else
@@ -798,6 +1044,15 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     tc->last_cx = v->cx;
     if (tc->flip_cooldown > 0)
         tc->flip_cooldown--;
+    if (fabsf(v->cx - tc->box_x) > 48.0f || fabsf(v->cy - tc->box_y) > 32.0f) {
+        tc->box_x = v->cx;
+        tc->box_y = v->cy;
+        tc->box_steps = 0;
+    } else if (tc->mode == PT_DIG && ++tc->box_steps > 150) {
+        tc->box_steps = 0;
+        tc->escape = 100;
+        pt_flip(tc);
+    }
 
     switch (tc->mode) {
     case PT_CHOP:
@@ -819,7 +1074,10 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             if (pt_craft_choice(tc, obs, v) == TR_PROG_CRAFT_NONE
                 || !pt_near(obs, v, TR_PROG_TILE_BENCH)) {
                 if (++tc->idle_steps > 8) {
-                    tc->mode = PT_DIG;
+                    /* Pack the surface Work Bench and carry it down: the
+                     * underground base then needs no second 10 wood. */
+                    tc->mode = pt_hotbar(obs, PT_CAT_PICK) >= 0 ? PT_PACK : PT_DIG;
+                    tc->pack_steps = 0;
                     tc->idle_steps = 0;
                 }
             }
@@ -865,9 +1123,12 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         break;
     }
 
-    /* Hostiles in reach take priority over movement and tools. */
-    if (tc->mode != PT_BASE || act[2] == TR_PROG_USE_NONE)
-        (void)pt_fight(tc, obs, v, act);
+    /* Hostiles in reach take priority over movement and tools; a carried
+     * Life Crystal is used as soon as nothing needs fighting. */
+    if (tc->mode != PT_BASE || act[2] == TR_PROG_USE_NONE) {
+        if (!pt_fight(tc, obs, v, act))
+            (void)pt_use_crystal(tc, obs, act);
+    }
 
     act[5] = pt_craft_choice(tc, obs, v);
     (void)pt_seen;

@@ -85,7 +85,7 @@ static int run_teacher(const char *scen, int max_ticks, uint32_t require, run_re
     }
 
     pt_reset(&tc, 1, 45);
-    tr_prog_observe_actor(sim, obs);
+    tr_prog_observe_actor(sim, &st, obs);
     tr_prog_observe_critic(sim, &st, cobs);
     while (st.ticks < max_ticks && (st.milestones & require) != require) {
         const tr_tick_player_t *pl = &sim->players[0];
@@ -98,6 +98,7 @@ static int run_teacher(const char *scen, int max_ticks, uint32_t require, run_re
         v.cy = pl->position.y + (float)pl->height * 0.5f;
         v.ticks = st.ticks;
         v.max_ticks = max_ticks;
+        v.stall_ticks = 0;
         pt_act(&tc, obs, &v, act);
         if (tc.mode != last_mode) {
             printf("  t=%d mode=%d pos=(%.0f,%.0f) milestones=0x%05x\n", (int)st.ticks,
@@ -125,7 +126,7 @@ static int run_teacher(const char *scen, int max_ticks, uint32_t require, run_re
                 return 1;
             }
         }
-        tr_prog_observe_actor(sim, obs);
+        tr_prog_observe_actor(sim, &st, obs);
         tr_prog_observe_critic(sim, &st, cobs);
     }
 
@@ -435,10 +436,10 @@ static int test_abi_fixes(const char *scen)
                 furnace_slot, (int)st.hotbar_swaps);
         fail = 1;
     }
-    tr_prog_observe_actor(sim, obs);
+    tr_prog_observe_actor(sim, &st, obs);
     {
-        int mat = TR_PROG_OBS - TR_PROG_CRAFT_COUNT - TR_PROG_MAT_TOTALS;
-        int hot = mat - TR_PROG_HOTBAR * TR_PROG_HOTBAR_FEAT;
+        int mat = TR_PROG_OBS_MAT;
+        int hot = TR_PROG_OBS_HOTBAR;
         if (fabsf(obs[mat + 4] - 7.0f / 27.0f) > 1e-6f || fabsf(obs[mat + 5] - 4.0f / 14.0f) > 1e-6f) {
             fprintf(stderr, "FAIL ore/bar totals %.4f %.4f\n", (double)obs[mat + 4],
                     (double)obs[mat + 5]);
@@ -467,6 +468,212 @@ static int test_abi_fixes(const char *scen)
     if (!fail)
         printf("PASS abi_fixes aim_table furnace_slot=%d ore_bar_totals critic_bits=20\n",
                furnace_slot);
+    return fail;
+}
+
+static int tpa_set_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int type)
+{
+    tr_world_t *w = &sim->ck->world;
+    size_t id;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (type < 0) {
+        w->state[id].bits &= (uint8_t)~TR_STATE_ACTIVE;
+    } else {
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)type;
+    }
+    return 1;
+}
+
+static int tpa_count(const tr_tick_player_t *p, int32_t type)
+{
+    int i;
+    int n = 0;
+    for (i = 0; i < 58; i++) {
+        if (p->inventory[i].type == type && p->inventory[i].stack > 0)
+            n += p->inventory[i].stack;
+    }
+    return n;
+}
+
+/* Explored-map memory (in-view only, dropped when the tile goes), the stall
+ * clock, the armor recipe slot with equip-on-craft, the boss summon slot and
+ * Life Crystal use. Tiles and items are set by hand (test setup only). */
+static int test_mem_stall_armor(const char *scen)
+{
+    void *mem = malloc(TPA_ARENA);
+    tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_prog_state_t st;
+    float obs[TR_PROG_OBS];
+    int32_t act[TR_PROG_ACT] = {0, 0, 0, 0, 0, 0};
+    char err[512];
+    tr_tick_player_t *p;
+    int32_t tx;
+    int32_t ty;
+    int32_t px;
+    int32_t fy;
+    int fail = 0;
+    int i;
+
+    if (!mem || !sim) {
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    tr_ck_arena_init(&arena, mem, TPA_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    if (tr_tick_checkpoint_load(scen, &arena, &ck, err, sizeof(err)) != TR_CK_OK
+        || tr_tick_sim_load(sim, &ck) != TR_TICK_OK
+        || tr_prog_setup(sim, &ck, &st, 100000) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL test_mem_stall_armor load %s\n", scen);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    p = &sim->players[0];
+    tx = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    ty = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f);
+    px = (int32_t)floorf((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    fy = (int32_t)floorf((p->position.y + (float)p->height) / 16.0f);
+
+    /* Memory: an Anvil 40 tiles away is outside the 15x21 view and never
+     * remembered; a Furnace 3 right / 2 down is remembered, then dropped
+     * once its tile is gone. */
+    tpa_set_tile(sim, tx + 40, ty, 16);
+    tpa_set_tile(sim, tx + 3, ty + 2, 17);
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[TR_PROG_OBS_MEM + 3] != 0.03f || obs[TR_PROG_OBS_MEM + 4] != 0.02f
+        || obs[TR_PROG_OBS_MEM + 5] != 1.0f || obs[TR_PROG_OBS_MEM + 8] != 0.0f
+        || st.mem_valid[TR_PROG_MEM_ANVIL]) {
+        fprintf(stderr, "FAIL memory furnace (%.3f %.3f %.1f) anvil valid %.1f/%d\n",
+                (double)obs[TR_PROG_OBS_MEM + 3], (double)obs[TR_PROG_OBS_MEM + 4],
+                (double)obs[TR_PROG_OBS_MEM + 5], (double)obs[TR_PROG_OBS_MEM + 8],
+                (int)st.mem_valid[TR_PROG_MEM_ANVIL]);
+        fail = 1;
+    }
+    tpa_set_tile(sim, tx + 3, ty + 2, -1);
+    tpa_set_tile(sim, tx + 40, ty, -1);
+    tr_prog_observe_actor(sim, &st, obs);
+    if (st.mem_valid[TR_PROG_MEM_FURNACE] || obs[TR_PROG_OBS_MEM + 5] != 0.0f) {
+        fprintf(stderr, "FAIL memory kept a mined furnace\n");
+        fail = 1;
+    }
+
+    /* Stall clock: 8 ticks without a new milestone end the episode; a new
+     * milestone restarts the window. */
+    tr_prog_set_stall_ticks(&st, 8);
+    (void)tr_prog_reward(sim, &st, 1);
+    st.ticks_since_milestone = 0;
+    for (i = 0; i < 7; i++)
+        (void)tr_prog_reward(sim, &st, 1);
+    if (tr_prog_done(sim, &st)) {
+        fprintf(stderr, "FAIL stall fired after 7 of 8 ticks\n");
+        fail = 1;
+    }
+    (void)tr_prog_reward(sim, &st, 1);
+    if (!tr_prog_done(sim, &st)) {
+        fprintf(stderr, "FAIL stall did not fire after 8 ticks\n");
+        fail = 1;
+    }
+    tr_item_set_defaults(sim, &p->inventory[20], 9); /* Wood */
+    p->inventory[20].stack = 30;
+    (void)tr_prog_reward(sim, &st, 1);
+    if (st.ticks_since_milestone != 0 || tr_prog_done(sim, &st)) {
+        fprintf(stderr, "FAIL new milestone did not restart the stall window\n");
+        fail = 1;
+    }
+    tr_prog_set_stall_ticks(&st, 0);
+
+    /* Armor: a Work Bench in reach and 30 Wood craft a Wood Helmet, which
+     * goes straight onto the empty head slot. */
+    tpa_set_tile(sim, px + 1, fy - 1, 18);
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL armor setup step: %s\n", sim->err);
+        fail = 1;
+    }
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[TR_PROG_OBS_CRAFT_EXT] != 1.0f || obs[TR_PROG_OBS_CRAFT_EXT + 1] != 0.0f) {
+        fprintf(stderr, "FAIL armor/summon craftable bits %.0f %.0f\n",
+                (double)obs[TR_PROG_OBS_CRAFT_EXT], (double)obs[TR_PROG_OBS_CRAFT_EXT + 1]);
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_ARMOR;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL armor craft step: %s\n", sim->err);
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_NONE;
+    (void)tr_prog_reward(sim, &st, 1);
+    if (p->armor_type[0] != 727 || tpa_count(p, 727) != 0 || tpa_count(p, 9) != 10
+        || st.armor_equips != 1 || !(st.milestones & TR_PROG_M_ARMOR_PIECE)) {
+        fprintf(stderr, "FAIL armor head=%d carried=%d wood=%d equips=%d ms=0x%05x\n",
+                (int)p->armor_type[0], tpa_count(p, 727), tpa_count(p, 9),
+                (int)st.armor_equips, (unsigned)st.milestones);
+        fail = 1;
+    }
+    /* The helmet covers the head: with 10 Wood nothing else is craftable. */
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[TR_PROG_OBS_CRAFT_EXT] != 0.0f) {
+        fprintf(stderr, "FAIL armor bit still set with the head covered and 10 wood\n");
+        fail = 1;
+    }
+
+    /* Boss summon: a Demon Altar in reach and 6 Lenses craft a Suspicious
+     * Looking Eye. */
+    tpa_set_tile(sim, px - 1, fy - 1, 26);
+    tr_item_set_defaults(sim, &p->inventory[21], 38); /* Lens */
+    p->inventory[21].stack = 6;
+    act[5] = TR_PROG_CRAFT_SUMMON;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL summon craft step: %s\n", sim->err);
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_NONE;
+    (void)tr_prog_reward(sim, &st, 1);
+    if (tpa_count(p, 43) != 1 || !(st.milestones & TR_PROG_M_BOSS_SUMMON)) {
+        fprintf(stderr, "FAIL summon eye=%d ms=0x%05x\n", tpa_count(p, 43),
+                (unsigned)st.milestones);
+        fail = 1;
+    }
+
+    /* Life Crystal: selected and used, +20 max life. */
+    tr_item_set_defaults(sim, &p->inventory[5], 29);
+    p->inventory[5].stack = 1;
+    act[4] = 5;
+    act[2] = TR_PROG_USE_LEFT;
+    for (i = 0; i < 60 && tpa_count(p, 29) > 0; i++) {
+        if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+            fprintf(stderr, "FAIL life crystal step: %s\n", sim->err);
+            fail = 1;
+            break;
+        }
+        (void)tr_prog_reward(sim, &st, 1);
+    }
+    if (p->stat_life_max != 120 || !(st.milestones & TR_PROG_M_LIFE_CRYSTAL)) {
+        fprintf(stderr, "FAIL life crystal life_max=%d ms=0x%05x\n", (int)p->stat_life_max,
+                (unsigned)st.milestones);
+        fail = 1;
+    }
+    /* The armored, crystal-boosted player keeps ticking cleanly. */
+    act[2] = TR_PROG_USE_NONE;
+    for (i = 0; i < 120 && !fail; i++) {
+        if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+            fprintf(stderr, "FAIL idle step after equip: %s\n", sim->err);
+            fail = 1;
+        }
+    }
+    if (!fail)
+        printf("PASS mem_stall_armor memory=in-view-only stall=8 armor=727 equipped "
+               "summon=43 life_max=%d ms=0x%05x\n", (int)p->stat_life_max,
+               (unsigned)st.milestones);
+    free(mem);
+    free(sim);
     return fail;
 }
 
@@ -512,6 +719,8 @@ int main(int argc, char **argv)
     }
 
     if (test_abi_fixes(base_scen) != 0)
+        return 1;
+    if (test_mem_stall_armor(base_scen) != 0)
         return 1;
     if (run_teacher(base_scen, max_ticks, REQ_BASE, &r_base1) != 0)
         return 1;

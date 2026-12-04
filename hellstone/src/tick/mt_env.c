@@ -42,7 +42,8 @@
 #include "terraria/boss_env.h"
 
 _Static_assert(TR_MT_PROG_OBS == TR_PROG_OBS, "TR_MT_PROG_OBS mismatch");
-_Static_assert(TR_BOSS_OBS == TR_MT_PROG_OBS, "TR_BOSS_OBS mismatch");
+_Static_assert(TR_BOSS_OBS == TR_MT_BOSS_OBS, "TR_BOSS_OBS mismatch");
+_Static_assert((int)TR_BOSS_OBS <= (int)TR_PROG_OBS, "env obs buffers hold TR_PROG_OBS floats");
 _Static_assert(TR_BOSS_CRITIC_OBS == TR_MT_PROG_CRITIC_OBS, "TR_BOSS_CRITIC_OBS mismatch");
 _Static_assert(TR_BOSS_ACT == TR_MT_ACT, "TR_BOSS_ACT mismatch");
 _Static_assert(TR_MT_PROG_CRITIC_OBS == TR_PROG_CRITIC_OBS, "TR_MT_PROG_CRITIC_OBS mismatch");
@@ -647,9 +648,10 @@ static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
                           p->cfg.max_steps * p->cfg.frame_skip) != TR_TICK_OK) {
             atomic_store(&p->failed, 1);
         }
+        tr_prog_set_stall_ticks(&e->prog, p->cfg.stall_steps * p->cfg.frame_skip);
         if (seed != 0)
             tr_rng_stream_seed(&sim->main_rand, seed);
-        tr_prog_observe_actor(sim, e->obs);
+        tr_prog_observe_actor(sim, &e->prog, e->obs);
         tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
         mt_prog_fill_info(sim, &e->prog, e->info, 0.0f, 0, 0, 0);
     } else if (p->cfg.env_mode == TR_MT_MODE_BOSS) {
@@ -711,11 +713,12 @@ static void mt_episode_step(const tr_mt_pool_t *p, mt_env_t *e, const int32_t *a
         }
         e->steps++;
         e->fresh = 0;
-        tr_prog_observe_actor(sim, e->obs);
+        tr_prog_observe_actor(sim, &e->prog, e->obs);
         tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
         e->err = err;
         mt_prog_fill_info(sim, &e->prog, e->info, step_rew, dead, err, e->ticks);
-        if (err || dead || e->steps - e->horizon_base >= p->cfg.max_steps)
+        if (err || dead || e->steps - e->horizon_base >= p->cfg.max_steps
+            || (!err && tr_prog_done(sim, &e->prog)))
             e->done = 1;
         return;
     }
@@ -908,6 +911,8 @@ static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed
          * tr_mt_snapshot_restore_now, which restores the exact state. */
         e->horizon_base = e->steps;
         e->prog.ticks = 0;
+        /* ... and a fresh stall window to unlock the next milestone. */
+        e->prog.ticks_since_milestone = 0;
         e->boss.ticks = 0;
         if (seed != 0 && e->cur.sim)
             tr_rng_stream_seed(&e->cur.sim->main_rand, seed);
@@ -1256,7 +1261,8 @@ static void mt_run(tr_mt_pool_t *p, int g0, int g1, int op, const int32_t *actio
 
 /* ---- public API ------------------------------------------------------ */
 
-/* Progression and boss modes share the 415 actor + 32 critic layout. */
+/* Progression (433 actor) and boss (415 actor) modes share the 32 critic
+ * layout. */
 static int mt_prog_layout(const tr_mt_pool_t *p)
 {
     return p && (p->cfg.env_mode == TR_MT_MODE_PROGRESSION || p->cfg.env_mode == TR_MT_MODE_BOSS);
@@ -1264,7 +1270,11 @@ static int mt_prog_layout(const tr_mt_pool_t *p)
 
 int tr_mt_obs_dim(const tr_mt_pool_t *p)
 {
-    return mt_prog_layout(p) ? TR_PROG_OBS : TR_MT_OBS;
+    if (p && p->cfg.env_mode == TR_MT_MODE_PROGRESSION)
+        return TR_PROG_OBS;
+    if (p && p->cfg.env_mode == TR_MT_MODE_BOSS)
+        return TR_BOSS_OBS;
+    return TR_MT_OBS;
 }
 
 int tr_mt_critic_dim(const tr_mt_pool_t *p)
@@ -1587,6 +1597,10 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
     if (c.env_mode != TR_MT_MODE_COMBAT && c.env_mode != TR_MT_MODE_PROGRESSION
         && c.env_mode != TR_MT_MODE_BOSS) {
         mt_fail("bad env_mode%s", NULL);
+        return NULL;
+    }
+    if (c.stall_steps < 0) {
+        mt_fail("stall_steps must be >= 0%s", NULL);
         return NULL;
     }
     if (c.env_mode == TR_MT_MODE_BOSS) {

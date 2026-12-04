@@ -38,7 +38,7 @@ typedef struct {
 
 _Static_assert(sizeof(lbc_header_t) == 64, "lbc_header_t must be 64 bytes");
 
-static const uint32_t k_prog_act_sizes[8] = {3, 3, 3, 16, 10, 11, 0, 0};
+static const uint32_t k_prog_act_sizes[8] = {3, 3, 3, 16, 10, TR_PROG_CRAFT_COUNT + 1, 0, 0};
 
 static double pr_now_s(void)
 {
@@ -129,21 +129,25 @@ typedef struct {
     pt_teacher_t pt;
     int32_t frame_skip;
     int32_t max_ticks;
+    int32_t stall_ticks;
 } teacher_t;
 
-static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int32_t max_ticks)
+static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int32_t max_ticks,
+                          int32_t stall_ticks)
 {
     /* Variants: random first walk direction and wood target so the policy
      * does not memorize one seed layout. rng NULL = deterministic. */
     int dir = 1;
     int wood_target = 45;
     if (rng) {
+        /* 36..50 wood for the tool chain plus 20 for a Wood Helmet. */
         dir = (pr_rng_next(rng) & 1u) ? 1 : -1;
-        wood_target = 36 + (int)(pr_rng_next(rng) % 15u);
+        wood_target = 56 + (int)(pr_rng_next(rng) % 15u);
     }
     pt_reset(&tc->pt, dir, wood_target);
     tc->frame_skip = frame_skip > 0 ? frame_skip : 1;
     tc->max_ticks = max_ticks;
+    tc->stall_ticks = stall_ticks;
 }
 
 static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
@@ -156,6 +160,7 @@ static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
     v.cy = info[3] * 16.0f;
     v.ticks = (int32_t)info[14];
     v.max_ticks = tc->max_ticks;
+    v.stall_ticks = tc->stall_ticks;
     pt_act(&tc->pt, obs, &v, act);
     if (noise > 0.0f && rng != NULL && pr_rng_f01(rng) < noise) {
         int h = (int)(pr_rng_next(rng) % 6u);
@@ -230,7 +235,7 @@ static int verify_lbc_file(const char *path, uint32_t want_eps, uint64_t *out_fr
 }
 
 static int record_episodes(const char *out_path, const char *const *scenarios, int n_scen,
-                           int n_envs, int n_eps, int max_steps, int frame_skip,
+                           int n_envs, int n_eps, int max_steps, int stall_steps, int frame_skip,
                            uint64_t seed, float noise, int trace_env)
 {
     tr_mt_cfg_t cfg;
@@ -273,6 +278,7 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
     cfg.n_groups = n_envs >= 2 ? 2 : 1;
     cfg.frame_skip = frame_skip;
     cfg.max_steps = max_steps;
+    cfg.stall_steps = stall_steps;
     cfg.seed = seed;
     cfg.env_mode = TR_MT_MODE_PROGRESSION;
 
@@ -315,7 +321,8 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
         return 1;
     }
     for (i = 0; i < n_envs; i++)
-        teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
+        teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip,
+                      stall_steps * frame_skip);
 
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", out_path);
     f = fopen(tmp_path, "wb");
@@ -337,11 +344,12 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
             if (i == trace_env && ep_len[i] % 10 == 0) {
                 const int32_t *a = &acts[i * TR_MT_ACT];
                 printf("TRACE t=%d mode=%d dir=%d pos=(%.1f,%.1f) ms=0x%05x act=%d,%d,%d,%d,%d,%d "
-                       "wood=%.0f stone=%.0f ore=%.0f life=%.0f\n",
+                       "wood=%.0f stone=%.0f ore=%.0f life=%.0f depth=%.0f\n",
                        ep_len[i], teachers[i].pt.mode, teachers[i].pt.dir,
                        (double)cur_info[2], (double)cur_info[3], (unsigned)cur_info[1],
                        a[0], a[1], a[2], a[3], a[4], a[5], (double)cur_info[7],
-                       (double)cur_info[8], (double)cur_info[9], (double)cur_info[4]);
+                       (double)cur_info[8], (double)cur_info[9], (double)cur_info[4],
+                       (double)(obs[i * TR_MT_PROG_OBS + TR_PROG_OBS_PSTATE + 9] * 100.0f));
                 if (ep_len[i] % 50 == 0) {
                     const float *o = &obs[i * TR_MT_PROG_OBS];
                     int k;
@@ -353,8 +361,11 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                     for (k = 0; k < TR_PROG_MAT_TOTALS; k++)
                         printf(" %d", pt_mat(o, k));
                     printf("  craft");
-                    for (k = 0; k < TR_PROG_CRAFT_COUNT; k++)
-                        printf("%d", o[PT_OBS_CRAFT + k] > 0.5f ? 1 : 0);
+                    for (k = 1; k <= TR_PROG_CRAFT_COUNT; k++)
+                        printf("%d", pt_craftable(o, k));
+                    printf("  mem");
+                    for (k = 0; k < TR_PROG_MEM_FEAT; k++)
+                        printf(" %.2f", (double)o[TR_PROG_OBS_MEM + k]);
                     printf("\n");
                     print_grid(o);
                 }
@@ -403,7 +414,8 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 }
                 ep_len[i] = 0;
                 ep_rew[i] = 0.0;
-                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
+                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip,
+                              stall_steps * frame_skip);
                 continue;
             }
             ep_rew[i] += (double)info[i * TR_MT_INFO + 0];
@@ -429,7 +441,8 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 done_eps++;
                 ep_len[i] = 0;
                 ep_rew[i] = 0.0;
-                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip);
+                teacher_reset(&teachers[i], &rng, frame_skip, max_steps * frame_skip,
+                              stall_steps * frame_skip);
             }
         }
         if (rc != 0)
@@ -578,7 +591,7 @@ static int run_self_test(const char *const *scenarios, int n_scen)
         return 1;
     }
     for (i = 0; i < ST_ENVS; i++)
-        teacher_reset(&teachers[i], NULL, ST_FS, (ST_STEPS + 50) * ST_FS);
+        teacher_reset(&teachers[i], NULL, ST_FS, (ST_STEPS + 50) * ST_FS, 0);
 
     for (s = 0; s < ST_STEPS; s++) {
         for (i = 0; i < ST_ENVS; i++) {
@@ -652,7 +665,10 @@ static int run_self_test(const char *const *scenarios, int n_scen)
         if (eseed != 0)
             tr_rng_stream_seed(&sim->main_rand, eseed);
         /* Observe exactly when mt_env does (episode start, after every
-         * step): the critic's nearest-tile cache depends on that cadence. */
+         * step): the critic's nearest-tile cache and the actor's
+         * explored-map memory depend on that cadence. */
+        tr_prog_set_stall_ticks(&pst, 0);
+        tr_prog_observe_actor(sim, &pst, s_obs);
         tr_prog_observe_critic(sim, &pst, s_cobs);
 
         for (s = 0; s < ST_STEPS; s++) {
@@ -672,9 +688,9 @@ static int run_self_test(const char *const *scenarios, int n_scen)
                 }
                 (void)tr_prog_reward(sim, &pst, 1);
             }
+            tr_prog_observe_actor(sim, &pst, s_obs);
             tr_prog_observe_critic(sim, &pst, s_cobs);
         }
-        tr_prog_observe_actor(sim, s_obs);
 
         if (memcmp(s_obs, &obs[i * TR_MT_PROG_OBS], sizeof(s_obs)) != 0) {
             fprintf(stderr, "FAIL parity obs mismatch env %d\n", i);
@@ -712,7 +728,7 @@ static int run_self_test(const char *const *scenarios, int n_scen)
     free(action_log);
 
     /* Verify .lbc recording & header/frame counts. */
-    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 4, 7, 0.05f, -1) != 0) {
+    if (record_episodes("/tmp/h6_selftest.lbc", scenarios, n_scen, 4, 4, 25, 0, 4, 7, 0.05f, -1) != 0) {
         remove("/tmp/h6_selftest.lbc");
         return 1;
     }
@@ -784,14 +800,14 @@ static int run_skip_light_ab(const char *const *scenarios, int n_scen, int ab_st
             return 1;
         }
         for (i = 0; i < AB_ENVS; i++)
-            teacher_reset(&teachers[k][i], &info[k][i * TR_MT_INFO]);
+            teacher_reset(&teachers[k][i], NULL, AB_FS, (ab_steps + 8) * AB_FS, 0);
     }
     for (s = 0; s < ab_steps; s++) {
         for (k = 0; k < 2; k++) {
             double t0 = pr_now_s();
             for (i = 0; i < AB_ENVS; i++)
                 teacher_act(&teachers[k][i], &obs[k][i * TR_MT_PROG_OBS],
-                            &info[k][i * TR_MT_INFO], AB_FS, 0.0f, NULL,
+                            &info[k][i * TR_MT_INFO], 0.0f, NULL,
                             &acts[k][i * TR_MT_ACT]);
             for (g = 0; g < AB_GROUPS; g++) {
                 int gs = tr_mt_group_start(pool[k], g);
@@ -884,6 +900,7 @@ int main(int argc, char **argv)
     int n_envs = 16;
     int n_eps = 16;
     int max_steps = 3000;
+    int stall_steps = 0;
     int frame_skip = 4;
     uint64_t seed = 1;
     float noise = 0.05f;
@@ -906,6 +923,8 @@ int main(int argc, char **argv)
             n_envs = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
             max_steps = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--stall-steps") == 0 && i + 1 < argc) {
+            stall_steps = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--frame-skip") == 0 && i + 1 < argc) {
             frame_skip = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
@@ -948,10 +967,11 @@ int main(int argc, char **argv)
         fprintf(stderr,
                 "usage: prog_record --self-test | --skip-light-ab STEPS | --out OUT.lbc "
                 "[--episodes N] [--envs N] "
-                "[--max-steps N] [--frame-skip N] [--seed S] [--noise F] "
+                "[--max-steps N] [--stall-steps N] [--frame-skip N] [--seed S] [--noise F] "
                 "[--scenarios-file FILE] [--trace-env K]\n");
         return 2;
     }
-    return record_episodes(out_path, scenarios, n_scen, n_envs, n_eps, max_steps, frame_skip,
+    return record_episodes(out_path, scenarios, n_scen, n_envs, n_eps, max_steps, stall_steps,
+                           frame_skip,
                            seed, noise, trace_env);
 }

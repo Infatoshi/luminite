@@ -2,9 +2,12 @@
  * Legal Terraria Progression RL ABI:
  *   - 100% legal discrete+aim action space (TR_PROG_ACT = 6), zero teleports,
  *     zero auto-aim, zero item injection, real Recipe.FindRecipes + CraftItem.
- *   - Legal actor observation (TR_PROG_OBS): 15x21 material-encoded tile grid
- *     at [0..314], player state, 6 local NPCs, 6 local dropped items, 10 hotbar
- *     slots, key material totals, and 10-bit craftable-recipe mask.
+ *   - Legal actor observation (TR_PROG_OBS = 433): 15x21 material-encoded tile
+ *     grid at [0..314], player state, 6 local NPCs, 6 local dropped items, 10
+ *     hotbar slots, key material totals, the craftable mask of recipes 1..10
+ *     at [405..414], the explored-map memory at [415..430] and the craftable
+ *     mask of recipes 11..12 at [431..432]. [0..414] keeps the 415-float
+ *     layout of the boss env (TR_BOSS_OBS) and of earlier progression data.
  *   - Separate privileged critic observation (TR_PROG_CRITIC_OBS = 32) for
  *     asymmetric actor-critic training.
  *   - One-time milestone tracker and shaped reward (tr_prog_reward).
@@ -22,14 +25,32 @@
  * floor. See TR_PROG_AIM_DX/DY in prog_env.c and tr_prog_aim_offset().
  *
  * Hotbar category (obs, 10 x 2): 0.1 weapon, 0.2 pickaxe, 0.3 axe, 0.4 wood,
- * 0.5 stone, 0.6 dirt, 0.7 torch, 0.8 work bench, 0.9 furnace, 0.95 anvil,
- * 1.0 other. Stations and tools that land in the backpack (crafted with a
+ * 0.45 armor piece, 0.5 stone, 0.55 boss summon, 0.6 dirt, 0.65 life crystal,
+ * 0.7 torch, 0.8 work bench, 0.9 furnace, 0.95 anvil, 1.0 other. Stations and tools that land in the backpack (crafted with a
  * full hotbar, or picked back up) are swapped onto hotbar slots 3..9.
+ *
+ * Explored-map memory (obs[415..430]): the nearest tile of each kind that has
+ * been inside the actor's own 15x21 grid this episode (no fog-of-war
+ * reveal; updated in the same grid pass, so it advances once per
+ * observation). (dx, dy) = clamp((x - tx) / 100, -1, 1) from the grid
+ * center tile (tx, ty):
+ *   [415..417] work bench (dx, dy, valid)   [418..420] furnace (dx, dy, valid)
+ *   [421..423] anvil (dx, dy, valid)        [424..426] metal ore (dx, dy, valid)
+ *   [427..428] stone (dx, dy)               [429..430] chest / life crystal /
+ *                                                      demon altar (dx, dy)
+ * Invalid slots read 0. A remembered tile that is no longer of its kind
+ * (mined, picked up) is dropped.
  *
  * Critic layout (32): [0..5] tree/stone/ore (dx, dy)/100 (0,0 = none),
  * [6] work bench dist/100 (1.5 none), [7] furnace dist/100 (1.5 none),
- * [8] hostiles/10, [9] time left, [10] life, [11] milestones/20,
+ * [8] hostiles/10, [9] time left (the sooner of max_ticks and the stall
+ * deadline when stall_ticks > 0), [10] life, [11] milestones/20,
  * [12..31] the 20 milestone bits.
+ *
+ * Stall horizon: with stall_ticks > 0, tr_prog_done reports the episode over
+ * once ticks_since_milestone (ticks since the last new milestone bit, or
+ * since the episode start) reaches stall_ticks. It only ends episodes; the
+ * simulation is untouched.
  */
 #ifndef TERRARIA_PROG_ENV_H
 #define TERRARIA_PROG_ENV_H
@@ -56,14 +77,20 @@ enum {
     TR_PROG_HOTBAR = 10,
     TR_PROG_HOTBAR_FEAT = 2,
     TR_PROG_MAT_TOTALS = 9,
-    TR_PROG_CRAFT_COUNT = 10,
-    TR_PROG_OBS = TR_PROG_GRID_CELLS
-        + TR_PROG_PLAYER_STATE
-        + TR_PROG_NPCS * TR_PROG_NPC_FEAT
-        + TR_PROG_ITEMS * TR_PROG_ITEM_FEAT
-        + TR_PROG_HOTBAR * TR_PROG_HOTBAR_FEAT
-        + TR_PROG_MAT_TOTALS
-        + TR_PROG_CRAFT_COUNT, /* 415 */
+    TR_PROG_CRAFT_COUNT = 12,
+    TR_PROG_CRAFT_BASE = 10,       /* recipes 1..10 masked at TR_PROG_OBS_CRAFT */
+    TR_PROG_MEM_SLOTS = 6,
+    TR_PROG_MEM_FEAT = 16,
+    TR_PROG_OBS_PSTATE = TR_PROG_GRID_CELLS,                                     /* 315 */
+    TR_PROG_OBS_NPC = TR_PROG_OBS_PSTATE + TR_PROG_PLAYER_STATE,                 /* 328 */
+    TR_PROG_OBS_ITEM = TR_PROG_OBS_NPC + TR_PROG_NPCS * TR_PROG_NPC_FEAT,        /* 358 */
+    TR_PROG_OBS_HOTBAR = TR_PROG_OBS_ITEM + TR_PROG_ITEMS * TR_PROG_ITEM_FEAT,   /* 376 */
+    TR_PROG_OBS_MAT = TR_PROG_OBS_HOTBAR + TR_PROG_HOTBAR * TR_PROG_HOTBAR_FEAT, /* 396 */
+    TR_PROG_OBS_CRAFT = TR_PROG_OBS_MAT + TR_PROG_MAT_TOTALS,                    /* 405 */
+    TR_PROG_OBS_MEM = TR_PROG_OBS_CRAFT + TR_PROG_CRAFT_BASE,                    /* 415 */
+    TR_PROG_OBS_CRAFT_EXT = TR_PROG_OBS_MEM + TR_PROG_MEM_FEAT,                  /* 431 */
+    TR_PROG_OBS = TR_PROG_OBS_CRAFT_EXT
+        + (TR_PROG_CRAFT_COUNT - TR_PROG_CRAFT_BASE),                            /* 433 */
     TR_PROG_CRITIC_OBS = 32,
     TR_PROG_AIM_COUNT = 16,
     TR_PROG_NEAR_KINDS = 5
@@ -115,7 +142,21 @@ enum {
     TR_PROG_CRAFT_PLATFORM = 7,    /* Item 94 */
     TR_PROG_CRAFT_METAL_BAR = 8,   /* Any pre-hardmode smeltable bar */
     TR_PROG_CRAFT_ANVIL = 9,       /* Iron Anvil 35 / Lead Anvil 716 */
-    TR_PROG_CRAFT_METAL_PICK = 10  /* Iron/Lead/Silver/Tungsten/Gold/Platinum Pick */
+    TR_PROG_CRAFT_METAL_PICK = 10, /* Iron/Lead/Silver/Tungsten/Gold/Platinum Pick */
+    TR_PROG_CRAFT_ARMOR = 11,      /* Wood, then metal armor, for an uncovered
+                                      head/body/legs slot; equipped on craft */
+    TR_PROG_CRAFT_SUMMON = 12      /* Slime Crown 560 / Suspicious Looking Eye 43 /
+                                      Worm Food 70 / Bloody Spine 1331 */
+};
+
+/* Explored-map memory slots (tr_prog_state_t mem_*). */
+enum {
+    TR_PROG_MEM_BENCH = 0,
+    TR_PROG_MEM_FURNACE = 1,
+    TR_PROG_MEM_ANVIL = 2,
+    TR_PROG_MEM_ORE = 3,
+    TR_PROG_MEM_STONE = 4,
+    TR_PROG_MEM_SPECIAL = 5
 };
 
 /* 20 one-time progression milestones per episode (never double-counted). */
@@ -180,6 +221,16 @@ typedef struct {
     int32_t near_y[TR_PROG_NEAR_KINDS];
     /* Crafted station/tool swaps from backpack into hotbar 3..9. */
     int32_t hotbar_swaps;
+    /* Crafted armor pieces moved into an empty armor slot. */
+    int32_t armor_equips;
+    /* Stall horizon (0 = off) and ticks since the last new milestone bit. */
+    int32_t stall_ticks;
+    int32_t ticks_since_milestone;
+    /* Explored-map memory, indexed by TR_PROG_MEM_*: absolute tile of the
+     * nearest remembered tile of each kind, valid 0/1. */
+    int32_t mem_x[TR_PROG_MEM_SLOTS];
+    int32_t mem_y[TR_PROG_MEM_SLOTS];
+    int32_t mem_valid[TR_PROG_MEM_SLOTS];
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */
@@ -190,8 +241,19 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
 int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
                  const int32_t act[TR_PROG_ACT]);
 
-/* Write 100% legal actor observation (TR_PROG_OBS floats). */
-void tr_prog_observe_actor(const tr_tick_sim_t *sim, float obs[TR_PROG_OBS]);
+/* Write 100% legal actor observation (TR_PROG_OBS floats) and advance the
+ * explored-map memory in st from the same 15x21 grid pass. Call it exactly
+ * once per observation (episode start and after every env step): the
+ * memory depends on that cadence. */
+void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
+                           float obs[TR_PROG_OBS]);
+
+/* Stall horizon in ticks (0 = off). Call after tr_prog_setup. */
+void tr_prog_set_stall_ticks(tr_prog_state_t *st, int32_t stall_ticks);
+
+/* 1 when the episode is over by the progression rules: the player died or
+ * the stall horizon ran out. max_ticks / max_steps stay with the caller. */
+int tr_prog_done(const tr_tick_sim_t *sim, const tr_prog_state_t *st);
 
 /* Write privileged critic observation (TR_PROG_CRITIC_OBS floats). */
 void tr_prog_observe_critic(const tr_tick_sim_t *sim,

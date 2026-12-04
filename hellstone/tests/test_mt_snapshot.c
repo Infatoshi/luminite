@@ -597,6 +597,83 @@ static int test_cross_scenario(const char *scen0, const char *scen1)
     return 0;
 }
 
+/* Idle steps of env 0 until its episode ends (stall horizon), -1 on error. */
+static int stall_steps_to_done(tr_mt_pool_t *p, int limit, float *obs, float *info)
+{
+    int32_t act[2 * TR_MT_ACT];
+    int32_t done[2] = {0, 0}, err[2] = {0, 0}, steps[2] = {0, 0};
+    int n;
+    memset(act, 0, sizeof(act));
+    for (n = 1; n <= limit; n++) {
+        if (tr_mt_step_range(p, 0, 2, act, NULL, obs, info, done, err, steps) != 0 || err[0])
+            return -1;
+        if (done[0])
+            return n;
+    }
+    return 0;
+}
+
+/* stall_steps: an idle t=0 episode ends after exactly stall_steps steps, and
+ * an armed Go-Explore restore of a cell captured late in its stall window
+ * gets a full fresh window (not the remaining few steps). */
+static int test_stall_restore(const char *scen)
+{
+    enum { STALL = 10, CAPTURE_AT = 6 };
+    tr_mt_cfg_t cfg;
+    tr_mt_cfg_default(&cfg);
+    cfg.scenarios = &scen;
+    cfg.n_scenarios = 1;
+    cfg.n_envs = 2;
+    cfg.n_groups = 1;
+    cfg.n_threads = 2;
+    cfg.frame_skip = 4;
+    cfg.max_steps = 1000;
+    cfg.stall_steps = STALL;
+    cfg.client = 1;
+    cfg.env_mode = TR_MT_MODE_PROGRESSION;
+    cfg.passthrough_reset = 0;
+    cfg.prestage = 1;
+    cfg.liquid_radius = 200;
+    cfg.skip_dust = 1;
+    cfg.skip_dirty = 1;
+
+    tr_mt_pool_t *p = tr_mt_create(&cfg);
+    if (!p) {
+        fprintf(stderr, "FAIL stall create: %s\n", tr_mt_last_error());
+        return 1;
+    }
+    if (tr_mt_obs_dim(p) != TR_MT_PROG_OBS) {
+        fprintf(stderr, "FAIL stall obs_dim %d\n", tr_mt_obs_dim(p));
+        tr_mt_destroy(p);
+        return 1;
+    }
+    float *obs = (float *)calloc((size_t)(2 * TR_MT_PROG_OBS), sizeof(float));
+    float *info = (float *)calloc((size_t)(2 * TR_MT_INFO), sizeof(float));
+    int fail = 0;
+    tr_mt_reset_all(p, obs, info);
+
+    int first = stall_steps_to_done(p, 100, obs, info);
+    int pre = stall_steps_to_done(p, CAPTURE_AT, obs, info);
+    tr_mt_snap_t *snap = pre == 0 ? tr_mt_snapshot_capture(p, 0) : NULL;
+    if (snap)
+        tr_mt_snapshot_arm(p, 0, snap);
+    int rest = stall_steps_to_done(p, 100, obs, info);
+    int restored = stall_steps_to_done(p, 100, obs, info);
+    if (first != STALL || pre != 0 || !snap || rest != STALL - CAPTURE_AT || restored != STALL) {
+        fprintf(stderr, "FAIL stall_restore first=%d pre=%d snap=%d rest=%d restored=%d (want %d 0 1 %d %d)\n",
+                first, pre, snap != NULL, rest, restored, STALL, STALL - CAPTURE_AT, STALL);
+        fail = 1;
+    } else {
+        printf("PASS stall_restore stall=%d t0_done_at=%d restored_window=%d (captured at step %d)\n",
+               STALL, first, restored, CAPTURE_AT);
+    }
+    tr_mt_snapshot_free(snap);
+    tr_mt_destroy(p);
+    free(obs);
+    free(info);
+    return fail;
+}
+
 int main(int argc, char **argv)
 {
     const char *base_v2 = argc > 1 ? argv[1] : pick_base_v2();
@@ -608,6 +685,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    fail |= test_stall_restore(base_v2);
     fail |= test_capture_restore_parity(base_v2, TR_MT_MODE_COMBAT, 1);
     fail |= test_capture_restore_parity(base_v2, TR_MT_MODE_COMBAT, 0);
     fail |= test_capture_restore_parity(base_v2, TR_MT_MODE_PROGRESSION, 1);
