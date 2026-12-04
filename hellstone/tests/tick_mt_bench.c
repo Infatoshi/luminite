@@ -110,6 +110,7 @@ static char g_lib_path[4096];
 static int32_t g_liquid_radius = 0;
 static int32_t g_skip_dust = 0;
 static int32_t g_skip_dirty = 0;
+static int32_t g_skip_light = 0;
 static int32_t g_eval_mode = 0;
 static int32_t g_env_mode = 0;
 
@@ -350,6 +351,7 @@ static void mb_episode_start(tr_tick_sim_t *sim, mb_ep_t *ep, int32_t seed)
     sim->rl_liquid_radius = g_liquid_radius;
     sim->rl_skip_dust = g_skip_dust ? 1 : 0;
     sim->rl_skip_dirty = g_skip_dirty ? 1 : 0;
+    sim->rl_skip_light = g_skip_light ? 1 : 0;
     if (sim->ck)
         sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     if (seed != 0)
@@ -1288,6 +1290,15 @@ static int mb_mt_parity(const mb_cfg_t *cfg)
         mt.tr_mt_destroy(p);
     }
     printf("PASS holdout_guard eval_mode=0 refused s10001 and holdout; eval_mode=1 accepted\n");
+    scens[0] = g_input;
+    c.eval_mode = 1;
+    c.skip_light = 1;
+    c.scenarios = scens;
+    if (mt.tr_mt_create(&c) != NULL) {
+        fprintf(stderr, "FAIL eval guard accepted skip_light=1 in eval_mode=1\n");
+        return 1;
+    }
+    printf("PASS eval_guard eval_mode=1 refused skip_light=1: %s\n", mt.tr_mt_last_error());
 
     /* 2. Multi-seed 16/16 bit-exact parallel-vs-serial parity */
     scens[0] = g_input;
@@ -1328,6 +1339,7 @@ static int mb_mt_parity(const mb_cfg_t *cfg)
     c.liquid_radius = g_liquid_radius;
     c.skip_dust = g_skip_dust;
     c.skip_dirty = g_skip_dirty;
+    c.skip_light = g_skip_light;
     c.seed = 777;
     c.prestage = 1;
     p = mt.tr_mt_create(&c);
@@ -1353,6 +1365,7 @@ static int mb_mt_parity(const mb_cfg_t *cfg)
     c.liquid_radius = g_liquid_radius;
     c.skip_dust = g_skip_dust;
     c.skip_dirty = g_skip_dirty;
+    c.skip_light = g_skip_light;
     c.seed = 777;
     c.prestage = 0;
     tr_mt_pool_t *ps = mt.tr_mt_create(&c);
@@ -1464,6 +1477,7 @@ static int mb_overlap(const mb_cfg_t *cfg)
     c.liquid_radius = g_liquid_radius;
     c.skip_dust = g_skip_dust;
     c.skip_dirty = g_skip_dirty;
+    c.skip_light = g_skip_light;
     c.seed = 123;
     c.prestage = 1;
 
@@ -1648,6 +1662,8 @@ static int mb_parse(mb_cfg_t *c, int argc, char **argv)
             g_skip_dust = (int32_t)atoi(v);
         else if (strcmp(k, "--skip-dirty") == 0)
             g_skip_dirty = (int32_t)atoi(v);
+        else if (strcmp(k, "--skip-light") == 0)
+            g_skip_light = (int32_t)atoi(v);
         else if (strcmp(k, "--eval-mode") == 0)
             g_eval_mode = (int32_t)atoi(v);
         else if (strcmp(k, "--env-mode") == 0)
@@ -1663,7 +1679,9 @@ static int mb_parse(mb_cfg_t *c, int argc, char **argv)
         fprintf(stderr, "usage: tick_mt_bench --mode parity|bench|memory [--input CK] "
                         "[--worlds N] [--ticks T] [--envs E] [--seconds S] [--warmup W] "
                         "[--frame-skip K] [--max-steps M] [--tile-updates 0|1] [--arena 0|1] "
-                        "[--client 0|1] [--player-full 0|1]\n");
+                        "[--client 0|1] [--player-full 0|1] [--liquid-radius R] "
+                        "[--skip-dust 0|1] [--skip-dirty 0|1] [--skip-light 0|1] "
+                        "[--eval-mode 0|1] [--env-mode 0|1]\n");
         return 2;
     }
     return 0;

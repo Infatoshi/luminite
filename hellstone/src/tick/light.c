@@ -663,7 +663,7 @@ int tr_light_blur_present(tr_tick_sim_t *sim)
 static int push_light(tr_tick_sim_t *sim, int32_t i, int32_t j, float r, float g, float b)
 {
     tr_light_t *L = &sim->light;
-    if (!sim->client.on)
+    if (!sim->client.on || sim->rl_skip_light)
         return TR_TICK_OK;
     if (L->per_frame_count >= TR_LIGHT_CAP_PER_FRAME)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -761,6 +761,8 @@ tr_light_vec3_t tr_light_get_color(const tr_tick_sim_t *sim, int32_t x, int32_t 
     const tr_light_t *L = &sim->light;
     const tr_client_rect_t a = sim->client.active_area;
     lt_vec3 z = { 0.f, 0.f, 0.f };
+    if (sim->rl_skip_light)
+        return z; /* RL fast path: no light map, reads as on dedServ. */
     if (!(x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h))
         return z;
     if (L->maps[L->active].blur_pending)

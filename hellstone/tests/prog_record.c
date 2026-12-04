@@ -946,6 +946,126 @@ static int run_self_test(const char *const *scenarios, int n_scen)
     return 0;
 }
 
+/* ---- skip-light A/B: the teacher on two RL fast-path pools ------------- */
+
+/* Both pools run liquid_radius 200, skip_dust 1, skip_dirty 1; pool B adds
+ * skip_light 1. Each pool's teacher acts on its own observations, so any
+ * gameplay effect of the skipped presentation passes shows as a diverging
+ * observation, critic observation, info row or milestone mask. */
+static int run_skip_light_ab(const char *const *scenarios, int n_scen, int ab_steps)
+{
+    enum { AB_ENVS = 16, AB_FS = 4, AB_GROUPS = 2 };
+    tr_mt_pool_t *pool[2];
+    float *obs[2], *critic[2], *info[2];
+    int32_t *acts[2], *done[2], *err[2], *steps[2];
+    teacher_t *teachers[2];
+    uint32_t ms_or[2] = { 0, 0 };
+    uint32_t env_ms[2][AB_ENVS];
+    int first_div = -1;
+    int k, s, i, g;
+    int errs = 0;
+    double wall[2] = { 0.0, 0.0 };
+
+    memset(env_ms, 0, sizeof(env_ms));
+    for (k = 0; k < 2; k++) {
+        tr_mt_cfg_t cfg;
+        tr_mt_cfg_default(&cfg);
+        cfg.scenarios = scenarios;
+        cfg.n_scenarios = n_scen;
+        cfg.n_envs = AB_ENVS;
+        cfg.n_groups = AB_GROUPS;
+        cfg.frame_skip = AB_FS;
+        cfg.max_steps = ab_steps + 50;
+        cfg.seed = 12345ULL;
+        cfg.env_mode = TR_MT_MODE_PROGRESSION;
+        cfg.liquid_radius = 200;
+        cfg.skip_dust = 1;
+        cfg.skip_dirty = 1;
+        cfg.skip_light = k;
+        pool[k] = tr_mt_create(&cfg);
+        if (!pool[k]) {
+            fprintf(stderr, "FAIL skip-light-ab tr_mt_create skip_light=%d: %s\n", k,
+                    tr_mt_last_error());
+            return 1;
+        }
+        obs[k] = (float *)calloc((size_t)AB_ENVS * TR_MT_PROG_OBS, sizeof(float));
+        critic[k] = (float *)calloc((size_t)AB_ENVS * TR_MT_PROG_CRITIC_OBS, sizeof(float));
+        info[k] = (float *)calloc((size_t)AB_ENVS * TR_MT_INFO, sizeof(float));
+        acts[k] = (int32_t *)calloc((size_t)AB_ENVS * TR_MT_ACT, sizeof(int32_t));
+        done[k] = (int32_t *)calloc((size_t)AB_ENVS, sizeof(int32_t));
+        err[k] = (int32_t *)calloc((size_t)AB_ENVS, sizeof(int32_t));
+        steps[k] = (int32_t *)calloc((size_t)AB_ENVS, sizeof(int32_t));
+        teachers[k] = (teacher_t *)calloc((size_t)AB_ENVS, sizeof(teacher_t));
+        if (tr_mt_reset_all_ex(pool[k], obs[k], critic[k], info[k]) != 0) {
+            fprintf(stderr, "FAIL skip-light-ab reset_all_ex\n");
+            return 1;
+        }
+        for (i = 0; i < AB_ENVS; i++)
+            teacher_reset(&teachers[k][i], &info[k][i * TR_MT_INFO]);
+    }
+    for (s = 0; s < ab_steps; s++) {
+        for (k = 0; k < 2; k++) {
+            double t0 = pr_now_s();
+            for (i = 0; i < AB_ENVS; i++)
+                teacher_act(&teachers[k][i], &obs[k][i * TR_MT_PROG_OBS],
+                            &info[k][i * TR_MT_INFO], AB_FS, 0.0f, NULL,
+                            &acts[k][i * TR_MT_ACT]);
+            for (g = 0; g < AB_GROUPS; g++) {
+                int gs = tr_mt_group_start(pool[k], g);
+                int ge = g + 1 < AB_GROUPS ? tr_mt_group_start(pool[k], g + 1) : AB_ENVS;
+                if (tr_mt_submit_range(pool[k], g, gs, ge - gs, acts[k], NULL) != 0) {
+                    fprintf(stderr, "FAIL skip-light-ab submit_range\n");
+                    return 1;
+                }
+            }
+            for (g = 0; g < AB_GROUPS; g++) {
+                if (tr_mt_wait_group_ex(pool[k], g, obs[k], critic[k], info[k], done[k], err[k],
+                                        steps[k]) != 0) {
+                    fprintf(stderr, "FAIL skip-light-ab wait_group_ex\n");
+                    return 1;
+                }
+            }
+            wall[k] += pr_now_s() - t0;
+            for (i = 0; i < AB_ENVS; i++) {
+                uint32_t ms = (uint32_t)info[k][i * TR_MT_INFO + 1];
+                if (err[k][i] != 0)
+                    errs++;
+                ms_or[k] |= ms;
+                env_ms[k][i] |= ms;
+            }
+        }
+        if (first_div < 0
+            && (memcmp(obs[0], obs[1], (size_t)AB_ENVS * TR_MT_PROG_OBS * sizeof(float)) != 0
+                || memcmp(critic[0], critic[1],
+                          (size_t)AB_ENVS * TR_MT_PROG_CRITIC_OBS * sizeof(float)) != 0
+                || memcmp(info[0], info[1], (size_t)AB_ENVS * TR_MT_INFO * sizeof(float)) != 0
+                || memcmp(acts[0], acts[1], (size_t)AB_ENVS * TR_MT_ACT * sizeof(int32_t)) != 0))
+            first_div = s;
+    }
+    for (i = 0; i < AB_ENVS; i++)
+        printf("AB env=%2d scen=%d ms_light0=0x%03x ms_light1=0x%03x %s\n", i, i % n_scen,
+               (unsigned)env_ms[0][i], (unsigned)env_ms[1][i],
+               env_ms[0][i] == env_ms[1][i] ? "same" : "DIFF");
+    for (k = 0; k < 2; k++) {
+        tr_mt_destroy(pool[k]);
+        free(obs[k]);
+        free(critic[k]);
+        free(info[k]);
+        free(acts[k]);
+        free(done[k]);
+        free(err[k]);
+        free(steps[k]);
+        free(teachers[k]);
+    }
+    printf("%s skip-light-ab: %d envs x %d steps (frame_skip %d, liquid_radius 200, skip_dust 1, "
+           "skip_dirty 1) ms_light0=0x%03x ms_light1=0x%03x first_divergence=%d errs=%d "
+           "wall_s light0=%.2f light1=%.2f\n",
+           (memcmp(env_ms[0], env_ms[1], sizeof(env_ms[0])) == 0 && errs == 0) ? "PASS" : "FAIL",
+           AB_ENVS, ab_steps, AB_FS, (unsigned)ms_or[0], (unsigned)ms_or[1], first_div, errs,
+           wall[0], wall[1]);
+    return (memcmp(env_ms[0], env_ms[1], sizeof(env_ms[0])) == 0 && errs == 0) ? 0 : 1;
+}
+
 static int load_scenarios_file(const char *path, char bufs[][4096], const char *ptrs[], int max_n)
 {
     FILE *f = fopen(path, "r");
@@ -977,6 +1097,7 @@ int main(int argc, char **argv)
     const char *scen_file = NULL;
     const char *out_path = NULL;
     int self_test = 0;
+    int ab_steps = 0;
     int n_envs = 16;
     int n_eps = 16;
     int max_steps = 3000;
@@ -991,6 +1112,8 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--self-test") == 0) {
             self_test = 1;
+        } else if (strcmp(argv[i], "--skip-light-ab") == 0 && i + 1 < argc) {
+            ab_steps = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
             out_path = argv[++i];
         } else if (strcmp(argv[i], "--episodes") == 0 && i + 1 < argc) {
@@ -1032,10 +1155,13 @@ int main(int argc, char **argv)
 
     if (self_test)
         return run_self_test(scenarios, n_scen);
+    if (ab_steps > 0)
+        return run_skip_light_ab(scenarios, n_scen, ab_steps);
 
     if (!out_path) {
         fprintf(stderr,
-                "usage: prog_record --self-test | --out OUT.lbc [--episodes N] [--envs N] "
+                "usage: prog_record --self-test | --skip-light-ab STEPS | --out OUT.lbc "
+                "[--episodes N] [--envs N] "
                 "[--max-steps N] [--frame-skip N] [--seed S] [--noise F] "
                 "[--scenarios-file FILE]\n");
         return 2;

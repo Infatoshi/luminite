@@ -218,6 +218,7 @@ static size_t g_off_ck;
 static size_t g_off_arena;
 static int g_env_mode;
 static int32_t g_prog_max_ticks;
+static int32_t g_skip_light; /* the creating pool's cfg.skip_light, set at image load */
 static char g_mt_err[8192];
 
 static const mt_image_t *mt_bank_img(const tr_mt_pool_t *p, int32_t slot)
@@ -329,6 +330,7 @@ static int mt_load_at(const char *input, uint8_t *base, size_t *end, double *sec
     tr_ck_arena_init(&h->arena, base + g_off_arena, MT_REG - g_off_arena);
     tr_tick_checkpoint_init(ck);
     tr_tick_sim_init(sim);
+    sim->rl_skip_light = g_skip_light ? 1 : 0;
     sim->pool_arena = &h->arena;
     err[0] = 0;
     rc = tr_tick_checkpoint_load(input, &h->arena, ck, err, sizeof(err));
@@ -574,6 +576,7 @@ static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
     sim->rl_liquid_radius = p->cfg.liquid_radius;
     sim->rl_skip_dust = p->cfg.skip_dust ? 1 : 0;
     sim->rl_skip_dirty = p->cfg.skip_dirty ? 1 : 0;
+    sim->rl_skip_light = p->cfg.skip_light ? 1 : 0;
     if (sim->ck)
         sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     if (p->cfg.env_mode == TR_MT_MODE_PROGRESSION) {
@@ -756,6 +759,7 @@ static int mt_restore_snap_into_env(tr_mt_pool_t *p, mt_env_t *e, const tr_mt_sn
     sim->rl_liquid_radius = p->cfg.liquid_radius;
     sim->rl_skip_dust = p->cfg.skip_dust ? 1 : 0;
     sim->rl_skip_dirty = p->cfg.skip_dirty ? 1 : 0;
+    sim->rl_skip_light = p->cfg.skip_light ? 1 : 0;
     if (sim->ck)
         sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     e->tr = snap->tr;
@@ -1171,6 +1175,7 @@ void tr_mt_cfg_default(tr_mt_cfg_t *cfg)
     cfg->liquid_radius = 0;
     cfg->skip_dust = 0;
     cfg->skip_dirty = 0;
+    cfg->skip_light = 0;
 }
 
 int tr_mt_group_of(const tr_mt_pool_t *p, int i)
@@ -1297,6 +1302,7 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
     g_player_full = c->player_full;
     g_env_mode = c->env_mode;
     g_prog_max_ticks = c->max_steps * c->frame_skip;
+    g_skip_light = c->skip_light;
 
     for (i = 0; i < n_paths; i++) {
         const char *input = paths[i];
@@ -1451,12 +1457,14 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         mt_fail("bad env_mode%s", NULL);
         return NULL;
     }
-    if (c.eval_mode && (c.liquid_radius != 0 || c.skip_dust != 0 || c.skip_dirty != 0)) {
-        char msg[192];
+    if (c.eval_mode && (c.liquid_radius != 0 || c.skip_dust != 0 || c.skip_dirty != 0
+                        || c.skip_light != 0)) {
+        char msg[224];
         snprintf(msg, sizeof(msg),
                  "EVAL guard: refusing RL fast-path knobs (liquid_radius=%d skip_dust=%d "
-                 "skip_dirty=%d) in eval_mode=1",
-                 (int)c.liquid_radius, (int)c.skip_dust, (int)c.skip_dirty);
+                 "skip_dirty=%d skip_light=%d) in eval_mode=1",
+                 (int)c.liquid_radius, (int)c.skip_dust, (int)c.skip_dirty,
+                 (int)c.skip_light);
         mt_fail("%s", msg);
         return NULL;
     }

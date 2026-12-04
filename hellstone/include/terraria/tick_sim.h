@@ -559,6 +559,12 @@ typedef struct tr_tick_sim {
     int rl_liquid_radius; /* 0 = full exact, >0 = radial tiles around player, <0 = off */
     int rl_skip_dust;     /* 0 = exact dust, 1 = skip dust simulation/spawning */
     int rl_skip_dirty;    /* 0 = exact dirty tracking, 1 = skip tr_tick_mark_tile_dirty */
+    /* 0 = exact client frame; 1 = skip the presentation-only client passes
+     * (light scan/blur/present and its log, per-frame lights, waterfall
+     * find/draw, SkyManager.Update). The camera, SceneMetrics, mouse and
+     * interface state keep running. Lighting.GetColor reads zero, as on
+     * dedServ (gold critter sparkle draws, waterfall dust differ). */
+    int rl_skip_light;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

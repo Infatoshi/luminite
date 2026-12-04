@@ -56,6 +56,7 @@ extern "C" {
 #define TR_MT_MAX_SCENARIOS 64
 #define TR_MT_HAS_FASTPATH 1
 #define TR_MT_HAS_SNAPSHOT 1
+#define TR_MT_HAS_SKIP_LIGHT 1
 
 enum {
     TR_MT_MODE_COMBAT = 0,
@@ -85,6 +86,7 @@ typedef struct {
     int32_t liquid_radius;        /* 0 = full exact, >0 = radial tiles around player, <0 = off */
     int32_t skip_dust;            /* 0 = exact dust, 1 = skip dust in RL mode */
     int32_t skip_dirty;           /* 0 = exact dirty tracking, 1 = skip dirty tile log */
+    int32_t skip_light;           /* 0 = exact client frame, 1 = skip light/waterfall/sky passes */
 } tr_mt_cfg_t;
 
 typedef struct {

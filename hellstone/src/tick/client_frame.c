@@ -1113,6 +1113,8 @@ static int process_area(tr_tick_sim_t *sim, tr_client_rect_t area)
         break;
     case TR_LIGHT_SCAN:
         sim->client.working_area = rect_inflate(area, 28);
+        if (sim->rl_skip_light)
+            break; /* RL fast path: no light map (presentation only). */
         rc = tr_light_scan(sim, sim->client.working_area.x, sim->client.working_area.y,
                            sim->client.working_area.w, sim->client.working_area.h);
         if (rc == TR_TICK_OK)
@@ -1121,6 +1123,15 @@ static int process_area(tr_tick_sim_t *sim, tr_client_rect_t area)
             return rc;
         break;
     default:
+        if (sim->rl_skip_light) {
+            /* RL fast path: drop the per-frame lights, keep the area swap
+             * (export_to_minimap reads the active area). */
+            sim->light.per_frame_count = 0;
+            tmp = sim->client.active_area;
+            sim->client.active_area = sim->client.working_area;
+            sim->client.working_area = tmp;
+            break;
+        }
         /* Blur, then Present swaps the maps and the processed areas
          * (LightingEngine.cs:121-131). */
         rc = tr_light_blur_present(sim);
@@ -1709,8 +1720,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         (void)tr_scene_env_get(sim, &menv);
         tr_client_skies_check_monoliths(sim, menv.active_monolith_type);
     }
-    /* WaterfallManager.FindWaterfalls, Main.cs:53462 (off until strip 0108). */
-    rc = tr_waterfall_find(sim);
+    /* WaterfallManager.FindWaterfalls, Main.cs:53462 (off until strip 0108).
+     * Presentation only (lights, cosmetic-stream dust): skipped on the RL
+     * fast path. */
+    rc = sim->rl_skip_light ? TR_TICK_OK : tr_waterfall_find(sim);
     if (rc != TR_TICK_OK)
         return rc;
     if (g->render_now) {
@@ -1766,7 +1779,7 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     if (rc != TR_TICK_OK)
         return rc;
     /* DoDraw_Waterfalls, Main.cs:54961 (off until strip 0108). */
-    rc = tr_waterfall_draw(sim);
+    rc = sim->rl_skip_light ? TR_TICK_OK : tr_waterfall_draw(sim);
     if (rc != TR_TICK_OK)
         return rc;
     /* Strip 0125: DoDraw's draw-time state writes, Main.cs:53871-53895
@@ -1840,8 +1853,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     /* Strip 0104: a focused client window; DoUpdate copies Game.IsActive to
      * hasFocus (Main.cs:14709). */
     g->has_focus = 1;
-    /* Strip 0107: SkyManager.Instance.Update, Main.cs:14745. */
-    tr_client_skies_update(sim);
+    /* Strip 0107: SkyManager.Instance.Update, Main.cs:14745. The fades only
+     * feed Main.tileColor, which only the light scan reads. */
+    if (!sim->rl_skip_light)
+        tr_client_skies_update(sim);
     /* MoonlordDeathDrama.Update, Main.cs:14750 (strip 0104, critters lane). */
     {
         int drc = tr_moonlord_death_drama_update(sim);
