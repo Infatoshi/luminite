@@ -431,7 +431,9 @@ static int test_arm_and_refcount(const char *scen, int passthrough)
         return 1;
     }
 
-    /* Disarm env 1 and run to next reset (15 steps: 25 -> 40) -> should return to t=0 */
+    /* Disarm env 1 and run to next reset -> should return to t=0. An armed
+     * restore gets a full fresh horizon (max_steps = 40 steps from the
+     * restore: 25 -> 65), so the episode must not end at step 40. */
     if (tr_mt_snapshot_arm(p, 1, NULL) != 0) {
         fprintf(stderr, "FAIL disarm\n");
         tr_mt_destroy(p);
@@ -440,11 +442,19 @@ static int test_arm_and_refcount(const char *scen, int passthrough)
         free(info);
         return 1;
     }
-    for (int s = 25; s < 40; s++) {
+    for (int s = 25; s < 65; s++) {
         fill_det_action(TR_MT_MODE_PROGRESSION, s, &act[0]);
         memcpy(&act[TR_MT_ACT], &act[0], TR_MT_ACT * sizeof(int32_t));
         tr_mt_submit_range(p, 0, 0, 2, act, NULL);
         tr_mt_wait_group_ex(p, 0, obs, crit, info, done, err, steps);
+        if (s < 64 && done[1] != 0 && err[1] == 0 && info[TR_MT_INFO + 6] == 0.0f) {
+            fprintf(stderr, "FAIL armed episode ended at step %d: horizon starved\n", s + 1);
+            tr_mt_destroy(p);
+            free(obs);
+            free(crit);
+            free(info);
+            return 1;
+        }
     }
     if (passthrough) {
         fill_det_action(TR_MT_MODE_PROGRESSION, 999, &act[0]);

@@ -39,8 +39,12 @@
 
 #include "terraria/mt_env.h"
 #include "terraria/prog_env.h"
+#include "terraria/boss_env.h"
 
 _Static_assert(TR_MT_PROG_OBS == TR_PROG_OBS, "TR_MT_PROG_OBS mismatch");
+_Static_assert(TR_BOSS_OBS == TR_MT_PROG_OBS, "TR_BOSS_OBS mismatch");
+_Static_assert(TR_BOSS_CRITIC_OBS == TR_MT_PROG_CRITIC_OBS, "TR_BOSS_CRITIC_OBS mismatch");
+_Static_assert(TR_BOSS_ACT == TR_MT_ACT, "TR_BOSS_ACT mismatch");
 _Static_assert(TR_MT_PROG_CRITIC_OBS == TR_PROG_CRITIC_OBS, "TR_MT_PROG_CRITIC_OBS mismatch");
 _Static_assert(TR_MT_ACT == TR_PROG_ACT, "TR_MT_ACT mismatch");
 
@@ -87,6 +91,7 @@ typedef struct {
     te_track tr;
     int32_t img_slot;
     int32_t steps;
+    int32_t horizon_base; /* steps at the episode's start (> 0 after an armed restore) */
     int32_t ticks;
     int32_t done;
     int32_t err;
@@ -97,6 +102,7 @@ typedef struct {
     float info[TE_INFO];
     float term_info[TE_INFO];
     tr_prog_state_t prog;
+    tr_boss_state_t boss;
     int32_t term_done;
     int32_t term_err;
     int32_t term_steps;
@@ -124,7 +130,9 @@ struct tr_mt_snap {
     mt_raw_reloc_t *raw_reloc;
     te_track tr;
     tr_prog_state_t prog;
+    tr_boss_state_t boss;
     int32_t steps;
+    int32_t horizon_base;
     int32_t ticks;
     int32_t done;
     int32_t err;
@@ -219,6 +227,7 @@ static size_t g_off_arena;
 static int g_env_mode;
 static int32_t g_prog_max_ticks;
 static int32_t g_skip_light; /* the creating pool's cfg.skip_light, set at image load */
+static int32_t g_boss_type;  /* the creating pool's cfg.boss_type (env_mode 2) */
 static char g_mt_err[8192];
 
 static const mt_image_t *mt_bank_img(const tr_mt_pool_t *p, int32_t slot)
@@ -350,6 +359,17 @@ static int mt_load_at(const char *input, uint8_t *base, size_t *end, double *sec
         tr_prog_state_t st_tmp;
         if (tr_prog_setup(sim, ck, &st_tmp, g_prog_max_ticks) != TR_TICK_OK) {
             mt_fail("prog setup failed: %s", sim->err);
+            return -1;
+        }
+    } else if (g_env_mode == TR_MT_MODE_BOSS) {
+        /* The image carries the boss-mode sim setup (client frame, frozen
+         * tile updates, no natural spawns); every episode start spawns the
+         * boss in its own clone. */
+        tr_boss_state_t st_tmp;
+        uint32_t fl = TR_BOSS_F_NO_SPAWN | (g_client ? 0u : TR_BOSS_F_NO_CLIENT);
+        if (tr_boss_setup_ex(sim, ck, &st_tmp, g_boss_type, 100, g_prog_max_ticks, fl)
+            != TR_TICK_OK) {
+            mt_fail("boss setup failed: %s", sim->err);
             return -1;
         }
     } else {
@@ -570,6 +590,49 @@ static void mt_prog_fill_info(const tr_tick_sim_t *sim, const tr_prog_state_t *s
     info[23] = (float)__builtin_popcount(st->milestones);
 }
 
+/* TR_MT_MODE_BOSS info layout (mt_env.h; puffer6-luminite LUM_BOSS_I_*). */
+static void mt_boss_fill_info(const tr_tick_sim_t *sim, const tr_boss_state_t *st,
+                              float info[TE_INFO], float step_rew, int dead, int err,
+                              int32_t ticks)
+{
+    const tr_tick_player_t *pl = &sim->players[0];
+    int32_t lmax = 0;
+    int32_t parts = 0;
+    int32_t life = tr_boss_life(sim, st->boss_type, &lmax, &parts);
+    int32_t main = tr_boss_main_slot(sim, st->boss_type);
+    int32_t denom = st->boss_life_max > 0 ? st->boss_life_max : lmax;
+    info[0] = step_rew;
+    info[1] = 0.0f;
+    info[2] = (pl->position.x + (float)pl->width * 0.5f) / 16.0f;
+    info[3] = (pl->position.y + (float)pl->height * 0.5f) / 16.0f;
+    info[4] = (float)pl->stat_life;
+    info[5] = (float)pl->stat_life_max2;
+    info[6] = dead ? 1.0f : 0.0f;
+    if (main >= 0) {
+        const tr_tick_npc_t *q = &sim->npcs[main];
+        info[7] = (q->position.x + (float)q->width * 0.5f) / 16.0f;
+        info[8] = (q->position.y + (float)q->height * 0.5f) / 16.0f;
+    } else {
+        info[7] = 0.0f;
+        info[8] = 0.0f;
+    }
+    info[9] = (float)st->dmg_taken;
+    info[10] = st->outcome == TR_BOSS_OUT_KILL ? 1.0f : 0.0f;
+    info[11] = (parts > 0 && denom > 0) ? (float)life / (float)denom : 0.0f;
+    info[12] = (float)st->dmg_dealt;
+    info[13] = err ? 1.0f : 0.0f;
+    info[14] = (float)ticks;
+    info[15] = (float)sim->world.time;
+    info[16] = sim->world.day_time ? 1.0f : 0.0f;
+    info[17] = (float)pl->selected_item;
+    info[18] = (float)st->minion_kills;
+    info[19] = (float)st->grapples;
+    info[20] = (float)st->heals;
+    info[21] = (float)parts;
+    info[22] = (float)st->outcome;
+    info[23] = (float)st->hp_pct;
+}
+
 static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
 {
     tr_tick_sim_t *sim = e->cur.sim;
@@ -589,6 +652,20 @@ static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
         tr_prog_observe_actor(sim, e->obs);
         tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
         mt_prog_fill_info(sim, &e->prog, e->info, 0.0f, 0, 0, 0);
+    } else if (p->cfg.env_mode == TR_MT_MODE_BOSS) {
+        /* Seed first so the boss spawn (NPC.SpawnOnPlayer draws) varies
+         * with the episode seed. */
+        uint32_t fl = (p->cfg.eval_mode ? TR_BOSS_F_EVAL : 0u)
+                    | (p->cfg.client ? 0u : TR_BOSS_F_NO_CLIENT);
+        if (seed != 0)
+            tr_rng_stream_seed(&sim->main_rand, seed);
+        if (tr_boss_setup_ex(sim, sim->ck, &e->boss, p->cfg.boss_type, p->cfg.boss_hp_pct,
+                             p->cfg.max_steps * p->cfg.frame_skip, fl) != TR_TICK_OK) {
+            atomic_store(&p->failed, 1);
+        }
+        tr_boss_observe_actor(sim, &e->boss, e->obs);
+        tr_boss_observe_critic(sim, &e->boss, e->critic_obs);
+        mt_boss_fill_info(sim, &e->boss, e->info, 0.0f, 0, 0, 0);
     } else {
         if (seed != 0)
             tr_rng_stream_seed(&sim->main_rand, seed);
@@ -599,6 +676,7 @@ static void mt_episode_start(tr_mt_pool_t *p, mt_env_t *e, int32_t seed)
         e->info[7] = e->info[8] = e->info[9] = e->info[21] = 0.0f;
     }
     e->steps = 0;
+    e->horizon_base = 0;
     e->ticks = 0;
     e->done = 0;
     e->err = 0;
@@ -637,7 +715,39 @@ static void mt_episode_step(const tr_mt_pool_t *p, mt_env_t *e, const int32_t *a
         tr_prog_observe_critic(sim, &e->prog, e->critic_obs);
         e->err = err;
         mt_prog_fill_info(sim, &e->prog, e->info, step_rew, dead, err, e->ticks);
-        if (err || dead || e->steps >= p->cfg.max_steps)
+        if (err || dead || e->steps - e->horizon_base >= p->cfg.max_steps)
+            e->done = 1;
+        return;
+    }
+    if (p->cfg.env_mode == TR_MT_MODE_BOSS) {
+        float step_rew = 0.0f;
+        int dead = 0;
+        int err = 0;
+        int32_t k;
+        for (k = 0; k < p->cfg.frame_skip; k++) {
+            int rc = tr_boss_step(sim, &e->boss, act);
+            e->ticks++;
+            if (rc != TR_TICK_OK) {
+                err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
+                break;
+            }
+            step_rew += tr_boss_reward(sim, &e->boss);
+            if (te_dead(sim) || e->boss.outcome == TR_BOSS_OUT_DEATH) {
+                dead = 1;
+                break;
+            }
+            if (e->boss.outcome != TR_BOSS_RUNNING)
+                break;
+        }
+        e->steps++;
+        e->fresh = 0;
+        tr_boss_observe_actor(sim, &e->boss, e->obs);
+        tr_boss_observe_critic(sim, &e->boss, e->critic_obs);
+        e->err = err;
+        mt_boss_fill_info(sim, &e->boss, e->info, step_rew, dead, err, e->ticks);
+        /* Kill, death and despawn end the fight (TIMEOUT coincides with max_steps). */
+        if (err || dead || e->boss.outcome != TR_BOSS_RUNNING
+            || e->steps - e->horizon_base >= p->cfg.max_steps)
             e->done = 1;
         return;
     }
@@ -674,7 +784,7 @@ static void mt_episode_step(const tr_mt_pool_t *p, mt_env_t *e, const int32_t *a
     e->info[9] = taken;
     e->info[21] = hits;
     e->err = err;
-    if (err || dead || won || e->steps >= p->cfg.max_steps)
+    if (err || dead || won || e->steps - e->horizon_base >= p->cfg.max_steps)
         e->done = 1;
 }
 
@@ -764,7 +874,9 @@ static int mt_restore_snap_into_env(tr_mt_pool_t *p, mt_env_t *e, const tr_mt_sn
         sim->ck->skip_dirty = sim->rl_skip_dirty ? 1 : 0;
     e->tr = snap->tr;
     e->prog = snap->prog;
+    e->boss = snap->boss;
     e->steps = snap->steps;
+    e->horizon_base = snap->horizon_base;
     e->ticks = snap->ticks;
     e->done = 0;
     e->err = 0;
@@ -787,6 +899,16 @@ static void mt_new_episode(tr_mt_pool_t *p, mt_env_t *e, int32_t i, int32_t seed
     if (e->armed_snap) {
         if (mt_restore_snap_into_env(p, e, e->armed_snap) != 0)
             atomic_store(&p->failed, 1);
+        /* A Go-Explore start gets a full fresh max_steps horizon: a cell
+         * captured late in its episode would otherwise end within a few
+         * steps (or immediately) of the restore. The done tests count steps
+         * from horizon_base, so e->steps (tr_mt_env_steps) keeps the
+         * snapshot's value; the prog / boss tick clocks (critic time left,
+         * boss timeout) restart. Only here, not in
+         * tr_mt_snapshot_restore_now, which restores the exact state. */
+        e->horizon_base = e->steps;
+        e->prog.ticks = 0;
+        e->boss.ticks = 0;
         if (seed != 0 && e->cur.sim)
             tr_rng_stream_seed(&e->cur.sim->main_rand, seed);
         e->episode++;
@@ -875,7 +997,7 @@ static void mt_copy_group_out(const tr_mt_pool_t *p, const mt_group_t *g, float 
     if (!obs_out && !critic_out && !info_out && !done_out && !err_out && !steps_out)
         return;
     obs_dim = (size_t)tr_mt_obs_dim(p);
-    copy_critic = (critic_out != NULL && p->cfg.env_mode == TR_MT_MODE_PROGRESSION);
+    copy_critic = (critic_out != NULL && tr_mt_critic_dim(p) > 0);
     for (i = g->start; i < g->end; i++) {
         const mt_env_t *e = &p->envs[i];
         if (obs_out)
@@ -1134,14 +1256,20 @@ static void mt_run(tr_mt_pool_t *p, int g0, int g1, int op, const int32_t *actio
 
 /* ---- public API ------------------------------------------------------ */
 
+/* Progression and boss modes share the 415 actor + 32 critic layout. */
+static int mt_prog_layout(const tr_mt_pool_t *p)
+{
+    return p && (p->cfg.env_mode == TR_MT_MODE_PROGRESSION || p->cfg.env_mode == TR_MT_MODE_BOSS);
+}
+
 int tr_mt_obs_dim(const tr_mt_pool_t *p)
 {
-    return (p && p->cfg.env_mode == TR_MT_MODE_PROGRESSION) ? TR_PROG_OBS : TR_MT_OBS;
+    return mt_prog_layout(p) ? TR_PROG_OBS : TR_MT_OBS;
 }
 
 int tr_mt_critic_dim(const tr_mt_pool_t *p)
 {
-    return (p && p->cfg.env_mode == TR_MT_MODE_PROGRESSION) ? TR_PROG_CRITIC_OBS : 0;
+    return mt_prog_layout(p) ? TR_PROG_CRITIC_OBS : 0;
 }
 
 int tr_mt_info_dim(const tr_mt_pool_t *p)
@@ -1176,6 +1304,8 @@ void tr_mt_cfg_default(tr_mt_cfg_t *cfg)
     cfg->skip_dust = 0;
     cfg->skip_dirty = 0;
     cfg->skip_light = 0;
+    cfg->boss_type = TR_BOSS_KING_SLIME;
+    cfg->boss_hp_pct = 100;
 }
 
 int tr_mt_group_of(const tr_mt_pool_t *p, int i)
@@ -1303,6 +1433,7 @@ static int mt_bank_acquire(const tr_mt_cfg_t *c, const char *const *paths, int32
     g_env_mode = c->env_mode;
     g_prog_max_ticks = c->max_steps * c->frame_skip;
     g_skip_light = c->skip_light;
+    g_boss_type = c->boss_type;
 
     for (i = 0; i < n_paths; i++) {
         const char *input = paths[i];
@@ -1453,9 +1584,33 @@ tr_mt_pool_t *tr_mt_create(const tr_mt_cfg_t *cfg)
         c.frame_skip = 4;
     if (c.max_steps <= 0)
         c.max_steps = 1000;
-    if (c.env_mode != TR_MT_MODE_COMBAT && c.env_mode != TR_MT_MODE_PROGRESSION) {
+    if (c.env_mode != TR_MT_MODE_COMBAT && c.env_mode != TR_MT_MODE_PROGRESSION
+        && c.env_mode != TR_MT_MODE_BOSS) {
         mt_fail("bad env_mode%s", NULL);
         return NULL;
+    }
+    if (c.env_mode == TR_MT_MODE_BOSS) {
+        char msg[224];
+        if (c.eval_mode && c.boss_hp_pct != 100) {
+            snprintf(msg, sizeof(msg),
+                     "EVAL guard: boss mode in eval_mode=1 requires boss_hp_pct=100 (got %d)",
+                     (int)c.boss_hp_pct);
+            mt_fail("%s", msg);
+            return NULL;
+        }
+        if (c.boss_hp_pct < 1 || c.boss_hp_pct > 100) {
+            snprintf(msg, sizeof(msg), "boss_hp_pct=%d out of [1, 100]", (int)c.boss_hp_pct);
+            mt_fail("%s", msg);
+            return NULL;
+        }
+        if (tr_boss_summon_item(c.boss_type) == 0) {
+            snprintf(msg, sizeof(msg),
+                     "unsupported boss_type=%d (50 King Slime, 4 EoC, 13 EoW, 222 Queen Bee, "
+                     "113 WoF)",
+                     (int)c.boss_type);
+            mt_fail("%s", msg);
+            return NULL;
+        }
     }
     if (c.eval_mode && (c.liquid_radius != 0 || c.skip_dust != 0 || c.skip_dirty != 0
                         || c.skip_light != 0)) {
@@ -1933,7 +2088,9 @@ tr_mt_snap_t *tr_mt_snapshot_capture(tr_mt_pool_t *p, int env_idx)
     snap->raw_reloc = raw_reloc;
     snap->tr = e->tr;
     snap->prog = e->prog;
+    snap->boss = e->boss;
     snap->steps = e->steps;
+    snap->horizon_base = e->horizon_base;
     snap->ticks = e->ticks;
     snap->done = e->done;
     snap->err = e->err;
@@ -2005,7 +2162,7 @@ int tr_mt_snapshot_restore_now(tr_mt_pool_t *p, int env_idx, const tr_mt_snap_t 
         size_t obs_dim = (size_t)tr_mt_obs_dim(p);
         memcpy(obs_out, e->obs, obs_dim * sizeof(float));
     }
-    if (critic_out && p->cfg.env_mode == TR_MT_MODE_PROGRESSION)
+    if (critic_out && tr_mt_critic_dim(p) > 0)
         memcpy(critic_out, e->critic_obs, sizeof(e->critic_obs));
     if (info_out)
         memcpy(info_out, e->info, sizeof(e->info));

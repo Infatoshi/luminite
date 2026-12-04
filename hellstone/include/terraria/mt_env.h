@@ -57,11 +57,24 @@ extern "C" {
 #define TR_MT_HAS_FASTPATH 1
 #define TR_MT_HAS_SNAPSHOT 1
 #define TR_MT_HAS_SKIP_LIGHT 1
+#define TR_MT_HAS_BOSS 1
 
 enum {
     TR_MT_MODE_COMBAT = 0,
-    TR_MT_MODE_PROGRESSION = 1
+    TR_MT_MODE_PROGRESSION = 1,
+    TR_MT_MODE_BOSS = 2 /* boss gauntlet (boss_env.h): 415 + 32 critic obs, 6 heads */
 };
+
+/* TR_MT_MODE_BOSS info[TR_MT_INFO] layout (puffer6-luminite LUM_BOSS_I_*):
+ *   0 step reward          1 0 (no milestones)     2 player x (tiles)
+ *   3 player y (tiles)     4 life                  5 life max
+ *   6 dead                 7 boss x (tiles)        8 boss y (tiles)
+ *   9 episode HP taken    10 boss killed          11 boss life / life_max
+ *  12 episode boss damage 13 err                  14 ticks
+ *  15 world time          16 day                  17 selected slot
+ *  18 minion kills        19 QuickGrapple uses    20 QuickHeal uses
+ *  21 live boss parts     22 outcome (TR_BOSS_*)  23 boss hp_pct
+ * Done: dead, boss killed, boss despawned, err or max_steps. */
 
 typedef struct {
     const char *const *scenarios; /* up to TR_MT_MAX_SCENARIOS paths (NULL = base-v2 default) */
@@ -82,11 +95,15 @@ typedef struct {
     int32_t n_stagers;            /* 0 = auto */
     int32_t spin_us;              /* workers / caller spin before a futex sleep, default 200 */
     int32_t eval_mode;            /* 0 = training (refuses holdout / s10001..s10999), 1 = eval */
-    int32_t env_mode;             /* 0 = combat (default), 1 = progression (TR_MT_MODE_PROGRESSION) */
+    int32_t env_mode;             /* 0 = combat (default), 1 = progression, 2 = boss (TR_MT_MODE_BOSS) */
     int32_t liquid_radius;        /* 0 = full exact, >0 = radial tiles around player, <0 = off */
     int32_t skip_dust;            /* 0 = exact dust, 1 = skip dust in RL mode */
     int32_t skip_dirty;           /* 0 = exact dirty tracking, 1 = skip dirty tile log */
     int32_t skip_light;           /* 0 = exact client frame, 1 = skip light/waterfall/sky passes */
+    int32_t boss_type;            /* env_mode 2: boss NPC type (50 King Slime, 4 EoC, 222 Queen Bee,
+                                     113 WoF), default 50 */
+    int32_t boss_hp_pct;          /* env_mode 2: boss starting HP percent 1..100, default 100
+                                     (eval_mode 1 requires 100) */
 } tr_mt_cfg_t;
 
 typedef struct {

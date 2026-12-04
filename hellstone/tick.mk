@@ -929,14 +929,18 @@ $(TICK_DRIVER_PIC_OBJ_DIR)/src/npc/npc_new.o: TICK_INC += -I$(OUT)/gen
 
 PROG_ENV_PIC_OBJ := $(TICK_DRIVER_PIC_OBJ_DIR)/src/tick/prog_env.o
 -include $(PROG_ENV_PIC_OBJ:.o=.d)
+BOSS_ENV_PIC_OBJ := $(TICK_DRIVER_PIC_OBJ_DIR)/src/tick/boss_env.o
+-include $(BOSS_ENV_PIC_OBJ:.o=.d)
 
 MT_ENV_LIB := $(OUT)/libhellstone_env.so
 $(MT_ENV_LIB): src/tick/mt_env.c src/tick/mt_env.map include/terraria/mt_env.h \
-		include/terraria/prog_env.h tests/tick_env.c \
-		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+		include/terraria/prog_env.h include/terraria/boss_env.h tests/tick_env.c \
+		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) $(BOSS_ENV_PIC_OBJ) \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(MT_PIC_FLAGS) -shared $(TICK_INC) -Itests -o $@ src/tick/mt_env.c \
-		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) -Wl,-soname,libhellstone_env.so \
+		$(TICK_DRIVER_PIC_OBJS) $(PROG_ENV_PIC_OBJ) $(BOSS_ENV_PIC_OBJ) \
+		-Wl,-soname,libhellstone_env.so \
 		-Wl,--version-script=src/tick/mt_env.map $(LDLIBS) -lpthread
 .PHONY: mt-env-lib
 mt-env-lib: $(MT_ENV_LIB)
@@ -1091,3 +1095,12 @@ $(TEST_MT_SNAPSHOT): tests/test_mt_snapshot.c $(MT_ENV_LIB) include/terraria/mt_
 		$(MT_ENV_LIB) -Wl,-rpath,'$$ORIGIN' $(LDLIBS) -lpthread
 .PHONY: test-mt-snapshot
 test-mt-snapshot: $(TEST_MT_SNAPSHOT)
+
+# env_mode 2 (boss gauntlet) through libhellstone_env.so on the boss banks.
+TEST_MT_BOSS := $(OUT)/test_mt_boss
+$(TEST_MT_BOSS): tests/test_mt_boss.c $(MT_ENV_LIB) include/terraria/mt_env.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/test_mt_boss.c \
+		$(MT_ENV_LIB) -Wl,-rpath,'$$ORIGIN' $(LDLIBS) -lpthread
+.PHONY: test-mt-boss
+test-mt-boss: $(TEST_MT_BOSS)

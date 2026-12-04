@@ -1359,7 +1359,8 @@ static void draw_xray(rr_t *r, const tr_tick_sim_t *sim, int boss_mode)
         static tr_boss_state_t bst;
         float bo[TR_BOSS_OBS];
         tr_boss_observe_actor(sim, &bst, bo);
-        memcpy(obs, bo, sizeof(float) * (TR_BOSS_OBS < TR_PROG_OBS ? TR_BOSS_OBS : TR_PROG_OBS));
+        memcpy(obs, bo, sizeof(float) * (size_t)((int)TR_BOSS_OBS < (int)TR_PROG_OBS
+                                                     ? (int)TR_BOSS_OBS : (int)TR_PROG_OBS));
     } else
 #endif
         tr_prog_observe_actor(sim, obs);
