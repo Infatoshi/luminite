@@ -299,14 +299,14 @@ static void draw_frame(la_fb_t *fb, const uint8_t *map, const uint8_t *prev_map,
     if (h->match != -1 || h->checked_n > 0) {
         int ok = h->checked_n > 0 && h->matched_n == h->checked_n;
         const char *l1 = ok ? "ORACLE MATCH" : "ORACLE MISMATCH";
-        int bw = 480, bx = CW - 60 - bw, by = 34;
+        int bw = 520, bx = CW - 60 - bw, by = 34;
         la_fill(fb, bx, by, bw, 104, ok ? 18 : 60, ok ? 60 : 16, ok ? 32 : 16, 255);
         la_rect(fb, bx, by, bw, 104, 3, ok ? 70 : 220, ok ? 220 : 70, ok ? 120 : 70, 255);
         la_text(fb, f28, bx + 22, by + 12, l1, ok ? 120 : 255, ok ? 255 : 120, ok ? 160 : 120, 255);
         snprintf(buf, sizeof(buf), "%d / %d passes bit-exact", h->matched_n, h->checked_n);
         la_text(fb, f28, bx + 22, by + 56, buf, 225, 235, 225, 255);
     } else {
-        int bw = 480, bx = CW - 60 - bw, by = 34;
+        int bw = 520, bx = CW - 60 - bw, by = 34;
         la_fill(fb, bx, by, bw, 104, 30, 36, 52, 255);
         la_rect(fb, bx, by, bw, 104, 3, 90, 110, 160, 255);
         la_text(fb, f28, bx + 22, by + 12, "PORT-GENERATED SEED", 200, 210, 240, 255);

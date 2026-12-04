@@ -1390,7 +1390,11 @@ float tr_boss_reward(const tr_tick_sim_t *sim, tr_boss_state_t *st)
                 r -= TR_BOSS_R_FAIL;
             }
         } else if (st->ticks >= st->max_ticks) {
+            /* Surviving the clock without the kill is a failure too:
+             * otherwise kiting away for the whole horizon out-scores a
+             * fight that trades HP for damage. */
             st->outcome = TR_BOSS_OUT_TIMEOUT;
+            r -= TR_BOSS_R_FAIL;
         }
     }
     be_snapshot(sim, st);

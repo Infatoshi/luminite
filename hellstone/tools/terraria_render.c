@@ -21,9 +21,16 @@
  * Trace format (text, '#' comments):
  *   scenario = /abs/scenario      env_mode = 1|2      frame_skip = 4
  *   boss = eoc   hp_pct = 100     max_ticks = 3600    seed = 10001
+ *   (or boss_type = 4, boss_hp_pct = 100, max_steps = N, client = 0|1)
  *   act a0 a1 a2 a3 a4 a5          (one line per policy step)
  * or JSON {"scenario": ..., "env_mode": ..., "frame_skip": ..., "actions":
- * [[a0..a5], ...]}.
+ * [[a0..a5], ...]}, including puffer6-luminite eval_full_fidelity.py
+ * --record-best-trace output ("boss_type": 50|4|222|113, "boss_hp_pct",
+ * "seed", "max_steps", "client" from its eval_summary). An env_mode 2 trace
+ * replays the libhellstone_env.so episode exactly (mt_env.c): the image
+ * setup (tr_boss_setup_ex NO_SPAWN), main_rand seeded when seed != 0, the
+ * episode setup spawning the boss, the trace's client mode (default 1), and
+ * the run stops on the tick the env ends the episode (kill, death, despawn).
  *
  * The canvas is WxH RGBA (native 1 px = 1 world px, 16 px tiles), piped to
  * ffmpeg and upscaled nearest-neighbour to 1080p60. sfx-out lists
@@ -351,7 +358,7 @@ static int pin_release_use(tr_tick_checkpoint_t *ck)
 typedef struct {
     char scenario[4096];
     char boss[64];
-    int env_mode, frame_skip, hp_pct, max_ticks, seed, n;
+    int env_mode, frame_skip, hp_pct, max_ticks, max_steps, seed, n, boss_type, client;
     int32_t (*act)[6];
 } trace_t;
 
@@ -364,6 +371,8 @@ static int load_trace(const char *path, trace_t *t)
     t->env_mode = 1;
     t->frame_skip = 1;
     t->hp_pct = 100;
+    t->boss_type = -1;
+    t->client = 1;
     t->act = malloc(sizeof(*t->act) * (size_t)cap);
     if (!buf || !t->act) {
         fprintf(stderr, "cannot read trace %s\n", path);
@@ -376,19 +385,25 @@ static int load_trace(const char *path, trace_t *t)
         json_str(buf, "boss", t->boss, sizeof(t->boss));
         if (!json_num(buf, "env_mode", &v)) t->env_mode = (int)v;
         if (!json_num(buf, "frame_skip", &v)) t->frame_skip = (int)v;
+        if (!json_num(buf, "boss_hp_pct", &v)) t->hp_pct = (int)v;
         if (!json_num(buf, "hp_pct", &v)) t->hp_pct = (int)v;
+        if (!json_num(buf, "boss_type", &v)) t->boss_type = (int)v;
         if (!json_num(buf, "max_ticks", &v)) t->max_ticks = (int)v;
+        if (!json_num(buf, "max_steps", &v)) t->max_steps = (int)v;
         if (!json_num(buf, "seed", &v)) t->seed = (int)v;
-        p = strstr(buf, "\"actions\"");
+        if (!json_num(buf, "client", &v)) t->client = (int)v; /* eval_summary.client */
+        p = json_key(buf, "\"actions\"");
         if (p)
-            p = strchr(p, '[');
-        if (p) {
+            p += strspn(p, " \t\r\n");
+        if (p && *p == '[') {
             p++;
             for (;;) {
                 int k;
                 char *e;
-                p = strchr(p, '[');
-                if (!p)
+                /* Next row, or the end of the actions array (the eval JSON
+                 * carries more 2-D arrays after it: info, obs). */
+                p += strspn(p, " \t\r\n,");
+                if (*p != '[')
                     break;
                 p++;
                 if (t->n == cap) {
@@ -398,9 +413,14 @@ static int load_trace(const char *path, trace_t *t)
                 for (k = 0; k < 6; k++) {
                     t->act[t->n][k] = (int32_t)strtol(p, &e, 10);
                     p = e;
-                    while (*p == ',' || *p == ' ')
-                        p++;
+                    p += strspn(p, " \t\r\n,");
                 }
+                if (*p != ']') {
+                    fprintf(stderr, "trace %s: action row %d is not 6 integers\n", path, t->n);
+                    free(buf);
+                    return -1;
+                }
+                p++;
                 t->n++;
             }
         }
@@ -429,9 +449,12 @@ static int load_trace(const char *path, trace_t *t)
             else if (!strcmp(key, "boss")) snprintf(t->boss, sizeof(t->boss), "%s", val);
             else if (!strcmp(key, "env_mode")) t->env_mode = atoi(val);
             else if (!strcmp(key, "frame_skip")) t->frame_skip = atoi(val);
-            else if (!strcmp(key, "hp_pct")) t->hp_pct = atoi(val);
+            else if (!strcmp(key, "hp_pct") || !strcmp(key, "boss_hp_pct")) t->hp_pct = atoi(val);
+            else if (!strcmp(key, "boss_type")) t->boss_type = atoi(val);
             else if (!strcmp(key, "max_ticks")) t->max_ticks = atoi(val);
+            else if (!strcmp(key, "max_steps")) t->max_steps = atoi(val);
             else if (!strcmp(key, "seed")) t->seed = atoi(val);
+            else if (!strcmp(key, "client")) t->client = atoi(val);
         }
     }
     free(buf);
@@ -441,6 +464,9 @@ static int load_trace(const char *path, trace_t *t)
     }
     if (t->frame_skip < 1)
         t->frame_skip = 1;
+    /* mt_env passes max_steps * frame_skip as the boss / prog tick budget. */
+    if (t->max_ticks <= 0 && t->max_steps > 0)
+        t->max_ticks = t->max_steps * t->frame_skip;
     return 0;
 }
 
@@ -1591,7 +1617,10 @@ static int parse_args(rc_cfg_t *c, int argc, char **argv)
 
 /* ---- main --------------------------------------------------------------- */
 
-static int load_sim(const char *input, tr_ck_arena_t *arena, tr_tick_checkpoint_t *ck, tr_tick_sim_t *sim)
+/* repair: the tape harness's projectile DamageType repair (golden mode);
+ * trace mode loads like mt_env.c, which does not run it. */
+static int load_sim(const char *input, tr_ck_arena_t *arena, tr_tick_checkpoint_t *ck, tr_tick_sim_t *sim,
+                    int repair)
 {
     char err[512];
     int rc;
@@ -1607,7 +1636,8 @@ static int load_sim(const char *input, tr_ck_arena_t *arena, tr_tick_checkpoint_
         fprintf(stderr, "sim load failed: %s\n", sim->err);
         return -1;
     }
-    tr_tick_sim_repair_projectile_damage_types(sim);
+    if (repair)
+        tr_tick_sim_repair_projectile_damage_types(sim);
     return 0;
 }
 
@@ -1710,7 +1740,7 @@ int main(int argc, char **argv)
             return 1;
         if (json)
             recs = load_records(json, ticks);
-        if (load_sim(input, &arena, &ck, sim) != 0)
+        if (load_sim(input, &arena, &ck, sim, 1) != 0)
             return 1;
         /* tick_tape full-mode setup (tests/tick_tape.c 4199-4504) */
         memset(&sim->bestiary, 0, sizeof(sim->bestiary));
@@ -1824,7 +1854,8 @@ int main(int argc, char **argv)
     } else {
         trace_t tr;
         tr_prog_state_t pst;
-        int step, k, boss_mode;
+        int step, k, boss_mode, boss_end = 0;
+        double boss_ret = 0.0;
 #ifdef LUMINITE_HAVE_BOSS_ENV
         static tr_boss_state_t bst;
 #endif
@@ -1832,16 +1863,37 @@ int main(int argc, char **argv)
             return 1;
         boss_mode = tr.env_mode == 2;
         o.boss_mode = boss_mode;
-        if (load_sim(tr.scenario, &arena, &ck, sim) != 0)
+        if (load_sim(tr.scenario, &arena, &ck, sim, 0) != 0)
             return 1;
         if (boss_mode) {
 #ifdef LUMINITE_HAVE_BOSS_ENV
-            int32_t bt = tr_boss_type_from_name(tr.boss[0] ? tr.boss : "eoc");
-            if (tr_boss_setup_ex(sim, &ck, &bst, bt, tr.hp_pct, tr.max_ticks > 0 ? tr.max_ticks : 1 << 30,
-                                 tr.hp_pct == 100 ? TR_BOSS_F_EVAL : 0) != TR_TICK_OK) {
+            int32_t bt = tr.boss[0] ? tr_boss_type_from_name(tr.boss)
+                       : tr.boss_type >= 0 ? tr.boss_type : TR_BOSS_EOC;
+            int32_t mt = tr.max_ticks > 0 ? tr.max_ticks : 1 << 30;
+            uint32_t cl = tr.client ? 0u : TR_BOSS_F_NO_CLIENT;
+            if (bt < 0 || tr_boss_summon_item(bt) == 0) {
+                fprintf(stderr, "trace boss %s / boss_type %d unknown\n", tr.boss, tr.boss_type);
+                return 1;
+            }
+            /* mt_env.c: the image setup (NO_SPAWN), then per episode the
+             * eval fast-path knobs off, main_rand seeded when seed != 0
+             * and the episode setup that spawns the boss. */
+            if (tr_boss_setup_ex(sim, &ck, &bst, bt, 100, mt, TR_BOSS_F_NO_SPAWN | cl) != TR_TICK_OK) {
+                fprintf(stderr, "boss image setup failed: %s\n", sim->err);
+                return 1;
+            }
+            sim->rl_liquid_radius = 0;
+            sim->rl_skip_dust = 0;
+            sim->rl_skip_dirty = 0;
+            sim->rl_skip_light = 0;
+            if (tr.seed != 0)
+                tr_rng_stream_seed(&sim->main_rand, (int32_t)tr.seed);
+            if (tr_boss_setup_ex(sim, &ck, &bst, bt, tr.hp_pct, mt,
+                                 (tr.hp_pct == 100 ? TR_BOSS_F_EVAL : 0u) | cl) != TR_TICK_OK) {
                 fprintf(stderr, "boss setup failed: %s\n", sim->err);
                 return 1;
             }
+            snprintf(tr.boss, sizeof(tr.boss), "%s", tr_boss_name(bt));
 #else
             fprintf(stderr, "env_mode 2 needs boss_env (rebuild with src/tick/boss_env.c present)\n");
             return 1;
@@ -1850,18 +1902,25 @@ int main(int argc, char **argv)
             fprintf(stderr, "prog setup failed: %s\n", sim->err);
             return 1;
         }
-        /* client-faithful exact path (pitfall list): client frame on, no RL fast paths */
-        sim->player_update_full = 1;
-        sim->rl_liquid_radius = 0;
-        sim->rl_skip_dust = 0;
-        sim->rl_skip_dirty = 0;
-        if (!sim->client.on && tr_client_frame_start(sim) != TR_TICK_OK) {
-            fprintf(stderr, "client frame start failed: %s\n", sim->err);
-            return 1;
+        if (!boss_mode) {
+            /* client-faithful exact path (pitfall list): client frame on, no RL fast paths */
+            sim->player_update_full = 1;
+            sim->rl_liquid_radius = 0;
+            sim->rl_skip_dust = 0;
+            sim->rl_skip_dirty = 0;
+            /* mt_env.c seeds after tr_prog_setup. */
+            if (tr.seed != 0)
+                tr_rng_stream_seed(&sim->main_rand, (int32_t)tr.seed);
+            if (!sim->client.on && tr_client_frame_start(sim) != TR_TICK_OK) {
+                fprintf(stderr, "client frame start failed: %s\n", sim->err);
+                return 1;
+            }
         }
-        sim->world.ded_serv = 0;
-        printf("trace %s scenario=%s env_mode=%d frame_skip=%d steps=%d client=%d\n", cfg.trace, tr.scenario,
-               tr.env_mode, tr.frame_skip, tr.n, sim->client.on);
+        /* Boss mode keeps the trace's client mode (tr_boss_setup_ex). */
+        sim->world.ded_serv = sim->client.on ? 0 : 1;
+        printf("trace %s scenario=%s env_mode=%d boss=%s hp_pct=%d frame_skip=%d steps=%d seed=%d "
+               "client=%d\n", cfg.trace, tr.scenario, tr.env_mode, boss_mode ? tr.boss : "-", tr.hp_pct,
+               tr.frame_skip, tr.n, tr.seed, sim->client.on);
         o.ff = la_ffmpeg_open(cfg.out, cfg.w, cfg.h, o.scale, 60);
         if (!o.ff)
             return 1;
@@ -1883,17 +1942,37 @@ int main(int argc, char **argv)
                     break;
                 }
                 t++;
+#ifdef LUMINITE_HAVE_BOSS_ENV
+                if (boss_mode) {
+                    boss_ret += (double)tr_boss_reward(sim, &bst);
+                    if (sim->players[0].dead || bst.outcome != TR_BOSS_RUNNING)
+                        boss_end = 1; /* mt_episode_step ends the episode here */
+                }
+#endif
                 if (t >= cfg.start_tick && emit_frame(&o, sim, t, verdict, 1, 1) != 0) {
                     rc = -1;
                     break;
                 }
-                if (cfg.ticks > 0 && t >= cfg.ticks)
+                if (boss_end || (cfg.ticks > 0 && t >= cfg.ticks))
                     break;
             }
-            if (cfg.ticks > 0 && t >= cfg.ticks)
+            if (boss_end || (cfg.ticks > 0 && t >= cfg.ticks))
                 break;
         }
         ticks = t;
+#ifdef LUMINITE_HAVE_BOSS_ENV
+        if (boss_mode) {
+            const tr_tick_player_t *pl = &sim->players[0];
+            int32_t lmax = 0, life = tr_boss_life(sim, bst.boss_type, &lmax, NULL);
+            printf("trace_end steps=%d ticks=%d outcome=%d boss_life=%d/%d dmg_dealt=%d dmg_taken=%d "
+                   "player_life=%d center=(%.3f,%.3f) heals=%d grapples=%d return=%.4f\n",
+                   step < tr.n ? step + 1 : tr.n, t, (int)bst.outcome, (int)life, (int)lmax,
+                   (int)bst.dmg_dealt, (int)bst.dmg_taken, (int)pl->stat_life,
+                   (double)((pl->position.x + (float)pl->width * 0.5f) / 16.0f),
+                   (double)((pl->position.y + (float)pl->height * 0.5f) / 16.0f), (int)bst.heals,
+                   (int)bst.grapples, boss_ret);
+        }
+#endif
     }
     rc = pclose(o.ff);
     if (R.sfx)

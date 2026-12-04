@@ -1088,6 +1088,24 @@ $(PROG_RECORD): tests/prog_record.c $(MT_ENV_LIB) $(PROG_ENV_OBJ) $(TICK_DRIVER_
 .PHONY: prog-record
 prog-record: $(PROG_RECORD)
 
+# Legal Boss Gauntlet BC recorder (scripted kite teacher -> LBC1 .lbc).
+BOSS_ENV_OBJ := $(TICK_DRIVER_OBJ_DIR)/src/tick/boss_env.o
+$(BOSS_ENV_OBJ): src/tick/boss_env.c include/terraria/boss_env.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+-include $(BOSS_ENV_OBJ:.o=.d)
+
+BOSS_RECORD := $(OUT)/boss_record
+$(BOSS_RECORD): tools/boss_record.c $(BOSS_ENV_OBJ) $(TICK_DRIVER_STAMP) \
+		include/terraria/boss_env.h include/terraria/tick_checkpoint.h \
+		include/terraria/tick_sim.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tools/boss_record.c $(BOSS_ENV_OBJ) $(TICK_DRIVER_OBJS) \
+		$(LDLIBS)
+.PHONY: boss-record
+boss-record: $(BOSS_RECORD)
+
 TEST_MT_SNAPSHOT := $(OUT)/test_mt_snapshot
 $(TEST_MT_SNAPSHOT): tests/test_mt_snapshot.c $(MT_ENV_LIB) include/terraria/mt_env.h
 	@mkdir -p $(OUT)

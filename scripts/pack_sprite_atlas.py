@@ -28,10 +28,14 @@ for px in (9, 10, 16, 28, 44):
     f = ImageFont.truetype(font, px)
     asc, desc = f.getmetrics()
     for code in range(32, 127):
-        w = max(1, int(round(f.getlength(chr(code)))))
+        # The cell is the advance, widened to the ink box: an advance-only
+        # cell clipped overhanging ink (10 px 'x' lost its right column).
+        l, _, r, _ = f.getbbox(chr(code))
+        lpad = max(0, -l)
+        w = max(1, int(round(f.getlength(chr(code)))), r) + lpad
         g = Image.new('RGBA', (w, asc + desc), (255, 255, 255, 0))
         d = ImageDraw.Draw(g)
-        d.text((0, 0), chr(code), font=f, fill=(255, 255, 255, 255))
+        d.text((lpad, 0), chr(code), font=f, fill=(255, 255, 255, 255))
         entries.append(('glyph%d_%d' % (px, code), g))
 os.makedirs(os.path.dirname(out), exist_ok=True)
 head = bytearray(b'LATL' + struct.pack('<II', 1, len(entries)))

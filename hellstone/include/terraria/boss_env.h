@@ -93,14 +93,15 @@ enum {
 };
 
 /* Reward constants (tr_boss_reward). Full kill dense total is
- * TR_BOSS_R_DMG * life_max: 7.5 for King Slime (2000), 10.5 for the Eye of
- * Cthulhu (2800), 12.75 for Queen Bee (3400). */
-#define TR_BOSS_R_DMG 0.00375f        /* 0.25 x 0.015 per boss HP removed */
+ * TR_BOSS_R_DMG * life_max: 20 for King Slime (2000), 28 for the Eye of
+ * Cthulhu (2800), 34 for Queen Bee (3400), so dealing damage dominates the
+ * hurt penalty (200 HP lost = -2) and the failure term. */
+#define TR_BOSS_R_DMG 0.01f           /* per boss HP removed */
 #define TR_BOSS_R_MINION 0.15f        /* per boss-spawned / hostile minion kill */
 #define TR_BOSS_R_HURT 0.01f          /* per player HP lost */
 #define TR_BOSS_R_KILL 10.0f          /* terminal kill */
 #define TR_BOSS_R_KILL_HP 4.0f        /* + this x player hp ratio at the kill */
-#define TR_BOSS_R_FAIL 4.0f           /* death or boss despawn (subtracted) */
+#define TR_BOSS_R_FAIL 4.0f           /* death, despawn or timeout (subtracted) */
 
 typedef struct {
     int32_t boss_type;
