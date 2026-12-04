@@ -8,6 +8,28 @@
  *   - Separate privileged critic observation (TR_PROG_CRITIC_OBS = 32) for
  *     asymmetric actor-critic training.
  *   - One-time milestone tracker and shaped reward (tr_prog_reward).
+ *
+ * Tile grid codes (one discrete value per class, TR_PROG_TILE_*):
+ *   0.00 air, 0.08 non-solid foliage/torch, 0.15 soft solid (dirt, grass,
+ *   clay, mud, sand, wood block), 0.25 platform, 0.35 stone, 0.45 tree trunk,
+ *   0.55 chest/life crystal/altar, 0.65 metal ore (8 pre-hardmode), 0.75 work
+ *   bench, 0.85 furnace, 0.95 anvil, 1.00 other solid / out of world,
+ *   -0.40 water/honey/shimmer, -0.80 lava.
+ *
+ * Aim head (act[3], 16 values): a feet-anchored tile offset (dx, dy) from
+ * (px, floor_y), px = floor(center_x / 16), floor_y = floor(feet_y / 16), the
+ * tile row the player stands on. dy = -1 is the empty tile resting on the
+ * floor. See TR_PROG_AIM_DX/DY in prog_env.c and tr_prog_aim_offset().
+ *
+ * Hotbar category (obs, 10 x 2): 0.1 weapon, 0.2 pickaxe, 0.3 axe, 0.4 wood,
+ * 0.5 stone, 0.6 dirt, 0.7 torch, 0.8 work bench, 0.9 furnace, 0.95 anvil,
+ * 1.0 other. Stations and tools that land in the backpack (crafted with a
+ * full hotbar, or picked back up) are swapped onto hotbar slots 3..9.
+ *
+ * Critic layout (32): [0..5] tree/stone/ore (dx, dy)/100 (0,0 = none),
+ * [6] work bench dist/100 (1.5 none), [7] furnace dist/100 (1.5 none),
+ * [8] hostiles/10, [9] time left, [10] life, [11] milestones/20,
+ * [12..31] the 20 milestone bits.
  */
 #ifndef TERRARIA_PROG_ENV_H
 #define TERRARIA_PROG_ENV_H
@@ -42,8 +64,26 @@ enum {
         + TR_PROG_HOTBAR * TR_PROG_HOTBAR_FEAT
         + TR_PROG_MAT_TOTALS
         + TR_PROG_CRAFT_COUNT, /* 415 */
-    TR_PROG_CRITIC_OBS = 32
+    TR_PROG_CRITIC_OBS = 32,
+    TR_PROG_AIM_COUNT = 16,
+    TR_PROG_NEAR_KINDS = 5
 };
+
+/* Tile grid codes written by tr_prog_observe_actor into obs[0..314]. */
+#define TR_PROG_TILE_AIR      0.00f
+#define TR_PROG_TILE_FOLIAGE  0.08f
+#define TR_PROG_TILE_SOFT     0.15f
+#define TR_PROG_TILE_PLATFORM 0.25f
+#define TR_PROG_TILE_STONE    0.35f
+#define TR_PROG_TILE_TREE     0.45f
+#define TR_PROG_TILE_SPECIAL  0.55f
+#define TR_PROG_TILE_ORE      0.65f
+#define TR_PROG_TILE_BENCH    0.75f
+#define TR_PROG_TILE_FURNACE  0.85f
+#define TR_PROG_TILE_ANVIL    0.95f
+#define TR_PROG_TILE_SOLID    1.00f
+#define TR_PROG_TILE_WATER   -0.40f
+#define TR_PROG_TILE_LAVA    -0.80f
 
 /* Discrete move / vert / use / aim / craft action values. */
 enum {
@@ -122,6 +162,24 @@ typedef struct {
     uint8_t npc_boss[TR_TICK_SIM_NPC_CAP];
     int32_t explore_count;
     uint32_t explore_cells[64];
+    /* Surface (above world_surface) cells among explore_cells, capped at 16. */
+    int32_t explore_surface;
+    /* Deepest 4-tile depth bucket below world_surface already rewarded. */
+    int32_t depth_buckets;
+    /* Recipe-refresh dirty key: inventory + feet tile + AdjTiles box. */
+    uint64_t recipe_key;
+    int32_t recipe_key_valid;
+    /* Critic nearest-tile cache: absolute tile per kind (-1 = none). */
+    int32_t near_valid;
+    int32_t near_age;
+    int32_t near_px;
+    int32_t near_py;
+    uint32_t near_ms;
+    int32_t near_inv;
+    int32_t near_x[TR_PROG_NEAR_KINDS];
+    int32_t near_y[TR_PROG_NEAR_KINDS];
+    /* Crafted station/tool swaps from backpack into hotbar 3..9. */
+    int32_t hotbar_swaps;
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */
@@ -143,6 +201,10 @@ void tr_prog_observe_critic(const tr_tick_sim_t *sim,
 /* Update one-time milestones and compute step reward. */
 float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                      int enable_shaping);
+
+/* Feet-anchored aim table: tile offset (dx, dy) of aim index 0..15 from
+ * (px, floor_y). Out-of-range aims clamp to 0..15. */
+void tr_prog_aim_offset(int32_t aim, int32_t *dx, int32_t *dy);
 
 /* Returns 0..3 resource sub-bucket within current milestone frontier
  * (mirrors Netherite resource bucketing so empty stations do not crowd
