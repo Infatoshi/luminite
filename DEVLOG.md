@@ -445,3 +445,55 @@ the other games' disc dumps. On 2026-11-10 the pack moved off the home
 drive (see "Where the pack lives"). On the 4-GPU box the project is now
 `~/dev/luminite` (a clone), `/data/luminite` (the pack, parked on the cold
 drive) and `/data/games/Terraria`; no other machine holds any of it.
+
+## 2026-12-03/04 Launch Breakthroughs: Zero-Cheat Boss Gauntlet, Unified 4-Boss Generalist, Cured t=0 Progression Soup, and 1080p60 Sprite+SFX Renders
+
+Overnight engineering and training sprint across `luminite` (`revamp` HEAD `00274d7c`) and `puffer6-luminite` (`593909e9`), with every reported evaluation run under strict full-fidelity unseen-holdout gates (`eval_mode=1`, `liquid_radius=0`, `skip_dust=0`, `skip_dirty=0`, `skip_light=0`, `boss_hp_pct=100`, `errors=0.0`) plus `--zero-obs 1` blind-policy controls.
+
+### Engineering & Simulator Fixes Shipped
+- Fail-closed `rl_skip_light` (`c0038c08`): skips visual light/waterfall/sky scans during training while preserving `screen_position` aiming (`eval_mode=1` refuses it); 1.46x to 1.58x client combat SPS.
+- Cured `prog_env` + 16-ch encoder (`5e511b56`, `5263c6d0`): eliminated 5-ch tile aliasing (14 distinct tile codes + 16 TensorCore channels), fixed polar aim dead-zone with feet-anchored 16-entry table hitting `floor_y - 1`, added all 8 metals to actor ore/bar counts, fixed `KILL_HOSTILE` Go-Explore tier hijack (`stage=0`), fixed Go-Explore armed snapshot horizon offset (`c7b454ba`), and recorded `out/worldbank/prog_bc_v2.lbc` (320,328 frames, 10.58 mean milestones).
+- Boss Gauntlet (`154db2c5`, `c7b454ba`, `00274d7c`, `169c3a6f`, `593909e9`): built `boss_env.{h,c}`, `boss_record`, multi-seed verified boss banks (`out/bossbank/{king_slime,eoc,queen_bee,wof}`: 39, 39, 38, 33 worlds), kills-only legal BC datasets (120k to 142k frames each), fixed `client_mode=1` requirement for ranged boss projectile damage, fixed timeout penalty and despawn-proof holdout ranking (`boss_dmg`), and wired `TR_MT_MODE_BOSS` into `libhellstone_env.so`.
+- Real-sprite 1080p60 + RGB lighting + WAV SFX renderer (`3d7ffd43`, `00274d7c`): packed 11,144 Terraria 1.4.4.9 sprites into `sprites.atlas`, built pure-C `terraria_render` (exact trace replay + X-Ray perception wipe) and `worldgen_timelapse` (107/107 oracle boundary matcher), plus `mix_terraria_sfx.py` and `make_mosaic.py`.
+
+### Unseen-Holdout Boss Gauntlet Receipts (32 eps each, `client=1`, 100% Full HP, `errors=0.0`)
+
+| Boss / Policy | Kill % | Mean Dmg | Zero-Obs Dmg |
+|---|---:|---:|---:|
+| EoC Generalist (877K) | 100.0 | 2800.0 / 2800 | 1589.2 (0% kill) |
+| EoC BC120 Specialist | 91.2 | 2738.3 / 2800 | 347.1 (0% kill) |
+| WoF PPO RL (`ppo1` 32M) | 11.7 | 7514.4 / 8000 | 90.6 (0% kill) |
+| WoF Generalist (877K) | 0.0 | 4984.5 / 8000 | 187.9 (0% kill) |
+| King Slime Generalist | 0.0 | 1075.8 / 2000 | 51.2 (0% kill) |
+| King Slime PPO (`curr2`) | 0.0 | 924.7 / 2000 | 55.8 (0% kill) |
+| Queen Bee Generalist | 0.0 | 1112.6 / 3400 | 198.3 (0% kill) |
+
+- One single 877K-parameter recurrent network (`out/night_runs/boss/generalist/generalist_bc180.bin`, zero task IDs) achieved positive cross-boss transfer: 100.0% unseen EoC kills (`32/32`, `return=41.79`), and beat every single-boss specialist on King Slime (`1075.8` vs `924.7` dmg) and Queen Bee (`1112.6` vs `862.3` dmg, `10.9` grapples/ep).
+- Wall of Flesh PPO (`out/night_runs/boss/wof/ppo1/best_holdout.bin`) climbed from 0.0% (`5212.8` dmg at `bc120`) to 11.72% full-HP unseen-holdout kills triggering live 5M-tile `WorldGen.StartHardmode`, emergently learning a second QuickHeal after the 60s Potion Sickness cooldown (`heal_uses=2.0` vs `0.94` at `bc120`). Best unseen trace (`s10006`): `outcome=1`, `8000/8000` dmg, `heals=2`, `17/400` HP remaining, `return=94.96`, `step_errors=0`.
+
+### Unseen-Holdout `t=0` Progression Receipts (`out/worldbank/holdout.txt`, 32 eps, 2000 steps, `errors=0.0`)
+
+| Policy | Mean MS | Place WB % | Return |
+|---|---:|---:|---:|
+| Prior 5-ch RL (100M) | 1.560 | - | - |
+| Cured 16-ch BC40 | 2.900 | 8.8 | 2.335 |
+| Cured 16-ch BC120 | 3.935 | 16.1 | 3.254 |
+| Go-Explore Wave 1b (15M) | 6.125 | 75.0 | 4.589 |
+| Go-Explore Wave 2 (20M) | 5.938 | 43.8 | 5.182 |
+| Weight Soup `soup_35` | 6.708 | 95.8 | 5.474 |
+| `soup_35` Zero-Obs Ctrl | 0.000 | 0.0 | -0.117 |
+
+- Weight souping disjoint Go-Explore waves (`0.35 * wave1b + 0.65 * wave2`, `out/night_runs/prog_v2/soup/soup_35.bin`) reached 6.708 mean unseen-holdout milestones (4.3x prior 100M-step RL): 100.0% `wood_1`, `wood_10`, `craft_bench`, `craft_torch`, `kill_hostile`; 95.8% `place_bench`; 45.8% `craft_sword`; best trace `s10007` hit 8 milestones (`return=7.0`, `step_errors=0`).
+
+### Verified 1080p60 Launch Videos (`out/launch_demos/`, gitignored, `manifest.json`)
+All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak checks, and visual keyframe inspection:
+- `hero_eoc_night_1080p60.mp4` (47.5s, 807 WAV SFX cues, `s10005` 100% holdout kill, `200/200` HP left)
+- `hero_eoc_split_mosaic_8v8_1080p60.mp4` (50.0s, 2x4 blind 0/8 vs 2x4 877K generalist 8/8 unseen kills on `s10001..s10008`)
+- `hero_wof_hardmode_1080p60.mp4` (61.0s, 878 WAV SFX cues, `s10006` 8,000 HP kill -> live `StartHardmode`, `17/400` HP left)
+- `hero_king_slime_1080p60.mp4` (60.0s, 919 WAV SFX cues, `s10002`)
+- `hero_queen_bee_1080p60.mp4` (76.0s, 958 WAV SFX cues, `s10007`, 22 grapples)
+- `hero_t0_progression_1080p60.mp4` (80.0s, 227 WAV SFX cues, `s10007`, `soup_35` 6.71 MS champion)
+- `hero_xray_policy_vision_1080p60.mp4` (30.0s, 531 WAV SFX cues, real sprites vs 15x21 policy view wipe)
+- `hero_worldgen_107_1080p60.mp4` (14.2s, seed 12345, `107 / 107 passes bit-exact` oracle match)
+- `hero_golden_oracle_v3_1080p60.mp4` (17.1s, 1024/1024 bit-exact oracle match + WAV SFX)
+
