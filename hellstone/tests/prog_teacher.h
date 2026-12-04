@@ -8,10 +8,13 @@
  * (tr_prog_aim_offset), so no jump-place timing is needed.
  *
  * Plan: chop wood -> craft and place a surface Work Bench, craft a sword
- * (and a bow when wood allows) -> staircase-dig down for stone and ore,
+ * (and a bow when wood allows) while keeping the wood for an underground
+ * Work Bench, Furnace and torches -> staircase-dig down for stone and ore,
  * steering toward the nearest visible ore, killing hostiles for gel ->
- * underground mini-base in a flat tunnel: Work Bench, torches, Furnace,
- * bars, Anvil, metal pickaxe.
+ * underground mini-base in a flat tunnel as soon as 20 stone and a few ore
+ * are in hand: Work Bench, torches, Furnace, bars -> pack it up, dig for
+ * more ore -> second base: bars, Anvil, metal pickaxe, armor. Wooden armor
+ * waits until the Furnace is crafted.
  */
 #ifndef HELLSTONE_TESTS_PROG_TEACHER_H
 #define HELLSTONE_TESTS_PROG_TEACHER_H
@@ -111,7 +114,7 @@ static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
     tc->mode = PT_CHOP;
     tc->dir = dir >= 0 ? 1 : -1;
     tc->last_cx = -1.0f;
-    tc->wood_target = wood_target > 0 ? wood_target : 45;
+    tc->wood_target = wood_target >= 48 ? wood_target : 48;
     tc->sp_x = -1;
 }
 
@@ -358,9 +361,11 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     uint32_t ms = v->milestones;
     int wood = pt_mat(obs, PT_WOOD);
     int have_bench = pt_mat(obs, PT_BENCH) > 0;
-    /* Wood kept for the underground Work Bench (10, unless carried),
-     * Furnace (4) and metal pickaxe (3). */
-    int reserve = (tc->base_visits > 0 ? 0 : 4) + (have_bench ? 0 : 10) + 3;
+    int furnace_done = (ms & TR_PROG_M_CRAFT_FURNACE) != 0;
+    /* Wood kept until the Furnace is crafted: the underground Work Bench
+     * (10, unless carried), the Furnace (4) and torches / pickaxe (4).
+     * Afterwards only the bench (unless carried) and a pickaxe (3). */
+    int reserve = furnace_done ? (have_bench ? 0 : 10) + 3 : (have_bench ? 0 : 10) + 4 + 4;
 
     if (pt_craftable(obs, TR_PROG_CRAFT_METAL_PICK) && !(ms & TR_PROG_M_METAL_PICK))
         return TR_PROG_CRAFT_METAL_PICK;
@@ -368,20 +373,23 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
         return TR_PROG_CRAFT_ANVIL;
     if (pt_craftable(obs, TR_PROG_CRAFT_METAL_BAR) && tc->mode == PT_BASE)
         return TR_PROG_CRAFT_METAL_BAR;
+    /* Furnace before torches: a 1-wood torch must not take the Furnace's
+     * last 4 wood. Torches restock below 3 whatever the reserve. */
+    if (pt_craftable(obs, TR_PROG_CRAFT_FURNACE) && !furnace_done)
+        return TR_PROG_CRAFT_FURNACE;
     if (pt_craftable(obs, TR_PROG_CRAFT_TORCH)
         && (pt_mat(obs, PT_TORCH) < 3 || (pt_mat(obs, PT_TORCH) < 9 && wood > reserve)))
         return TR_PROG_CRAFT_TORCH;
-    if (pt_craftable(obs, TR_PROG_CRAFT_FURNACE) && !(ms & TR_PROG_M_CRAFT_FURNACE))
-        return TR_PROG_CRAFT_FURNACE;
     if (pt_craftable(obs, TR_PROG_CRAFT_WOOD_SWORD) && !(ms & TR_PROG_M_CRAFT_SWORD)
         && wood >= 7 + reserve)
         return TR_PROG_CRAFT_WOOD_SWORD;
     if (pt_craftable(obs, TR_PROG_CRAFT_WOOD_BOW) && !(ms & TR_PROG_M_CRAFT_BOW)
         && wood >= 10 + reserve)
         return TR_PROG_CRAFT_WOOD_BOW;
-    /* Armor: a Wood Helmet (20) once the sword is done and the base wood is
-     * kept; metal pieces from spare bars once the metal pickaxe exists. */
-    if (pt_craftable(obs, TR_PROG_CRAFT_ARMOR)
+    /* Armor never before the Furnace (wooden armor would starve it): then a
+     * Wood Helmet (20) once the sword is done and the bench wood is kept;
+     * metal pieces from spare bars once the metal pickaxe exists. */
+    if (pt_craftable(obs, TR_PROG_CRAFT_ARMOR) && furnace_done
         && ((!(ms & TR_PROG_M_ARMOR_PIECE) && (ms & TR_PROG_M_CRAFT_SWORD)
              && wood >= 20 + reserve)
             || ((ms & TR_PROG_M_METAL_PICK) && tc->mode == PT_BASE)))
@@ -757,7 +765,7 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         return;
     /* The Furnace needs 20 Stone: short of it with ore in hand, mine stone
      * in reach, else steer toward the remembered stone (memory slot 4). */
-    if (pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 6) {
+    if (pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 3) {
         for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
             int32_t ax;
             int32_t ay;
@@ -827,7 +835,7 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         }
     }
     if (ore_found && ore_dx != 0 && tc->flip_cooldown == 0
-        && !(pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 6))
+        && !(pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 3))
         tc->dir = ore_dx > 0 ? 1 : -1;
     d = tc->dir;
 
@@ -1074,10 +1082,11 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             if (pt_craft_choice(tc, obs, v) == TR_PROG_CRAFT_NONE
                 || !pt_near(obs, v, TR_PROG_TILE_BENCH)) {
                 if (++tc->idle_steps > 8) {
-                    /* Pack the surface Work Bench and carry it down: the
-                     * underground base then needs no second 10 wood. */
-                    tc->mode = pt_hotbar(obs, PT_CAT_PICK) >= 0 ? PT_PACK : PT_DIG;
-                    tc->pack_steps = 0;
+                    /* Leave the surface Work Bench and dig straight down: the
+                     * kept wood (>= 18) buys a fresh underground bench, which
+                     * is easier to imitate than mining this one and chasing
+                     * its drop. */
+                    tc->mode = PT_DIG;
                     tc->idle_steps = 0;
                 }
             }
@@ -1092,11 +1101,11 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         int ready;
         if (tc->base_visits == 0) {
             ready = stone >= 20 && can_torch && bench && wood >= 4 + (pt_mat(obs, PT_BENCH) > 0 ? 0 : 10)
-                && (ore >= 15 || frac > 0.55f);
+                && (ore >= 3 || frac > 0.65f);
         } else {
             /* Rebuild with the carried stations once more ore is in hand. */
             ready = bench && pt_mat(obs, PT_FURNACE) > 0
-                && (ore >= 15 || (frac > 0.80f && ore >= 3));
+                && (ore >= 12 || (frac > 0.70f && ore >= 3));
         }
         if (!tc->base_done && ready && pt_grounded(obs)) {
             tc->mode = PT_BASE;
@@ -1130,8 +1139,7 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             (void)pt_use_crystal(tc, obs, act);
     }
 
-    act[5] = pt_craft_choice(tc, obs, v);
-    (void)pt_seen;
+    act[5] = pt_craft_choice(tc, obs, v);    (void)pt_seen;
     tc->step++;
 }
 

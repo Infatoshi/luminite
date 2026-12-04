@@ -170,7 +170,9 @@ static void teacher_act(teacher_t *tc, const float obs[TR_PROG_OBS],
     if (exec_act != clean_act)
         memcpy(exec_act, clean_act, sizeof(int32_t) * TR_PROG_ACT);
     if (noise > 0.0f && rng != NULL && pr_rng_f01(rng) < noise) {
-        int h = (int)(pr_rng_next(rng) % 6u);
+        /* Jitter movement/jump/use/aim/hotbar (heads 0..4), never craft (head 5)
+         * so random craft noise cannot burn the wood reserve before Furnace. */
+        int h = (int)(pr_rng_next(rng) % 5u);
         exec_act[h] = (int)(pr_rng_next(rng) % (uint64_t)k_prog_act_sizes[h]);
     }
 }
