@@ -525,4 +525,30 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
 - **Ablation takeaways:** (1) `_C.bc_train` batch size tracks `total_agents`, so `B=16` with 3-stage Muon LR decay (`2e-3 -> 6e-4 -> 1.8e-4`) is critical; (2) filtering DAgger by `--min-milestones 11` (`prog_v5`) created survivorship bias, and removing early Wooden Armor cut underground survival nearly in half (`mean_len` 4,014 -> 2,026-2,286).
 - **New 1080p60 launch video (`out/launch_demos/hero_t0_deep_14ms_1080p60.mp4`, SHA-256 `1a5412f7...`):** 300.0s, 1920x1080 60fps + 990 real Terraria 1.4.4.9 WAV SFX cues (`rms=0.0177`, `peak=0.7547`), visually verified `client=1` bit-exact (`milestones=0x18fff, count=14`) showing Wooden Armor, placed glowing underground Furnace, Copper Ore vein, Copper Bar in hotbar, and underwater Blue Jellyfish.
 
+## 2026-12-05 (Early Morning) — Per-World Quotas, Style-7 Port, `hidden_size=512`, and `detach_critic=1` RL Lift (`prog_v7` / `prog_v8`)
+
+### Infrastructure & Reframe-Audit Fixes Landed
+- **Per-world LBC1 recycle quota caps** (`puffer6-luminite` `ca69f126`): capped each training world at `ceil(max_eps / n_scen)` (3 of 64 slots across 31 worlds) and verified via C unit tests; live 31-world RL immediately expanded `recycle.lbc` from 1 world (`scen_slot=11`) to 22 unique training worlds (`53` eps, `47` pure `t=0`, `max_per_scen=3`).
+- **Exact `style-7` pressure plate port + 68-wood armor/furnace teacher** (`luminite` `9e97abac`): ported `Collision.cs:2363` `num5 == 7` to `tr_tick_kill_tile` (`462 PASS / 0 FAIL`, `16/16` self-test), dropping RL holdout errors from `0.0798` to `0.0000`.
+- **True online DAgger collector + `detach_critic=1` + `hidden_size=512` (`2.16M` params)** (`puffer6-luminite` `f5eacfdb`, `10eb4a39`): wired `dagger_path` / `dagger_beta` (rejected in `eval_mode=1`, `craftable@t=1.000`) and added `detach_critic=1` in `models.cu:1226` so uncalibrated epoch-1 asymmetric critic gradients no longer corrupt the shared MinGRU trunk during BC-to-PPO handoff.
+
+### Unseen-Holdout `t=0` Progression Receipts (`out/worldbank/holdout.txt`, `eval_mode=1`, `0` fast-paths, `errors=0.0000`)
+
+| Policy & Gate | Mean MS | Place WB / Swd (%) | St20 / Ore (%) | Armor (%) |
+|---|---:|---:|---:|---:|
+| `v4/bc120` (h256, 2k) | 8.375 | 87.5 / 75.0 | 37.5 / 37.5 | 43.8 |
+| `v4/bc120` (h256, c1 4.5k) | 7.688 | 74.3 / 46.5 | 44.4 / 38.2 | 20.8 |
+| `v8/r0` BC (h512, 2k) | 8.188 | 81.2 / 75.0 | 25.0 / 18.8 | 43.8 |
+| `v8/r0` BC (h512, c1 4.5k) | 7.875 | 98.0 / 32.0 | 30.0 / 12.0 | 20.0 |
+| `v8/rl_detach` best (h512, 2k) | 8.500 | 94.0 / 88.0 | 25.0 / 31.0 | 50.0 |
+| `v8/rl_detach` best (h512, c1 4.5k) | 8.664 | 100.0 / 99.0 | 32.0 / 10.0 | 49.0 |
+| `v8/rl_detach` best (h512, dyn 8k 64ep) | 8.526 | 100.0 / 86.0 | 21.0 / 12.0 | 63.0 |
+| `v8/rl_detach` best Zero-Obs (c1 4.5k) | 2.087 | 0.0 / 0.0 | 0.0 / 1.0 | 0.0 |
+| `v8/rl_detach` `soup_bl` (h512, 2k) | 8.700 | 95.0 / 80.0 | 7.0 / 10.0 | 82.0 |
+
+- **`detach_critic=1` proved true PPO RL lift over BC across all 31 worlds:** without `detach_critic`, 31-world RL (`v7/wave_from_v4`) crashed at 3.5M (`place_wb` 35%, 6.40 MS). With `detach_critic=1` on `h512` (`v8/rl_detach/seed_42/best_holdout.bin`), unseen holdout climbed monotonically above `r0` BC from 7.875 to **8.664 MS** (`client=1 4.5k`, identical across seeds 100 and 200; 100% `place_bench`, 99-100% `craft_sword`, 49% `armor`, 32% `stone_20`, 0.0000 errors), hit **8.526 MS** on 64-ep dynamic 8k, and reached **8.700 MS** on 2k (`soup_best50_last50.bin`, 5.6x original 1.560 RL), while `soup_r040_best60.bin` logged a third unseen Furnace+Metal-Bar world (`s10005`, 13 MS, 0 errors). At 9M steps, `rl_detach` reached 49.4% `mine_ore` (`100%` `place_bench`, `95.5%` `craft_sword`, 8.045 MS) and `max_milestones=16.0` (12.5% live Anvil) on training rollouts.
+- **Clean negative results recorded:** (1) 68-wood teacher (`prog_v7/bc120`) delayed digging until nightfall (`mean_len` 2,234 vs 4,014); (2) passive online DAgger against stateful `prog_teacher.h` (`v8/r1..r3`) degraded (`7.88 -> 7.44 -> 5.77 -> 5.24`) because the teacher's internal FSM desyncs from student states; (3) offline BC distillation on stochastic RL `recycle.lbc` (`craftable@t=0.610`) hurt `stone_20` (`ei_pure`).
+- **Remaining blocker for unseen Anvil / Metal Pickaxe:** `prog_env.c` lumps all ores (`TR_PROG_TILE_ORE=0.35`) and bars (`pg_count_ore`/`pg_count_bars`) into single scalars so neither teacher nor policy can distinguish Iron/Lead (Anvil-capable) from Copper/Tin, capping even the teacher at 8.3% Anvil and 0% Metal Pickaxe.
+
+
 
