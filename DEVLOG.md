@@ -497,3 +497,32 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
 - `hero_worldgen_107_1080p60.mp4` (14.2s, seed 12345, `107 / 107 passes bit-exact` oracle match)
 - `hero_golden_oracle_v3_1080p60.mp4` (17.1s, 1024/1024 bit-exact oracle match + WAV SFX)
 
+## 2026-12-04 (Afternoon) — Dynamic-Horizon From-Scratch `t=0` Progression Sprint (`prog_v4` / `prog_v5` / `prog_v6`)
+
+### Infrastructure & Bug Fixes Landed
+- **Dynamic milestone-extended stall horizon + 16-float legal explored-map memory + Armor/Summon crafts** (`luminite` `0c112ea3`, `puffer6-luminite` `0ba218f9`): `stall_steps` resets on every newly earned milestone and every Go-Explore restore up to `max_steps` (allowed in `eval_mode=1` as an episode-end rule). Fixed mid-swing hotbar switch bug in `prog_env.c`.
+- **Go-Explore stage-hijack fix** (`puffer6-luminite` `005aeedf`): remapped surface Wooden Bow (bit 15) and Wooden Armor (bit 16) to stage 0 in `goexplore_archive.h` so they no longer outrank underground Stone20 through Metal Pickaxe.
+- **20-bit own-episode past milestone self-history (`TR_PROG_OBS = 453`) + clean-label DAgger + `t=0`-first Top-K recycling** (`luminite` `0e5fb058`, `puffer6-luminite` `40b2752c`): zero future/world peeking, zeroed under `--zero-obs 1`, boss `TR_BOSS_OBS = 415` untouched.
+- **Furnace-first teacher & non-craft DAgger jitter** (`luminite` `63a10afe`): prevented random craft noise from draining wood during recording.
+- **Renderer craft-subtick parity fix** (`luminite` `005e5c21`): gated `env_mode=1` `act[5]` (craft) in `terraria_render.c` to subtick 0 matching `mt_env.c` (`k > 0 -> TR_PROG_CRAFT_NONE`), restoring 100% bit-exact `client=1` replay (`milestones=0x18fff, count=14`).
+
+### Unseen-Holdout `t=0` Progression Receipts (`out/worldbank/holdout.txt`, `eval_mode=1`, `lr=0`, `dust=0`, `dirty=0`, `light=0`)
+
+| Policy & Gate | Mean MS | Stone20 % | Ore % | Furn/Bar % | Err |
+|---|---:|---:|---:|---:|---:|
+| Overnight `soup_35` (2k, 32ep) | 6.708 | 0.0 | 0.0 | 0.0 / 0.0 | 0.0000 |
+| `prog_v4/bc120` (2k, 32ep) | 8.375 | 37.5 | 37.5 | 0.0 / 0.0 | 0.0000 |
+| `prog_v4/bc120` (`client=1`, 4.5k, 32ep) | 7.688 | 44.4 | 38.2 | 2.1 / 2.1 | 0.0000 |
+| `prog_v4/bc120` (dyn 8k, 64ep) | 7.905 | 19.7 | 14.6 | 0.0 / 0.0 | 0.0000 |
+| `prog_v4/bc120` Zero-Obs (dyn 8k) | 0.000 | 0.0 | 0.0 | 0.0 / 0.0 | 0.0000 |
+| `prog_v4/wave1` best (8k, 32ep) | 6.938 | 11.2 | 11.2 | 8.0 / 8.0 | 0.0798 |
+| `prog_v5/bc120_b16` (2k, 32ep) | 7.750 | 12.5 | 25.0 | 0.0 / 0.0 | 0.0000 |
+| `prog_v5/bc120_b16` (4.5k, 32ep) | 7.206 | 7.0 | 4.0 | 2.0 / 1.0 | 0.0000 |
+
+- **Peak unseen-holdout `t=0` trace (`prog_v4/bc120`, `client=1`, `s10004`, `step_errors=0`):** **14 milestones** in 4,500 steps (`return=13.078`): `wood_1`, `wood_10`, `kill_hostile`, `craft_torch`, `craft_bench`, `place_bench`, `craft_sword`, `craft_bow`, `stone_20`, `mine_ore`, `craft_furnace`, `armor_piece`, `place_furnace`, `metal_bar`.
+- **Second independent unseen-holdout Furnace+Bar trace (`prog_v5/bc120_b16`, `s10006`, `step_errors=0`):** **13 milestones** (`return=12.208`, `100.0%` `place_bench` across unseen holdout).
+- **Dynamic Go-Explore RL (`prog_v4/wave1` & `prog_v5/wave1`):** reached **8.0%** unseen-holdout `craft_furnace` / `place_furnace` / `metal_bar` (`prog_v4/wave1/seed_42/best_holdout.bin`, `errors=0.0798` from unported `style-7` underground pressure plates) and collected 283 pure `t=0` Furnace/Bars/Anvil RL runs across `train_31.txt` (including `t=0` Craft Anvil, `end_stage=11`, in `prog_v5/wave1/seed_42/recycle.lbc`), though RL overfit training worlds and trailed `prog_v4/bc120` on mean unseen milestones.
+- **Ablation takeaways:** (1) `_C.bc_train` batch size tracks `total_agents`, so `B=16` with 3-stage Muon LR decay (`2e-3 -> 6e-4 -> 1.8e-4`) is critical; (2) filtering DAgger by `--min-milestones 11` (`prog_v5`) created survivorship bias, and removing early Wooden Armor cut underground survival nearly in half (`mean_len` 4,014 -> 2,026-2,286).
+- **New 1080p60 launch video (`out/launch_demos/hero_t0_deep_14ms_1080p60.mp4`, SHA-256 `1a5412f7...`):** 300.0s, 1920x1080 60fps + 990 real Terraria 1.4.4.9 WAV SFX cues (`rms=0.0177`, `peak=0.7547`), visually verified `client=1` bit-exact (`milestones=0x18fff, count=14`) showing Wooden Armor, placed glowing underground Furnace, Copper Ore vein, Copper Bar in hotbar, and underwater Blue Jellyfish.
+
+
