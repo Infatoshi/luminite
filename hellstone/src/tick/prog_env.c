@@ -612,6 +612,7 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
     st->prev_wood = pg_count_item(p, PG_IT_WOOD);
     st->prev_stone = pg_count_item(p, PG_IT_STONE);
     st->prev_ore = pg_count_ore(p);
+    st->prev_iron_ore = pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE);
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
         const tr_tick_npc_t *n = &sim->npcs[i];
         st->npc_live[i] = n->active ? 1u : 0u;
@@ -840,6 +841,8 @@ static float pg_encode_tile(const tr_tick_sim_t *sim, const tr_world_t *w,
             return TR_PROG_TILE_TREE;
         if (t == 21 || t == 12 || t == 26) /* Chest, Life Crystal, Altar */
             return TR_PROG_TILE_SPECIAL;
+        if (t == PG_TL_IRON || t == PG_TL_LEAD)
+            return TR_PROG_TILE_IRON_ORE;
         if (pg_is_ore_tile(t))
             return TR_PROG_TILE_ORE;
         if (t == PG_TL_WORKBENCH)
@@ -911,7 +914,9 @@ static float pg_hotbar_category(const tr_tick_item_t *it)
     return 1.0f;
 }
 
-/* Explored-map memory slot of a grid tile code, -1 for none. */
+/* Primary explored-map memory slot of a grid tile code, -1 for none. Iron
+ * and lead ore map to the metal ore slot here and also feed
+ * TR_PROG_MEM_IRON (pg_mem_match). */
 static int pg_mem_slot(float code)
 {
     if (code == TR_PROG_TILE_BENCH)
@@ -920,13 +925,21 @@ static int pg_mem_slot(float code)
         return TR_PROG_MEM_FURNACE;
     if (code == TR_PROG_TILE_ANVIL)
         return TR_PROG_MEM_ANVIL;
-    if (code == TR_PROG_TILE_ORE)
+    if (code == TR_PROG_TILE_ORE || code == TR_PROG_TILE_IRON_ORE)
         return TR_PROG_MEM_ORE;
     if (code == TR_PROG_TILE_STONE)
         return TR_PROG_MEM_STONE;
     if (code == TR_PROG_TILE_SPECIAL)
         return TR_PROG_MEM_SPECIAL;
     return -1;
+}
+
+/* 1 when a grid tile code belongs to memory slot k. */
+static int pg_mem_match(float code, int k)
+{
+    if (k == TR_PROG_MEM_IRON)
+        return code == TR_PROG_TILE_IRON_ORE;
+    return pg_mem_slot(code) == k;
 }
 
 static float pg_mem_rel(int32_t d)
@@ -990,6 +1003,12 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                     view_x[ms] = gx;
                     view_y[ms] = gy;
                 }
+                if (code == TR_PROG_TILE_IRON_ORE
+                    && (view_d2[TR_PROG_MEM_IRON] < 0 || d2 < view_d2[TR_PROG_MEM_IRON])) {
+                    view_d2[TR_PROG_MEM_IRON] = d2;
+                    view_x[TR_PROG_MEM_IRON] = gx;
+                    view_y[TR_PROG_MEM_IRON] = gy;
+                }
             }
         }
     }
@@ -999,7 +1018,7 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
      * in-view tile (both measured from the current grid center). */
     for (k = 0; k < TR_PROG_MEM_SLOTS; k++) {
         if (st->mem_valid[k]
-            && pg_mem_slot(pg_encode_tile(sim, w, st->mem_x[k], st->mem_y[k])) != k)
+            && !pg_mem_match(pg_encode_tile(sim, w, st->mem_x[k], st->mem_y[k]), k))
             st->mem_valid[k] = 0;
         if (view_d2[k] >= 0) {
             int32_t mdx = st->mem_x[k] - tx;
@@ -1151,8 +1170,9 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     for (k = 1; k <= TR_PROG_CRAFT_BASE; k++)
         obs[o++] = pg_find_available_candidate(sim, k) > 0 ? 1.0f : 0.0f;
 
-    /* Explored-map memory (16 floats). */
-    for (k = 0; k < TR_PROG_MEM_SLOTS; k++) {
+    /* Explored-map memory (16 floats): slots 0..5; the Iron/Lead slot is
+     * written in its own block at TR_PROG_OBS_IRON. */
+    for (k = 0; k < TR_PROG_MEM_IRON; k++) {
         int v = st->mem_valid[k];
         obs[o++] = v ? pg_mem_rel(st->mem_x[k] - tx) : 0.0f;
         obs[o++] = v ? pg_mem_rel(st->mem_y[k] - ty) : 0.0f;
@@ -1169,13 +1189,30 @@ void tr_prog_observe_actor(const tr_tick_sim_t *sim, tr_prog_state_t *st,
      * episode only; no world state beyond what it did. */
     for (k = 0; k < TR_PROG_SELF_HIST; k++)
         obs[o++] = (st->milestones >> k) & 1u ? 1.0f : 0.0f;
+
+    /* Iron/Lead block (5 floats): held anvil-metal ore and bars, and the
+     * nearest player-seen iron/lead ore tile. */
+    {
+        float iron_ore = (float)(pg_count_item(p, PG_IT_IRON_ORE)
+                                 + pg_count_item(p, PG_IT_LEAD_ORE));
+        float iron_bars = (float)(pg_count_item(p, PG_IT_IRON_BAR)
+                                  + pg_count_item(p, PG_IT_LEAD_BAR));
+        int v = st->mem_valid[TR_PROG_MEM_IRON];
+        obs[o++] = iron_ore / (iron_ore + 15.0f);
+        obs[o++] = iron_bars / (iron_bars + 10.0f);
+        obs[o++] = v ? pg_mem_rel(st->mem_x[TR_PROG_MEM_IRON] - tx) : 0.0f;
+        obs[o++] = v ? pg_mem_rel(st->mem_y[TR_PROG_MEM_IRON] - ty) : 0.0f;
+        obs[o++] = v ? 1.0f : 0.0f;
+    }
 }
 
 _Static_assert(TR_PROG_MEM_FEAT == 4 * 3 + 2 * 2, "memory layout");
+_Static_assert(TR_PROG_MEM_IRON == 6 && TR_PROG_MEM_SLOTS == 7, "iron memory slot");
 _Static_assert((int)TR_PROG_SELF_HIST == (int)TR_PROG_MILESTONE_COUNT,
                "self-history covers every milestone");
 _Static_assert(TR_PROG_OBS_SELF_HIST == 433, "TR_PROG_OBS_SELF_HIST");
-_Static_assert(TR_PROG_OBS == 453, "TR_PROG_OBS");
+_Static_assert(TR_PROG_OBS_IRON == 453, "TR_PROG_OBS_IRON");
+_Static_assert(TR_PROG_OBS == 458, "TR_PROG_OBS");
 
 enum {
     PG_NEAR_RX = 96,
@@ -1364,30 +1401,31 @@ void tr_prog_observe_critic(const tr_tick_sim_t *sim,
 float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                      int enable_shaping)
 {
-    /* Milestone rewards at 0.25x the original ladder: every single-step
-     * reward (max KILL_BOSS 6.25) fits inside reward_clip = 10 and episode
-     * returns stay in a range the value head can track. */
+    /* Milestone ladder: underground smelting and metal-tier milestones
+     * dominate the surface crafts, so the deepest step outweighs every
+     * wood-tier craft. Every single-step reward (max KILL_BOSS 8.0) fits
+     * inside reward_clip = 10. */
     static const float k_m_rew[TR_PROG_MILESTONE_COUNT] = {
         0.25f,  /* 0: WOOD_1 */
         0.50f,  /* 1: WOOD_10 */
         0.75f,  /* 2: CRAFT_BENCH */
         1.00f,  /* 3: PLACE_BENCH */
-        0.75f,  /* 4: STONE_20 */
-        0.75f,  /* 5: MINE_ORE */
+        1.00f,  /* 4: STONE_20 */
+        1.25f,  /* 5: MINE_ORE */
         0.50f,  /* 6: CRAFT_TORCH */
-        0.75f,  /* 7: CRAFT_FURNACE */
+        2.50f,  /* 7: CRAFT_FURNACE */
         0.75f,  /* 8: CRAFT_SWORD */
         0.75f,  /* 9: KILL_HOSTILE */
-        0.875f, /* 10: PLACE_FURNACE */
-        1.25f,  /* 11: METAL_BAR */
-        1.25f,  /* 12: CRAFT_ANVIL */
-        1.375f, /* 13: PLACE_ANVIL */
-        1.25f,  /* 14: METAL_PICK */
-        1.00f,  /* 15: CRAFT_BOW */
-        1.25f,  /* 16: ARMOR_PIECE */
-        2.50f,  /* 17: LIFE_CRYSTAL */
-        2.50f,  /* 18: BOSS_SUMMON */
-        6.25f   /* 19: KILL_BOSS */
+        2.75f,  /* 10: PLACE_FURNACE */
+        3.50f,  /* 11: METAL_BAR */
+        4.50f,  /* 12: CRAFT_ANVIL */
+        4.50f,  /* 13: PLACE_ANVIL */
+        5.00f,  /* 14: METAL_PICK */
+        0.50f,  /* 15: CRAFT_BOW */
+        0.60f,  /* 16: ARMOR_PIECE */
+        5.00f,  /* 17: LIFE_CRYSTAL */
+        5.50f,  /* 18: BOSS_SUMMON */
+        8.00f   /* 19: KILL_BOSS */
     };
     static const int32_t k_subgoal_slots[5] = {
         TR_PROG_CRAFT_WORKBENCH,
@@ -1400,6 +1438,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     int32_t wood = pg_count_item(p, PG_IT_WOOD);
     int32_t stone = pg_count_item(p, PG_IT_STONE);
     int32_t ore = pg_count_ore(p);
+    int32_t iron_ore = pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE);
     int32_t bars = pg_count_bars(p);
     int32_t wb = pg_count_item(p, PG_IT_WORKBENCH);
     int32_t torch = pg_count_item(p, PG_IT_TORCH);
@@ -1503,6 +1542,15 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
             rew += 0.0075f * (float)(s_new - s_old);
         if (o_new > o_old)
             rew += 0.025f * (float)(o_new - o_old);
+        /* Iron/Lead pickup bonus: +0.05 per newly held ore up to 15 total
+         * (+0.75 max), on top of the generic ore delta, so the anvil metal
+         * outranks copper/tin veins. */
+        {
+            int32_t i_old = st->prev_iron_ore < 15 ? st->prev_iron_ore : 15;
+            int32_t i_new = iron_ore < 15 ? iron_ore : 15;
+            if (i_new > i_old)
+                rew += 0.05f * (float)(i_new - i_old);
+        }
 
         /* One-time craft-readiness subgoal bonuses (+0.125 each). */
         for (k = 0; k < 5; k++) {
@@ -1557,6 +1605,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     st->prev_wood = wood;
     st->prev_stone = stone;
     st->prev_ore = ore;
+    st->prev_iron_ore = iron_ore;
     st->prev_life = p->stat_life;
     return rew;
 }

@@ -565,6 +565,61 @@ static int test_mem_stall_armor(const char *scen)
         fail = 1;
     }
 
+    /* Iron/Lead: Lead ore 4 right / 1 down encodes 0.70 and fills both the
+     * metal ore slot and the Iron/Lead slot [455..457]; a nearer Copper ore
+     * 2 left / 3 down (13 vs 17 squared tiles) takes the metal ore slot
+     * only. Mining the Lead drops the Iron/Lead slot. Held Iron ore and Lead
+     * bars read at [453..454]; newly held Iron/Lead ore pays +0.05 each on
+     * top of the generic +0.025 ore delta. */
+    tpa_set_tile(sim, tx + 4, ty + 1, 167);
+    tpa_set_tile(sim, tx - 2, ty + 3, 7);
+    tr_item_set_defaults(sim, &p->inventory[21], 11); /* Iron Ore */
+    p->inventory[21].stack = 4;
+    tr_item_set_defaults(sim, &p->inventory[22], 704); /* Lead Bar */
+    p->inventory[22].stack = 2;
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[(TR_PROG_GRID_H / 2 + 1) * TR_PROG_GRID_W + TR_PROG_GRID_W / 2 + 4]
+            != TR_PROG_TILE_IRON_ORE
+        || obs[(TR_PROG_GRID_H / 2 + 3) * TR_PROG_GRID_W + TR_PROG_GRID_W / 2 - 2]
+            != TR_PROG_TILE_ORE
+        || obs[TR_PROG_OBS_MEM + 9] != -0.02f || obs[TR_PROG_OBS_MEM + 10] != 0.03f
+        || obs[TR_PROG_OBS_IRON] != 4.0f / 19.0f || obs[TR_PROG_OBS_IRON + 1] != 2.0f / 12.0f
+        || obs[TR_PROG_OBS_IRON + 2] != 0.04f || obs[TR_PROG_OBS_IRON + 3] != 0.01f
+        || obs[TR_PROG_OBS_IRON + 4] != 1.0f) {
+        fprintf(stderr, "FAIL iron obs ore_mem (%.3f %.3f) iron (%.4f %.4f %.3f %.3f %.1f)\n",
+                (double)obs[TR_PROG_OBS_MEM + 9], (double)obs[TR_PROG_OBS_MEM + 10],
+                (double)obs[TR_PROG_OBS_IRON], (double)obs[TR_PROG_OBS_IRON + 1],
+                (double)obs[TR_PROG_OBS_IRON + 2], (double)obs[TR_PROG_OBS_IRON + 3],
+                (double)obs[TR_PROG_OBS_IRON + 4]);
+        fail = 1;
+    }
+    tpa_set_tile(sim, tx + 4, ty + 1, -1);
+    tr_prog_observe_actor(sim, &st, obs);
+    if (st.mem_valid[TR_PROG_MEM_IRON] || obs[TR_PROG_OBS_IRON + 4] != 0.0f
+        || !st.mem_valid[TR_PROG_MEM_ORE]) {
+        fprintf(stderr, "FAIL iron memory kept mined lead (iron %d ore %d)\n",
+                (int)st.mem_valid[TR_PROG_MEM_IRON], (int)st.mem_valid[TR_PROG_MEM_ORE]);
+        fail = 1;
+    }
+    tpa_set_tile(sim, tx - 2, ty + 3, -1);
+    (void)tr_prog_reward(sim, &st, 1); /* absorb the ore/bar milestones */
+    (void)tr_prog_reward(sim, &st, 1);
+    tr_item_set_defaults(sim, &p->inventory[23], 700); /* Lead Ore */
+    p->inventory[23].stack = 3;
+    {
+        float r = tr_prog_reward(sim, &st, 1);
+        if (fabsf(r - (3.0f * 0.025f + 3.0f * 0.05f)) > 1e-5f || st.prev_iron_ore != 7) {
+            fprintf(stderr, "FAIL iron shaping reward %.4f prev_iron_ore %d\n", (double)r,
+                    (int)st.prev_iron_ore);
+            fail = 1;
+        }
+    }
+    for (i = 21; i <= 23; i++) {
+        p->inventory[i].type = 0;
+        p->inventory[i].stack = 0;
+    }
+    tr_prog_observe_actor(sim, &st, obs);
+
     /* Stall clock: 8 ticks without a new milestone end the episode; a new
      * milestone restarts the window. */
     tr_prog_set_stall_ticks(&st, 8);

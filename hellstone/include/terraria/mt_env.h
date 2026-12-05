@@ -49,7 +49,7 @@ extern "C" {
 
 #define TR_MT_ACT 6
 #define TR_MT_OBS 379
-#define TR_MT_PROG_OBS 453      /* env_mode 1 actor obs (prog_env.h TR_PROG_OBS) */
+#define TR_MT_PROG_OBS 458      /* env_mode 1 actor obs (prog_env.h TR_PROG_OBS) */
 #define TR_MT_BOSS_OBS 415      /* env_mode 2 actor obs (boss_env.h TR_BOSS_OBS) */
 #define TR_MT_PROG_CRITIC_OBS 32
 #define TR_MT_INFO 24
@@ -61,6 +61,7 @@ extern "C" {
 #define TR_MT_HAS_BOSS 1
 #define TR_MT_HAS_STALL 1       /* tr_mt_cfg_t.stall_steps; env_mode 1 obs is TR_MT_PROG_OBS */
 #define TR_MT_HAS_SELF_HIST 1   /* env_mode 1 obs [433..452]: own episode milestone bits */
+#define TR_MT_HAS_IRON_OBS 1    /* env_mode 1 obs [453..457]: Iron/Lead ore, bars, memory */
 
 enum {
     TR_MT_MODE_COMBAT = 0,

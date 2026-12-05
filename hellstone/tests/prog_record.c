@@ -98,7 +98,8 @@ static void print_grid(const float *obs)
     static const struct { float v; char c; } k_codes[] = {
         {TR_PROG_TILE_AIR, '.'}, {TR_PROG_TILE_FOLIAGE, ','}, {TR_PROG_TILE_SOFT, 'd'},
         {TR_PROG_TILE_PLATFORM, '='}, {TR_PROG_TILE_STONE, 's'}, {TR_PROG_TILE_TREE, 'T'},
-        {TR_PROG_TILE_SPECIAL, 'C'}, {TR_PROG_TILE_ORE, 'o'}, {TR_PROG_TILE_BENCH, 'B'},
+        {TR_PROG_TILE_SPECIAL, 'C'}, {TR_PROG_TILE_ORE, 'o'}, {TR_PROG_TILE_IRON_ORE, 'i'},
+        {TR_PROG_TILE_BENCH, 'B'},
         {TR_PROG_TILE_FURNACE, 'F'}, {TR_PROG_TILE_ANVIL, 'A'}, {TR_PROG_TILE_SOLID, '#'},
         {TR_PROG_TILE_WATER, '~'}, {TR_PROG_TILE_LAVA, 'L'}
     };
@@ -138,13 +139,14 @@ static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int3
     /* Variants: random first walk direction and wood target so the policy
      * does not memorize one seed layout. rng NULL = deterministic. */
     int dir = 1;
-    int wood_target = 68;
+    int wood_target = 48;
     if (rng) {
-        /* 68..84 wood: Bench 10 + Sword 7 + Bow 10 + Wood Helmet 20 = 47 on
-         * the surface, keeping >= 21 for the underground Bench, Furnace,
-         * torches and pickaxe. */
+        /* 48..60 wood: a short daytime chop so the player is underground
+         * before nightfall. Bench 10 + Sword 7 on the surface keeps >= 18 for
+         * the underground Bench, Furnace and torches; the Bow and Wood Helmet
+         * only when the chop ran long enough to keep that reserve. */
         dir = (pr_rng_next(rng) & 1u) ? 1 : -1;
-        wood_target = 68 + (int)(pr_rng_next(rng) % 17u);
+        wood_target = 48 + (int)(pr_rng_next(rng) % 13u);
     }
     pt_reset(&tc->pt, dir, wood_target);
     tc->frame_skip = frame_skip > 0 ? frame_skip : 1;
@@ -382,6 +384,9 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                     printf("  mem");
                     for (k = 0; k < TR_PROG_MEM_FEAT; k++)
                         printf(" %.2f", (double)o[TR_PROG_OBS_MEM + k]);
+                    printf("  iron ore=%d bars=%d mem=%.2f,%.2f,%.0f", pt_iron_ore(o),
+                           pt_iron_bars(o), (double)o[TR_PROG_OBS_IRON + 2],
+                           (double)o[TR_PROG_OBS_IRON + 3], (double)o[TR_PROG_OBS_IRON + 4]);
                     printf("\n");
                     print_grid(o);
                 }
@@ -466,12 +471,16 @@ static int record_episodes(const char *out_path, const char *const *scenarios, i
                 sum_rew += ep_rew[i];
                 for (b = 0; b < TR_PROG_MILESTONE_COUNT; b++)
                     rung_hits[b] += (ms >> b) & 1u;
+                /* Iron/Lead held in the episode's last recorded frame. */
+                const float *lo = ep_len[i] > 0 && ep_len[i] <= (int32_t)cap
+                    ? ep_obs[i] + (size_t)(ep_len[i] - 1) * TR_MT_PROG_OBS : NULL;
                 printf("EP %d env=%d len=%d ms=0x%05x n=%d rew=%.2f ore=%.0f wood=%.0f "
-                       "stone=%.0f torch=%.0f gel=%.0f\n",
+                       "stone=%.0f torch=%.0f gel=%.0f iron_ore=%d iron_bars=%d\n",
                        done_eps, i, ep_len[i], (unsigned)ms, __builtin_popcount(ms),
                        ep_rew[i], (double)info[i * TR_MT_INFO + 9],
                        (double)info[i * TR_MT_INFO + 7], (double)info[i * TR_MT_INFO + 8],
-                       (double)info[i * TR_MT_INFO + 19], (double)info[i * TR_MT_INFO + 20]);
+                       (double)info[i * TR_MT_INFO + 19], (double)info[i * TR_MT_INFO + 20],
+                       lo ? pt_iron_ore(lo) : -1, lo ? pt_iron_bars(lo) : -1);
                 fflush(stdout);
                 fwrite(ep_obs[i], sizeof(float), (size_t)ep_len[i] * TR_MT_PROG_OBS, f);
                 memcpy(all_act + (size_t)frames * TR_MT_ACT, ep_act[i],

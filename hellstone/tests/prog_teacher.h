@@ -7,13 +7,15 @@
  * edits. Every placement and dig uses the feet-anchored aim table
  * (tr_prog_aim_offset), so no jump-place timing is needed.
  *
- * Plan: chop 68+ wood -> craft and place a surface Work Bench, craft a
- * sword, a bow and a Wood Helmet while keeping 18 wood for an underground
- * Work Bench, Furnace and torches -> staircase-dig down for stone and ore,
- * steering toward the nearest visible ore, killing hostiles for gel ->
- * underground mini-base in a flat tunnel as soon as 20 stone and a few ore
- * are in hand: Work Bench, torches, Furnace, bars -> pack it up, dig for
- * more ore -> second base: bars, Anvil, metal pickaxe, armor.
+ * Plan: chop 48+ wood in daylight -> craft and place a surface Work Bench,
+ * craft a sword (a bow and a Wood Helmet only while 18 wood stay kept for
+ * an underground Work Bench, Furnace and torches) -> staircase-dig down for
+ * stone and ore, steering toward the nearest visible ore (Iron/Lead first
+ * until the Anvil exists), killing hostiles for gel -> underground mini-base
+ * in a flat tunnel as soon as 20 stone and a few ore are in hand: Work
+ * Bench, torches, Furnace, bars -> pack it up, dig down and out for
+ * Iron/Lead -> second base once 5 Iron/Lead bars are in reach (bars +
+ * ore / 3) or 15 ore: bars, Anvil, metal pickaxe, armor.
  */
 #ifndef HELLSTONE_TESTS_PROG_TEACHER_H
 #define HELLSTONE_TESTS_PROG_TEACHER_H
@@ -32,7 +34,8 @@ enum {
     PT_OBS_MAT = TR_PROG_OBS_MAT,
     PT_OBS_CRAFT = TR_PROG_OBS_CRAFT,
     PT_OBS_MEM = TR_PROG_OBS_MEM,
-    PT_OBS_CRAFT_EXT = TR_PROG_OBS_CRAFT_EXT
+    PT_OBS_CRAFT_EXT = TR_PROG_OBS_CRAFT_EXT,
+    PT_OBS_IRON = TR_PROG_OBS_IRON /* iron ore, iron bars, memory (dx, dy, valid) */
 };
 
 enum {
@@ -113,7 +116,7 @@ static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
     tc->mode = PT_CHOP;
     tc->dir = dir >= 0 ? 1 : -1;
     tc->last_cx = -1.0f;
-    tc->wood_target = wood_target >= 68 ? wood_target : 68;
+    tc->wood_target = wood_target >= 48 ? wood_target : 48;
     tc->sp_x = -1;
 }
 
@@ -153,18 +156,24 @@ static inline int pt_is_empty(float c) { return pt_feq(c, TR_PROG_TILE_AIR); }
 
 static inline int pt_is_liquid(float c) { return c < -0.1f; }
 
+/* Any metal ore tile: the 0.65 class or Iron/Lead (0.70). */
+static inline int pt_is_ore(float c)
+{
+    return pt_feq(c, TR_PROG_TILE_ORE) || pt_feq(c, TR_PROG_TILE_IRON_ORE);
+}
+
 /* Solid ground a station can stand on. */
 static inline int pt_is_floor(float c)
 {
     return pt_feq(c, TR_PROG_TILE_SOFT) || pt_feq(c, TR_PROG_TILE_STONE)
-        || pt_feq(c, TR_PROG_TILE_ORE) || pt_feq(c, TR_PROG_TILE_SOLID);
+        || pt_is_ore(c) || pt_feq(c, TR_PROG_TILE_SOLID);
 }
 
 /* Blocks a pickaxe should clear (never stations, chests, trees). */
 static inline int pt_is_diggable(float c)
 {
     return pt_feq(c, TR_PROG_TILE_SOFT) || pt_feq(c, TR_PROG_TILE_STONE)
-        || pt_feq(c, TR_PROG_TILE_ORE) || pt_feq(c, TR_PROG_TILE_SOLID)
+        || pt_is_ore(c) || pt_feq(c, TR_PROG_TILE_SOLID)
         || pt_feq(c, TR_PROG_TILE_PLATFORM);
 }
 
@@ -211,6 +220,20 @@ static inline int pt_mat(const float *obs, int idx)
 }
 
 enum { PT_WOOD, PT_STONE, PT_DIRT, PT_GEL, PT_ORE, PT_BARS, PT_TORCH, PT_BENCH, PT_FURNACE };
+
+/* Iron/Lead block counts (obs[453] ore n/(n+15), obs[454] bars n/(n+10)). */
+static inline int pt_count(float v, float scale)
+{
+    if (v <= 0.0f)
+        return 0;
+    if (v >= 0.9999f)
+        return 9999;
+    return (int)lroundf(scale * v / (1.0f - v));
+}
+
+static inline int pt_iron_ore(const float *obs) { return pt_count(obs[PT_OBS_IRON], 15.0f); }
+
+static inline int pt_iron_bars(const float *obs) { return pt_count(obs[PT_OBS_IRON + 1], 10.0f); }
 
 static inline int pt_craftable(const float *obs, int slot)
 {
@@ -744,6 +767,11 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     int d;
     int offs[3][2];
     int drop_dx = 0;
+    int need_iron = !(v->milestones & TR_PROG_M_CRAFT_ANVIL);
+    /* Once a bar exists only Iron/Lead unlocks anything (the Anvil): other
+     * ore is no longer worth the swings unless it blocks the dig. */
+    int iron_only = need_iron && (v->milestones & TR_PROG_M_METAL_BAR);
+    int stone_down = 0;
 
     if (pick < 0) {
         pt_walk(tc, obs, v, tc->dir, act);
@@ -765,8 +793,11 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     if (pt_special(tc, obs, v, pick, act))
         return;
     /* The Furnace needs 20 Stone: short of it with ore in hand, mine stone
-     * in reach, else steer toward the remembered stone (memory slot 4). */
+     * in reach, else steer toward the remembered stone (memory slot 4)
+     * unless it lies above the feet (a staircase cannot climb to it): then
+     * dig down, where stone gets denser. */
     if (pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 3) {
+        stone_down = 1;
         for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
             int32_t ax;
             int32_t ay;
@@ -779,21 +810,34 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             }
         }
         if (obs[PT_OBS_MEM + 12] != 0.0f || obs[PT_OBS_MEM + 13] != 0.0f) {
+            int32_t ty = (int32_t)(v->cy / 16.0f);
+            int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
             int sdx = (int)lroundf(obs[PT_OBS_MEM + 12] * 100.0f);
-            if (sdx != 0 && tc->flip_cooldown == 0)
-                tc->dir = sdx > 0 ? 1 : -1;
+            int sdy = ty + (int)lroundf(obs[PT_OBS_MEM + 13] * 100.0f) - fy;
+            if (sdy >= -3 && abs(sdx) <= 30) {
+                stone_down = 0;
+                if (sdx != 0 && tc->flip_cooldown == 0)
+                    tc->dir = sdx > 0 ? 1 : -1;
+            }
         }
     }
-    /* Ore in reach: mine it. */
-    for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
-        int32_t ax;
-        int32_t ay;
-        tr_prog_aim_offset(a, &ax, &ay);
-        if (pt_feq(pt_tile(obs, v, ax, ay), TR_PROG_TILE_ORE)) {
-            act[4] = pick;
-            act[3] = a;
-            act[2] = TR_PROG_USE_LEFT;
-            return;
+    /* Ore in reach: mine it, Iron/Lead first while the Anvil is missing. */
+    {
+        int pass;
+        for (pass = need_iron ? 0 : 1; pass < (iron_only ? 1 : 2); pass++) {
+            for (a = 0; a < TR_PROG_AIM_COUNT; a++) {
+                int32_t ax;
+                int32_t ay;
+                float c;
+                tr_prog_aim_offset(a, &ax, &ay);
+                c = pt_tile(obs, v, ax, ay);
+                if (pass == 0 ? pt_feq(c, TR_PROG_TILE_IRON_ORE) : pt_is_ore(c)) {
+                    act[4] = pick;
+                    act[3] = a;
+                    act[2] = TR_PROG_USE_LEFT;
+                    return;
+                }
+            }
         }
     }
     /* Collect ore and gel drops. */
@@ -808,36 +852,48 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     if (tc->fetch_steps >= 30 && tc->step % 100 == 0)
         tc->fetch_steps = 0;
 
-    /* Steer toward the nearest visible ore. */
-    for (dy = -6; dy <= 6; dy++) {
-        for (dx = -10; dx <= 10; dx++) {
-            if (pt_feq(pt_tile(obs, v, dx, dy), TR_PROG_TILE_ORE)) {
-                if (!ore_found || dx * dx + dy * dy < ore_dx * ore_dx + ore_dy * ore_dy) {
-                    ore_dx = dx;
-                    ore_dy = dy;
+    /* Steer toward the nearest visible ore, then the remembered ore
+     * (feet-anchored like the grid offsets). While the Anvil is missing the
+     * Iron/Lead targets (visible, then memory slot [455..457]) come first;
+     * Copper/Tin only when no Iron/Lead is known. */
+    {
+        int32_t tx = (int32_t)(v->cx / 16.0f);
+        int32_t ty = (int32_t)(v->cy / 16.0f);
+        int32_t px = (int32_t)floorf(v->cx / 16.0f);
+        int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
+        int pass;
+        for (pass = need_iron ? 0 : 1; pass < (iron_only ? 1 : 2) && !ore_found; pass++) {
+            const float *m = pass == 0 ? &obs[PT_OBS_IRON + 2] : &obs[PT_OBS_MEM + 9];
+            for (dy = -6; dy <= 6; dy++) {
+                for (dx = -10; dx <= 10; dx++) {
+                    float c = pt_tile(obs, v, dx, dy);
+                    if (pass == 0 ? !pt_feq(c, TR_PROG_TILE_IRON_ORE) : !pt_is_ore(c))
+                        continue;
+                    if (!ore_found || dx * dx + dy * dy < ore_dx * ore_dx + ore_dy * ore_dy) {
+                        ore_dx = dx;
+                        ore_dy = dy;
+                        ore_found = 1;
+                    }
+                }
+            }
+            if (!ore_found && m[2] > 0.5f) {
+                int mdx = tx + (int)lroundf(m[0] * 100.0f) - px;
+                int mdy = ty + (int)lroundf(m[1] * 100.0f) - fy;
+                if (abs(mdx) <= 40 && mdy >= -6 && mdy <= 30) {
+                    ore_dx = mdx;
+                    ore_dy = mdy;
                     ore_found = 1;
                 }
             }
         }
     }
-    /* None in view: steer toward the remembered ore (explored-map memory
-     * slot 3, feet-anchored like the grid offsets above). */
-    if (!ore_found && obs[PT_OBS_MEM + 11] > 0.5f) {
-        int32_t tx = (int32_t)(v->cx / 16.0f);
-        int32_t ty = (int32_t)(v->cy / 16.0f);
-        int32_t px = (int32_t)floorf(v->cx / 16.0f);
-        int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
-        int mdx = tx + (int)lroundf(obs[PT_OBS_MEM + 9] * 100.0f) - px;
-        int mdy = ty + (int)lroundf(obs[PT_OBS_MEM + 10] * 100.0f) - fy;
-        if (abs(mdx) <= 40 && mdy >= -6 && mdy <= 30) {
-            ore_dx = mdx;
-            ore_dy = mdy;
-            ore_found = 1;
-        }
-    }
     if (ore_found && ore_dx != 0 && tc->flip_cooldown == 0
         && !(pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 3))
         tc->dir = ore_dx > 0 ? 1 : -1;
+    /* Stone hunt with no reachable stone: the ore target does not steer
+     * the dig, it goes down. */
+    if (stone_down)
+        ore_found = 0;
     d = tc->dir;
 
     if (pt_liquid_ahead(obs, v, d)) {
@@ -845,7 +901,10 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         d = tc->dir;
     }
 
-    if (!ore_found && depth < 25) {
+    /* After the first base, the Iron/Lead hunt skips the vertical shaft
+     * (it sees one 21-tile column) for the diagonal down-stair below, which
+     * opens a new column of the view every step. */
+    if (!ore_found && depth < 25 && !(tc->base_visits > 0 && need_iron)) {
         /* Vertical shaft: mine every column the 20 px wide body overlaps
          * in the floor row, so the player drops straight down. */
         int32_t px = (int32_t)floorf(v->cx / 16.0f);
@@ -932,8 +991,13 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
 
     tc->base_steps++;
     /* A carried Furnace goes down first (bars need only the furnace; its
-     * 3x2 footprint is the hard one to fit), the 2x1 bench then beside it. */
-    if (!furnace_near && furnace_slot >= 0 && bench_slot >= 0) {
+     * 3x2 footprint is the hard one to fit), the 2x1 bench then beside it.
+     * Placing a carried Furnace or Anvil never waits on the bench: a placed
+     * bench that drifts out of the reach box (a hop, a step) must not leave
+     * the station in the pocket. Only a bench still to be crafted from
+     * wood comes first, so the Furnace lands beside it. */
+    if (!furnace_near && furnace_slot >= 0
+        && (bench_slot >= 0 || bench_near || pt_mat(obs, PT_WOOD) < 10)) {
         pt_place(tc, obs, v, furnace_slot, 3, 2, 1, act, 1);
         return;
     }
@@ -945,7 +1009,7 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         pt_place(tc, obs, v, furnace_slot, 3, 2, 1, act, 1);
         return;
     }
-    if (bench_near && !anvil_near && anvil_slot >= 0) {
+    if (!anvil_near && anvil_slot >= 0) {
         pt_place(tc, obs, v, anvil_slot, 2, 1, 0, act, 1);
         return;
     }
@@ -1107,13 +1171,14 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             ready = stone >= 20 && can_torch && bench && wood >= 4 + (pt_mat(obs, PT_BENCH) > 0 ? 0 : 10)
                 && (ore >= 3 || frac > 0.65f);
         } else {
-            /* Rebuild with the carried stations once enough ore is in hand
-             * for the Anvil (5 bars, 3 ore each) and then the pickaxe. */
-            int bars = pt_mat(obs, PT_BARS);
+            /* Rebuild with the carried stations once enough Iron/Lead is in
+             * hand for the Anvil (5 bars, 3 ore each), or 15 ore of any
+             * kind for the bars and then the pickaxe. */
+            int iron = pt_iron_bars(obs) + pt_iron_ore(obs) / 3;
             ready = bench && pt_mat(obs, PT_FURNACE) > 0
                 && (ore >= 15
-                    || (!(ms & TR_PROG_M_CRAFT_ANVIL) && bars + ore / 3 >= 5)
-                    || (frac > 0.72f && ore >= 6));
+                    || (!(ms & TR_PROG_M_CRAFT_ANVIL) && iron >= 5)
+                    || ((ms & TR_PROG_M_CRAFT_ANVIL) && frac > 0.72f && ore >= 6));
         }
         if (!tc->base_done && ready && pt_grounded(obs)) {
             tc->mode = PT_BASE;

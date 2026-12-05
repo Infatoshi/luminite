@@ -2,12 +2,13 @@
  * Legal Terraria Progression RL ABI:
  *   - 100% legal discrete+aim action space (TR_PROG_ACT = 6), zero teleports,
  *     zero auto-aim, zero item injection, real Recipe.FindRecipes + CraftItem.
- *   - Legal actor observation (TR_PROG_OBS = 453): 15x21 material-encoded tile
+ *   - Legal actor observation (TR_PROG_OBS = 458): 15x21 material-encoded tile
  *     grid at [0..314], player state, 6 local NPCs, 6 local dropped items, 10
  *     hotbar slots, key material totals, the craftable mask of recipes 1..10
  *     at [405..414], the explored-map memory at [415..430] and the craftable
  *     mask of recipes 11..12 at [431..432] and the episode's own milestone bits
- *     0..19 at [433..452] (past self-history, 0 at t=0). [0..414] keeps the 415-float
+ *     0..19 at [433..452] (past self-history, 0 at t=0) and the Iron/Lead
+ *     block at [453..457] (TR_PROG_OBS_IRON). [0..414] keeps the 415-float
  *     layout of the boss env (TR_BOSS_OBS) and of earlier progression data.
  *   - Separate privileged critic observation (TR_PROG_CRITIC_OBS = 32) for
  *     asymmetric actor-critic training.
@@ -16,7 +17,8 @@
  * Tile grid codes (one discrete value per class, TR_PROG_TILE_*):
  *   0.00 air, 0.08 non-solid foliage/torch, 0.15 soft solid (dirt, grass,
  *   clay, mud, sand, wood block), 0.25 platform, 0.35 stone, 0.45 tree trunk,
- *   0.55 chest/life crystal/altar, 0.65 metal ore (8 pre-hardmode), 0.75 work
+ *   0.55 chest/life crystal/altar, 0.65 metal ore (copper, tin, silver,
+ *   tungsten, gold, platinum), 0.70 iron/lead ore (anvil metal), 0.75 work
  *   bench, 0.85 furnace, 0.95 anvil, 1.00 other solid / out of world,
  *   -0.40 water/honey/shimmer, -0.80 lava.
  *
@@ -36,11 +38,17 @@
  * observation). (dx, dy) = clamp((x - tx) / 100, -1, 1) from the grid
  * center tile (tx, ty):
  *   [415..417] work bench (dx, dy, valid)   [418..420] furnace (dx, dy, valid)
- *   [421..423] anvil (dx, dy, valid)        [424..426] metal ore (dx, dy, valid)
+ *   [421..423] anvil (dx, dy, valid)        [424..426] metal ore, any of the
+ *                                                      8 incl. iron/lead (dx, dy, valid)
  *   [427..428] stone (dx, dy)               [429..430] chest / life crystal /
  *                                                      demon altar (dx, dy)
  * Invalid slots read 0. A remembered tile that is no longer of its kind
  * (mined, picked up) is dropped.
+ *
+ * Iron/Lead block (obs[453..457], TR_PROG_OBS_IRON): [453] held iron+lead
+ * ore n/(n+15), [454] held iron+lead bars n/(n+10), [455..457] memory slot
+ * TR_PROG_MEM_IRON (dx, dy, valid) of the nearest seen iron/lead ore tile,
+ * same scan and invalidation rules as the metal ore slot.
  *
  * Critic layout (32): [0..5] tree/stone/ore (dx, dy)/100 (0,0 = none),
  * [6] work bench dist/100 (1.5 none), [7] furnace dist/100 (1.5 none),
@@ -80,8 +88,9 @@ enum {
     TR_PROG_MAT_TOTALS = 9,
     TR_PROG_CRAFT_COUNT = 12,
     TR_PROG_CRAFT_BASE = 10,       /* recipes 1..10 masked at TR_PROG_OBS_CRAFT */
-    TR_PROG_MEM_SLOTS = 6,
+    TR_PROG_MEM_SLOTS = 7,         /* 6 at [415..430] + Iron/Lead at [455..457] */
     TR_PROG_MEM_FEAT = 16,
+    TR_PROG_IRON_FEAT = 5,         /* iron ore, iron bars, iron memory (dx, dy, valid) */
     TR_PROG_SELF_HIST = 20,        /* milestone bits 0..19 (TR_PROG_MILESTONE_COUNT) */
     TR_PROG_OBS_PSTATE = TR_PROG_GRID_CELLS,                                     /* 315 */
     TR_PROG_OBS_NPC = TR_PROG_OBS_PSTATE + TR_PROG_PLAYER_STATE,                 /* 328 */
@@ -93,7 +102,8 @@ enum {
     TR_PROG_OBS_CRAFT_EXT = TR_PROG_OBS_MEM + TR_PROG_MEM_FEAT,                  /* 431 */
     TR_PROG_OBS_SELF_HIST = TR_PROG_OBS_CRAFT_EXT
         + (TR_PROG_CRAFT_COUNT - TR_PROG_CRAFT_BASE),                            /* 433 */
-    TR_PROG_OBS = TR_PROG_OBS_SELF_HIST + TR_PROG_SELF_HIST,                     /* 453 */
+    TR_PROG_OBS_IRON = TR_PROG_OBS_SELF_HIST + TR_PROG_SELF_HIST,                /* 453 */
+    TR_PROG_OBS = TR_PROG_OBS_IRON + TR_PROG_IRON_FEAT,                          /* 458 */
     TR_PROG_CRITIC_OBS = 32,
     TR_PROG_AIM_COUNT = 16,
     TR_PROG_NEAR_KINDS = 5
@@ -107,7 +117,8 @@ enum {
 #define TR_PROG_TILE_STONE    0.35f
 #define TR_PROG_TILE_TREE     0.45f
 #define TR_PROG_TILE_SPECIAL  0.55f
-#define TR_PROG_TILE_ORE      0.65f
+#define TR_PROG_TILE_ORE      0.65f  /* Copper, Tin, Silver, Tungsten, Gold, Platinum */
+#define TR_PROG_TILE_IRON_ORE 0.70f  /* Iron, Lead (required to craft Anvil) */
 #define TR_PROG_TILE_BENCH    0.75f
 #define TR_PROG_TILE_FURNACE  0.85f
 #define TR_PROG_TILE_ANVIL    0.95f
@@ -159,7 +170,8 @@ enum {
     TR_PROG_MEM_ANVIL = 2,
     TR_PROG_MEM_ORE = 3,
     TR_PROG_MEM_STONE = 4,
-    TR_PROG_MEM_SPECIAL = 5
+    TR_PROG_MEM_SPECIAL = 5,
+    TR_PROG_MEM_IRON = 6           /* Iron/Lead ore only; written at [455..457] */
 };
 
 /* 20 one-time progression milestones per episode (never double-counted). */
@@ -234,6 +246,8 @@ typedef struct {
     int32_t mem_x[TR_PROG_MEM_SLOTS];
     int32_t mem_y[TR_PROG_MEM_SLOTS];
     int32_t mem_valid[TR_PROG_MEM_SLOTS];
+    /* Iron + Lead ore held at the last reward call (Iron/Lead shaping). */
+    int32_t prev_iron_ore;
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */
