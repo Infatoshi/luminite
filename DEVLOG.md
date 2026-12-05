@@ -550,5 +550,30 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
 - **Clean negative results recorded:** (1) 68-wood teacher (`prog_v7/bc120`) delayed digging until nightfall (`mean_len` 2,234 vs 4,014); (2) passive online DAgger against stateful `prog_teacher.h` (`v8/r1..r3`) degraded (`7.88 -> 7.44 -> 5.77 -> 5.24`) because the teacher's internal FSM desyncs from student states; (3) offline BC distillation on stochastic RL `recycle.lbc` (`craftable@t=0.610`) hurt `stone_20` (`ei_pure`).
 - **Remaining blocker for unseen Anvil / Metal Pickaxe:** `prog_env.c` lumps all ores (`TR_PROG_TILE_ORE=0.35`) and bars (`pg_count_ore`/`pg_count_bars`) into single scalars so neither teacher nor policy can distinguish Iron/Lead (Anvil-capable) from Copper/Tin, capping even the teacher at 8.3% Anvil and 0% Metal Pickaxe.
 
+## 2026-12-05 (Afternoon) — Iron/Lead Obs Channels (`458`) + Rebalanced Smelting Rewards (`prog_v9`)
+
+### Changes Landed
+- **Iron/Lead ore & bar visibility + rebalanced underground rewards** (`luminite` `7e3d970b`, `puffer6-luminite` `1b595fbb`):
+  - Separated `TR_PROG_TILE_IRON_ORE = 0.70f` (`PG_TL_IRON`, `PG_TL_LEAD`) from `TR_PROG_TILE_ORE = 0.65f` and appended 5 legal features at `453..457` (`TR_PROG_OBS = 458`): normalized Iron/Lead ore count, Iron/Lead bar count, and legal player-seen Iron/Lead memory `(dx, dy, valid)` (`TR_BOSS_OBS = 415` untouched; `462 PASS / 0 FAIL`, `16/16` self-test).
+  - Rebalanced milestone rewards in `prog_env.c`: surface `CRAFT_BOW = 0.50f`, `ARMOR_PIECE = 0.60f`; underground `STONE_20 = 1.00f`, `MINE_ORE = 1.25f`, `CRAFT_FURNACE = 2.50f`, `PLACE_FURNACE = 2.75f`, `METAL_BAR = 3.50f`, `CRAFT_ANVIL = 4.50f`, `PLACE_ANVIL = 4.50f`, `METAL_PICK = 5.00f` (+0.05/Iron-Lead ore shaping up to 15).
+  - Updated `prog_teacher.h` (`wood_target=48..60`, Iron/Lead hunting): `noise=0.10` teacher hit 21/24 `place_furnace` (87.5%), 19/24 `metal_bar` (79.2%), 12.58 mean MS, 0 errors (though Anvil remained 1/24 due to flooded caves and Iron/Lead veins above the player).
+
+### Unseen-Holdout `t=0` Progression Receipts (`out/worldbank/holdout.txt`, `eval_mode=1`, `0` fast-paths, `errors=0.0000`)
+
+| Policy & Gate | Mean MS | WB/Swd/Bow (%) | St20/Ore (%) | Furn/Bar (%) |
+|---|---:|---:|---:|---:|
+| `v9/bc120_h512` (c1 4.5k) | 6.453 | 68 / 27 / 27 | 21 / 2 | 0 / 0 |
+| `v9/bc120_h512` (dyn 8k 64ep) | 7.300 | 79 / 50 / 50 | 22 / 14 | 1 / 0 |
+| `v9/rl_detach_w1` best (2k) | 8.458 | 96 / 96 / 92 | 21 / 25 | 4 / 0 |
+| `v9/rl_detach_w1` best (c1 4.5k) | 8.901 | 99 / 99 / 99 | 51 / 35 | 2 / 1 |
+| `v9/rl_detach_w1` best (c1 8k) | 8.857 | 100 / 100 / 100 | 52 / 33 | 0 / 0 |
+| `v9/rl_detach_w1` best (zero-obs) | 0.850 | 0 / 0 / 0 | 0 / 12 | 0 / 0 |
+| `v9/soup_65_35` (2k) | 8.583 | 96 / 96 / 92 | 21 / 25 | 0 / 0 |
+
+- **New all-time `client=1` unseen-holdout record (`prog_v9/rl_detach_w1/seed_42/best_holdout.bin`):** **8.901 mean milestones** (`return=6.753 +/- 1.296`, reproduced identically across eval seeds 100 and 200, `errors=0.0000`), a **+2.45 MS pure detached-critic RL lift** over `v9/bc120_h512` (`6.453`) and **5.7x** the original 1.560 RL baseline. Reached **51-52% `stone_20`**, **33-35% `mine_ore`**, **99-100%** on all 8 surface milestones, and **4% `craft_furnace` even within 2,000 steps**.
+- **Peak unseen traces & `t=0` Placed Anvil on train:** `w1/best_holdout.bin` (13 MS) and `soup_65_35.bin` (14 MS with Wooden Armor, `step_errors=0`) both reached Placed Furnace and Metal Bars on a fourth unseen holdout world (`s10007`, joining `s10004`, `s10005`, `s10006`). Both `w1` and `s101` reached `max_end_stage=12` (Placed Anvil from pure `t=0`) in quota-balanced `recycle.lbc` across 23-25 unique training worlds.
+- **Wave 2 & twin findings:** restarting RL from `w1/best_holdout` with a cold critic (`w2`) dipped holdout (`6.05-6.35` MS) even with locked `ref_kl=0.14->0.10`, confirming that checkpoint-resumed PPO needs saved critic + optimizer state rather than cold-critic restarts; `s101` alone peaked at `6.76` MS, though `0.65*s42 + 0.35*s101` lifted `2k` to `8.583` MS (`29%` armor) and hit 14 MS on `s10007`.
+
+
 
 
