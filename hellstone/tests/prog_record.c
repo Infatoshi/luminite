@@ -138,11 +138,13 @@ static void teacher_reset(teacher_t *tc, uint64_t *rng, int32_t frame_skip, int3
     /* Variants: random first walk direction and wood target so the policy
      * does not memorize one seed layout. rng NULL = deterministic. */
     int dir = 1;
-    int wood_target = 45;
+    int wood_target = 68;
     if (rng) {
-        /* 36..50 wood for the tool chain plus 20 for a Wood Helmet. */
+        /* 68..84 wood: Bench 10 + Sword 7 + Bow 10 + Wood Helmet 20 = 47 on
+         * the surface, keeping >= 21 for the underground Bench, Furnace,
+         * torches and pickaxe. */
         dir = (pr_rng_next(rng) & 1u) ? 1 : -1;
-        wood_target = 56 + (int)(pr_rng_next(rng) % 15u);
+        wood_target = 68 + (int)(pr_rng_next(rng) % 17u);
     }
     pt_reset(&tc->pt, dir, wood_target);
     tc->frame_skip = frame_skip > 0 ? frame_skip : 1;

@@ -159,8 +159,13 @@ int tr_world_switch_tiles(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
             if (rc != TR_TICK_OK)
                 return rc;
             /* NetMessage.SendData 59: netMode 0 no-op. Collision.cs:2361. */
-            if (num5 == 7)
-                return pp_unimp_col(sim, 2363, "WorldGen.KillTile style 7");
+            if (num5 == 7) {
+                /* Collision.cs:2363 WorldGen.KillTile(i, j) with default
+                 * fail/effectOnly/noItem; SendData 17 is netMode 1 only. */
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             return TR_TICK_OK;
         }
     }

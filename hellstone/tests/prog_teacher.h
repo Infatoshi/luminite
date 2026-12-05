@@ -7,14 +7,13 @@
  * edits. Every placement and dig uses the feet-anchored aim table
  * (tr_prog_aim_offset), so no jump-place timing is needed.
  *
- * Plan: chop wood -> craft and place a surface Work Bench, craft a sword
- * (and a bow when wood allows) while keeping the wood for an underground
+ * Plan: chop 68+ wood -> craft and place a surface Work Bench, craft a
+ * sword, a bow and a Wood Helmet while keeping 18 wood for an underground
  * Work Bench, Furnace and torches -> staircase-dig down for stone and ore,
  * steering toward the nearest visible ore, killing hostiles for gel ->
  * underground mini-base in a flat tunnel as soon as 20 stone and a few ore
  * are in hand: Work Bench, torches, Furnace, bars -> pack it up, dig for
- * more ore -> second base: bars, Anvil, metal pickaxe, armor. Wooden armor
- * waits until the Furnace is crafted.
+ * more ore -> second base: bars, Anvil, metal pickaxe, armor.
  */
 #ifndef HELLSTONE_TESTS_PROG_TEACHER_H
 #define HELLSTONE_TESTS_PROG_TEACHER_H
@@ -114,7 +113,7 @@ static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
     tc->mode = PT_CHOP;
     tc->dir = dir >= 0 ? 1 : -1;
     tc->last_cx = -1.0f;
-    tc->wood_target = wood_target >= 48 ? wood_target : 48;
+    tc->wood_target = wood_target >= 68 ? wood_target : 68;
     tc->sp_x = -1;
 }
 
@@ -386,10 +385,12 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     if (pt_craftable(obs, TR_PROG_CRAFT_WOOD_BOW) && !(ms & TR_PROG_M_CRAFT_BOW)
         && wood >= 10 + reserve)
         return TR_PROG_CRAFT_WOOD_BOW;
-    /* Armor never before the Furnace (wooden armor would starve it): then a
-     * Wood Helmet (20) once the sword is done and the bench wood is kept;
-     * metal pieces from spare bars once the metal pickaxe exists. */
-    if (pt_craftable(obs, TR_PROG_CRAFT_ARMOR) && furnace_done
+    /* A Wood Helmet (20) once the sword is done, on the surface too, but
+     * only while the reserve stays kept (before the Furnace: 20 + 18 = 38
+     * wood without a carried bench), so the underground Bench, Furnace and
+     * torches never starve; metal pieces from spare bars once the metal
+     * pickaxe exists. */
+    if (pt_craftable(obs, TR_PROG_CRAFT_ARMOR)
         && ((!(ms & TR_PROG_M_ARMOR_PIECE) && (ms & TR_PROG_M_CRAFT_SWORD)
              && wood >= 20 + reserve)
             || ((ms & TR_PROG_M_METAL_PICK) && tc->mode == PT_BASE)))
@@ -1064,8 +1065,11 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
 
     switch (tc->mode) {
     case PT_CHOP:
+        /* Trees nearby keep the chop going; only time pressure cuts it
+         * short (the 10-wood floor is a last resort for treeless spawns). */
         if (wood >= tc->wood_target
-            || (wood >= 24 && frac > 0.20f) || (wood >= 10 && frac > 0.35f)) {
+            || (wood >= 48 && frac > 0.30f) || (wood >= 24 && frac > 0.45f)
+            || (wood >= 10 && frac > 0.55f)) {
             tc->mode = PT_SURFACE;
             tc->idle_steps = 0;
             break;
@@ -1103,9 +1107,13 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             ready = stone >= 20 && can_torch && bench && wood >= 4 + (pt_mat(obs, PT_BENCH) > 0 ? 0 : 10)
                 && (ore >= 3 || frac > 0.65f);
         } else {
-            /* Rebuild with the carried stations once more ore is in hand. */
+            /* Rebuild with the carried stations once enough ore is in hand
+             * for the Anvil (5 bars, 3 ore each) and then the pickaxe. */
+            int bars = pt_mat(obs, PT_BARS);
             ready = bench && pt_mat(obs, PT_FURNACE) > 0
-                && (ore >= 12 || (frac > 0.70f && ore >= 3));
+                && (ore >= 15
+                    || (!(ms & TR_PROG_M_CRAFT_ANVIL) && bars + ore / 3 >= 5)
+                    || (frac > 0.72f && ore >= 6));
         }
         if (!tc->base_done && ready && pt_grounded(obs)) {
             tc->mode = PT_BASE;
