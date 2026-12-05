@@ -1945,14 +1945,18 @@ int main(int argc, char **argv)
         t = 0;
         rc = TR_TICK_OK;
         for (step = 0; step < tr.n && rc == TR_TICK_OK; step++) {
+            int32_t tick_act[TR_PROG_ACT];
+            memcpy(tick_act, tr.act[step], sizeof(tick_act));
             for (k = 0; k < tr.frame_skip; k++) {
                 double ts = now_s();
+                if (!boss_mode && k > 0)
+                    tick_act[5] = TR_PROG_CRAFT_NONE;
 #ifdef LUMINITE_HAVE_BOSS_ENV
                 if (boss_mode)
                     rc = tr_boss_step(sim, &bst, tr.act[step]);
                 else
 #endif
-                    rc = tr_prog_step(sim, &pst, tr.act[step]);
+                    rc = tr_prog_step(sim, &pst, tick_act);
                 sim_s += now_s() - ts;
                 if (rc != TR_TICK_OK) {
                     fprintf(stderr, "%s tick=%d %s\n",
@@ -1965,8 +1969,13 @@ int main(int argc, char **argv)
                     boss_ret += (double)tr_boss_reward(sim, &bst);
                     if (sim->players[0].dead || bst.outcome != TR_BOSS_RUNNING)
                         boss_end = 1; /* mt_episode_step ends the episode here */
-                }
+                } else
 #endif
+                {
+                    (void)tr_prog_reward(sim, &pst, 1);
+                    if (sim->players[0].dead)
+                        boss_end = 1;
+                }
                 if (t >= cfg.start_tick && emit_frame(&o, sim, t, verdict, 1, 1) != 0) {
                     rc = -1;
                     break;
@@ -1982,6 +1991,11 @@ int main(int argc, char **argv)
                 break;
         }
         ticks = t;
+        if (!boss_mode) {
+            printf("trace_end_prog steps=%d ticks=%d milestones=0x%x count=%d\n",
+                   step < tr.n ? step + 1 : tr.n, t, (unsigned)pst.milestones,
+                   __builtin_popcount((unsigned)pst.milestones));
+        }
 #ifdef LUMINITE_HAVE_BOSS_ENV
         if (boss_mode) {
             const tr_tick_player_t *pl = &sim->players[0];
