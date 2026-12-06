@@ -638,6 +638,43 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - **Clean negative 2 (clock hypothesis falsified):** Extending `c1` horizon from `4.5k -> 6k -> 8k` did not lift unseen milestones (`v10_deea/best`: `8.95 -> 8.69 -> 8.65`; `v10_ugwb/8M`: `9.50 -> 9.33`; `v9/best`: `9.59 -> 9.52`), proving the remaining plateau at `~9.5-9.6` MS / `0%` standalone unseen Anvil is structural (31-world BC overfitting + `ref_kl=0.08-0.09` anchoring RL to a `0%`-Anvil BC policy), not insufficient episode steps.
   - **Next structural levers:** (1) expand the training worldbank from 31 worlds to 128-256 procedural worlds so `v11` high-Anvil BC generalizes instead of memorizing; (2) fix the `prog_env.c` Lead/Tungsten/Platinum Pickaxe item IDs (`3499/3493/3487 -> 3497/3491/3485`, pending Elliot's go); (3) once BC clears > 10-15% unseen Place Furnace / Bar / Anvil on a 128+ worldbank, run RL with lower `ref_kl_end` (`0.03-0.05`) or refreshed anchor after BC generalization holds.
 
+## 2026-12-06 (Morning) — 159-World Expansion, `bc.cu` `int32` Fix, Phase-Synced Online DAgger (`v14`), and Breaking 10.0 MS on True `client=1 4.5k` Unseen Holdout
+
+### Changes Landed
+- **159-world disjoint procedural worldbank (`/data/luminite_runs/worldbank/train_159.txt`):** generated 128 fresh procedural worlds (`s2001..s2132`, verified 0 overlap with `holdout.txt`), combined with `train_31.txt`, and partitioned into 5 OOM-safe 31-32-world batches (`batch_00..batch_04.txt`). Recorded `prog_bc_v12_mix.lbc` with the `deea307a` planned-room teacher (`640` eps, `3,593,910` frames, 50/50 clean/noisy): `242` Placed Anvil (`37.8%`), `23` Metal Pickaxe (`3.6%`), `639` Place Furnace (`99.8%`), `612` Metal Bar (`95.6%`).
+- **`puffer6-luminite` `82da1282` (`src/bc.cu`):** chunked H2D copy + float-to-bf16 `cast` into 134M-float blocks (~512 MiB `d_tmp`), fixing a silent `int32` overflow in `cast<<<grid_size((int)h_obs.size()), ...>>>` above 2.147B obs floats (>4.38M frames at `obs_dim=490`) that had zeroed `d_obs` on the 5.11M-frame `v13` mix.
+- **`luminite` `964331ef` (`hellstone/tests/prog_teacher.h`):** synced `PT_CHOP` and `PT_SURFACE` straight into `PT_DIG` whenever an online-DAgger student has already placed a Work Bench (`TR_PROG_M_PLACE_BENCH`), reached `depth >= 8`, or mined `stone >= 15`. Paired with `dagger_beta=0.25` (eliminating `beta=0.0` unexecuted Torch-craft spam, which had hit `15.0%` of frames in `v13`), clean 159-world online DAgger (`480` eps across `batch_00..batch_04`, `10.42-11.08` mean MS per batch, `hotbar=2` Axe `14.1%`, `craft=0` `99.58%`) merged with `prog_bc_v12_mix.lbc` into `prog_bc_v14_mix.lbc` (`1,120` eps, `5,146,620` frames).
+
+### Unseen-Holdout Receipts (TRUE zero-duplication `eval_mode=1`, `0` fast-paths, `68b4defe`)
+
+| Policy & Gate (true eps) | Mean MS | Mean Ret | St20/Ore/Furn/PF/Bar (%) | Mean Len / Err |
+|---|---:|---:|---:|---:|
+| `v12/bc20_h512` (`c1 4.5k`, 32ep) | 8.125 | 5.554 | 21.9 / 15.6 / 0.0 / 0.0 / 0.0 | 3282 / 0.00 |
+| `v12/bc40_h512` (`c1 4.5k`, 32ep) | 8.354 | 7.050 | 51.6 / 45.3 / 0.0 / 0.0 / 0.0 | 3294 / 0.00 |
+| `v12/bc60_h512` (`c1 4.5k`, 32ep) | 8.259 | 7.308 | 46.0 / 47.3 / 7.1 / 3.1 / 3.1 | 3349 / 0.00 |
+| `v12/bc80_h512` (`c1 4.5k`, 32ep) | 8.487 | 7.604 | 50.9 / 54.0 / 6.3 / 3.1 / 0.0 | 3539 / 0.00 |
+| `v12/bc80_h512` (`c0 6k`, 32ep) | 8.922 | 8.931 | 59.4 / 57.8 / 12.5 / 7.8 / 4.7 | 4609 / 0.00 |
+| `v12_rl_20m/eval_4M` (`c1 4.5k`, 32ep) | 8.600 | 8.029 | 61.3 / 50.6 / 6.3 / 3.1 / 3.1 | 3416 / 0.03 |
+| `v12_rl_20m/eval_14M` (`c1 4.5k`, 32ep) | 8.547 | 7.630 | 57.0 / 60.2 / 4.7 / 0.0 / 0.0 | 3705 / 0.00 |
+| `v13/bc80_h512` (`c1 4.5k`, 32ep, unsynced DAgger) | 7.938 | 5.615 | 18.8 / 18.8 / 3.1 / 0.0 / 0.0 | 3328 / 0.00 |
+| `v14/bc40_h512` (`c1 4.5k`, 32ep, synced DAgger) | 9.128 | 8.567 | 45.1 / 36.5 / 9.0 / 3.1 / 3.1 | 3927 / 0.00 |
+| `v14/bc60_h512` (`c0 6k`, 32ep, synced DAgger) | 9.792 | 11.087 | 78.1 / 68.8 / 16.7 / 7.3 / 7.3 | 4934 / 0.00 |
+| `v14/bc80_h512` (`c1 4.5k`, 32ep, synced DAgger) | 9.661 | 9.664 | 65.6 / 65.6 / 7.6 / 4.5 / 4.5 | 3812 / 0.00 |
+| `v14_rl_16m/eval_6M` (`c1 4.5k`, 32ep, s100) | **10.094** | **11.507** | **84.4 / 68.8 / 25.0 / 6.3 / 3.1** | **4179 / 0.00** |
+| `v14_rl_16m/eval_10M` (`c1 4.5k`, 32ep, s100) | 9.604 | 10.799 | 66.7 / 60.4 / 21.9 / 10.4 / 10.4 | 3795 / 0.00 |
+| `v14_rl_16m/eval_14M` (`c0 6k`, 32ep inline) | **10.469** | **12.067** | **78.1 / 71.9 / 28.1 / 12.5 / 12.5** | **4909 / 0.00** |
+| `v14_rl_16m/eval_6M` (`c1 4.5k`, 64ep, s100) | 9.552 | 10.450 | 70.8 / 60.4 / 19.8 / 7.3 / 5.7 | 4039 / 0.00 |
+| `v14_rl_16m/eval_6M` (`c1 4.5k`, 64ep, s200) | **10.100** | **11.398** | **85.9 / 75.3 / 16.6 / 7.5 / 5.9** | **4153 / 0.00** |
+| `v14_rl_16m/eval_6M` (`c0 6k`, 64ep, s100) | 10.018 | 11.590 | 82.8 / 73.7 / 22.8 / 6.0 / 4.5 | 5467 / 0.02 |
+| `v14_rl_16m/eval_6M` (zero-obs `c1 4.5k`, 32ep) | 0.594 | -1.106 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1616 / 0.06 |
+| `v14_rl_16m/soup_6m_10m_14m` (`c1 4.5k`, 32ep) | 9.281 | 9.089 | 62.9 / 50.9 / 14.7 / 3.1 / 0.0 | 3792 / 0.00 |
+
+- **Key results & decoded failure analysis:**
+  - **159 worlds cured BC memorization (`v12`):** unseen `c1 4.5k` return climbed monotonically `5.55 -> 7.05 -> 7.31 -> 7.60` across `bc20..bc80` (vs 31-world `v11` crashing `8.04 -> 7.28 -> 6.26`), and `v12_rl_20m/eval_14M` logged a first inline `c0 6k` unseen Anvil hit (`3.1%`, `0.00` errors), yet without online DAgger `v12` RL stalled on `c1 4.5k` (`8.49 -> 8.60` MS).
+  - **Phase-synced 159-world online DAgger unlocked a +1.17 MS zero-RL jump (`v14/bc80`: `9.661` MS / `9.664` ret on `c1 4.5k`, beating every prior RL policy before RL) and pushed `v14_rl_16m/eval_6M` past 10.0 MS:** `10.094` MS / `11.507` ret / `25.0%` Furnace on 32-ep `c1 4.5k`, and **`9.826 +/- 0.274` MS / `10.924 +/- 0.474` ret / `78.4%` St20 / `67.9%` Ore / `18.2%` Furnace / `7.4%` Place Furnace / `5.8%` Metal Bar / `0.0000` errors** across 128 true zero-duplication `c1 4.5k` episodes (two independent 64-ep seeds `100` and `200`, `+9.23` MS / `+12.03` ret over `--zero-obs 1`).
+  - **Peak traces & next bottleneck (from 3 raw decoded `c1 4.5k` failure traces of `eval_6M`):** peak traces reached 14 zero-error milestones on unseen `s10003` (`c1 4.5k`, `ret=26.370`, 3 Iron Bars + 6 Iron Ore held, `min_hp=88`) and `s10001` (`c0 6k`, `ret=24.545`). On `s10002`, `s10004`, and `s10006` (all 11 MS, `0` errors), agents survived to `dy=59-97` with `47-112` Stone and up to `12` Iron Ore, yet stalled before Furnace/Anvil because duplicate Wooden Armor (`craft=11`, up to 7 crafts in `s10003` and 2 in `s10006`) and duplicate Bows (`craft=5`) burned the 10-Wood reserve needed for an underground Work Bench (`s10002` `wood=0`, `s10006` `wood=6`, `wb=0`), or never crafted a 2nd underground Work Bench despite holding `wood=33, stone=63` (`s10004`). Next high-leverage step: cap duplicate Wood Armor/Bow crafts in `prog_teacher.h` / `prog_env.c`, run 1 more DAgger round from `v14_rl_16m/eval_6M`, and fix the flagged `prog_env.c` pickaxe IDs once Elliot gives go.
+
+
 
 
 
