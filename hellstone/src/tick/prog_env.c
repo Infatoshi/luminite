@@ -615,6 +615,7 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
     st->prev_iron_ore = pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE);
     st->spawn_y = (int32_t)((p->position.y + (float)p->height) / 16.0f);
     st->prev_iron_bars = pg_count_item(p, PG_IT_IRON_BAR) + pg_count_item(p, PG_IT_LEAD_BAR);
+    st->ug_bench_flags = 0;
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
         const tr_tick_npc_t *n = &sim->npcs[i];
         st->npc_live[i] = n->active ? 1u : 0u;
@@ -1605,6 +1606,23 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
             if (buckets > st->depth_buckets) {
                 rew += 0.10f * (float)(buckets - st->depth_buckets);
                 st->depth_buckets = buckets;
+            }
+        }
+
+        /* Underground workbench shaping: after STONE_20 and before
+         * CRAFT_FURNACE, with feet at least 16 tiles below spawn_y, a
+         * one-time +0.50 for holding a Work Bench and a one-time +1.25 for
+         * a placed Work Bench within 8 tiles. */
+        if ((st->milestones & TR_PROG_M_STONE_20) != 0
+            && (st->milestones & TR_PROG_M_CRAFT_FURNACE) == 0
+            && feet_y >= st->spawn_y + 16) {
+            if (!(st->ug_bench_flags & 1u) && wb >= 1) {
+                st->ug_bench_flags |= 1u;
+                rew += 0.50f;
+            }
+            if (!(st->ug_bench_flags & 2u) && pg_tile_near(sim, PG_TL_WORKBENCH, 8)) {
+                st->ug_bench_flags |= 2u;
+                rew += 1.25f;
             }
         }
 

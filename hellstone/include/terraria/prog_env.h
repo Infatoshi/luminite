@@ -252,6 +252,7 @@ typedef struct {
     int32_t spawn_y;
     /* Iron + Lead bars held at the last reward call (bar shaping). */
     int32_t prev_iron_bars;
+    uint8_t ug_bench_flags; /* bit0: held WB underground after stone20; bit1: placed WB nearby underground after stone20 */
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */

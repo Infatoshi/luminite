@@ -747,6 +747,93 @@ static int test_mem_stall_armor(const char *scen)
     return fail;
 }
 
+/* Underground workbench shaping: after STONE_20, before CRAFT_FURNACE, feet
+ * >= spawn_y + 16: +0.50 once for a held Work Bench, +1.25 once for a placed
+ * one within 8 tiles, 0 on repeat and 0 above the depth line. Each reward is
+ * compared against the same call on a copy with both flags already set. */
+static int test_ug_bench(const char *scen)
+{
+    void *mem = malloc(TPA_ARENA);
+    tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_prog_state_t st;
+    tr_prog_state_t ref;
+    char err[512];
+    tr_tick_player_t *p;
+    int32_t px;
+    int32_t fy;
+    float d[4];
+    int fail = 0;
+    int i;
+
+    if (!mem || !sim) {
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    tr_ck_arena_init(&arena, mem, TPA_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    if (tr_tick_checkpoint_load(scen, &arena, &ck, err, sizeof(err)) != TR_CK_OK
+        || tr_tick_sim_load(sim, &ck) != TR_TICK_OK
+        || tr_prog_setup(sim, &ck, &st, 100000) != TR_TICK_OK || st.ug_bench_flags != 0) {
+        fprintf(stderr, "FAIL test_ug_bench load %s\n", scen);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    p = &sim->players[0];
+    px = (int32_t)floorf((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    fy = (int32_t)floorf((p->position.y + (float)p->height) / 16.0f);
+    tr_item_set_defaults(sim, &p->inventory[30], 3); /* Stone */
+    p->inventory[30].stack = 20;
+    tr_item_set_defaults(sim, &p->inventory[31], 36); /* Work Bench */
+    p->inventory[31].stack = 1;
+    /* Absorb milestones and other one-time shaping with both flags set. */
+    st.ug_bench_flags = 3u;
+    for (i = 0; i < 3; i++)
+        (void)tr_prog_reward(sim, &st, 1);
+    st.ug_bench_flags = 0;
+
+    /* Feet 15 tiles below the anchor: no bonus. */
+    st.spawn_y = fy - 15;
+    ref = st;
+    ref.ug_bench_flags = 3u;
+    d[0] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    /* 16 tiles: held bench pays +0.50 once. */
+    st.spawn_y = fy - 16;
+    ref = st;
+    ref.ug_bench_flags = 3u;
+    d[1] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    /* Placed bench 2 tiles right pays +1.25 once. */
+    tpa_set_tile(sim, px + 2, fy - 1, 18);
+    ref = st;
+    ref.ug_bench_flags = 3u;
+    d[2] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    /* Repeat: 0. */
+    ref = st;
+    d[3] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    tpa_set_tile(sim, px + 2, fy - 1, -1);
+
+    if ((st.milestones & TR_PROG_M_STONE_20) == 0 || (st.milestones & TR_PROG_M_CRAFT_FURNACE) != 0
+        || fabsf(d[0]) > 1e-5f || fabsf(d[1] - 0.50f) > 1e-5f || fabsf(d[2] - 1.25f) > 1e-5f
+        || fabsf(d[3]) > 1e-5f || st.ug_bench_flags != 3u) {
+        fprintf(stderr, "FAIL ug_bench d=%.4f %.4f %.4f %.4f flags=%u ms=0x%05x\n",
+                (double)d[0], (double)d[1], (double)d[2], (double)d[3],
+                (unsigned)st.ug_bench_flags, (unsigned)st.milestones);
+        fail = 1;
+    }
+    if (!fail)
+        printf("PASS ug_bench depth15=%.2f held=%.2f placed=%.2f repeat=%.2f flags=%u\n",
+               (double)d[0], (double)d[1], (double)d[2], (double)d[3],
+               (unsigned)st.ug_bench_flags);
+    free(mem);
+    free(sim);
+    return fail;
+}
+
 #define REQ_FURNACE (TR_PROG_M_CRAFT_FURNACE | TR_PROG_M_PLACE_FURNACE | TR_PROG_M_METAL_BAR)
 #define REQ_BASE (req_early | REQ_FURNACE)
 #define REQ_S2 (req_early | REQ_FURNACE)
@@ -791,6 +878,8 @@ int main(int argc, char **argv)
     if (test_abi_fixes(base_scen) != 0)
         return 1;
     if (test_mem_stall_armor(base_scen) != 0)
+        return 1;
+    if (test_ug_bench(base_scen) != 0)
         return 1;
     if (run_teacher(base_scen, max_ticks, REQ_BASE, &r_base1) != 0)
         return 1;
