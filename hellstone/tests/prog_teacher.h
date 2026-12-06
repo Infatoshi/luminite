@@ -515,7 +515,8 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
         return TR_PROG_CRAFT_METAL_PICK;
     if (pt_craftable(obs, TR_PROG_CRAFT_ANVIL) && !(ms & TR_PROG_M_CRAFT_ANVIL))
         return TR_PROG_CRAFT_ANVIL;
-    if (pt_craftable(obs, TR_PROG_CRAFT_METAL_BAR) && tc->mode == PT_BASE)
+    if (pt_craftable(obs, TR_PROG_CRAFT_METAL_BAR)
+        && (tc->mode == PT_BASE || (ms & TR_PROG_M_PLACE_FURNACE)))
         return TR_PROG_CRAFT_METAL_BAR;
     /* Furnace before torches: a 1-wood torch must not take the Furnace's
      * last 4 wood. Torches restock below 3 whatever the reserve. */
@@ -1765,7 +1766,7 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         int can_torch = torch >= 3 || gel >= 1;
         int bench = pt_mat(obs, PT_BENCH) > 0 || wood >= 10;
         int ready;
-        if (tc->base_visits == 0) {
+        if (tc->base_visits == 0 && !(ms & TR_PROG_M_CRAFT_FURNACE)) {
             ready = stone >= 20 && can_torch && bench && wood >= 4 + (pt_mat(obs, PT_BENCH) > 0 ? 0 : 10)
                 && (ore >= 3 || frac > 0.65f);
         } else {
