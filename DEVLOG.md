@@ -706,6 +706,36 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - **100% Place-Furnace-to-Metal-Bar conversion & new 64-ep `c0 6k` record (`v15_rl_cont12m/eval_6M`):** across 128 true `c1 4.5k` episodes (`0.0000` errors), lifted Place Furnace `7.4% -> 9.4%` (+27%) and Metal Bar `5.8% -> 9.4%` (+62%, 100% conversion across both 64-ep seeds vs `0.344` MS / `-1.568` ret blind); on 64-ep `c0 6k`, hit a new all-time 64-ep record of **`10.266` MS, `12.5%` Place Furnace (2.1x `v14`), `10.9%` Metal Bar (2.4x `v14`)**, with a peak 14-MS `s10001` trace reaching **`return=28.958` and smelting 5 Metal Bars (`bar=5, wb=2`, `step_errors=0`)** at `t=5853/6000` (1 click short of Craft Anvil!).
   - **Duplicate wood-craft fix verified on decoded traces:** `crafts_all` dropped from `11:7` (`v14` `s10003`) to `11:1, 5:1, 4:1` on `s10001` (`c1` & `c0`, `wood=53` left on `c1`) and `s10004` (`wood=18, stone=30, iron=13, wb=1`). Remaining bottleneck across 3 decoded `c1 4.5k` failures (`s10002` `stone20@3256` `wood=2`, `s10004` `stone20@3927` holding `iron=13, wb=1, wood=18`, `s10006` `mine_ore@4381` `wood=0`) is late underground arrival + not placing a carried underground Work Bench (`wb=1`) promptly once `stone >= 20`, plus starting RL from `v15/bc80` (`9.55` MS) instead of `v15/bc40` (`9.983` MS).
 
+## 2026-12-06 (Noon) — Continuous OOM-Safe 16M RL from `v15/bc40_h512`, 10.219 MS 128-ep `client=1 4.5k` Champion Soup, and Real Zero-Error Unseen Anvil
+
+### Changes & Run Setup
+- **`prog_v15_bc40_rl16m` (`--init-weights /data/luminite_runs/prog_v15/bc40_h512.bin`, `batch_02.txt`, `--num-envs 32 --buffers 2` OOM-safe, `critic_warmup=25`, `lr=8e-5`, `ref_kl=0.12->0.06` over 12M, `goexplore_p=0.25->0.00` over 6M, `16M` steps, exit 0):** completed cleanly in ~54 min with `max_milestones=16.0` on training rollouts.
+- **Shared-basin weight soup (`soup_bc40_2m_bc80_6m.bin`):** `0.50 * prog_v15_bc40_rl16m/eval_2M + 0.50 * prog_v15_rl_cont12m/eval_6M` (both initialized along the same `prog_bc_v15_mix.lbc` BC trajectory). Same-run `soup_2m_4m_8m.bin` regressed (`9.625` MS / `8.617` ret) and was rejected.
+
+### Unseen-Holdout Receipts (TRUE zero-duplication `eval_mode=1`, `0` fast-paths, `68b4defe`)
+
+| Policy & Gate (true eps) | Mean MS | Mean Ret | St20/Ore/Furn/PF/Bar/Anv (%) | Mean Len / Err |
+|---|---:|---:|---:|---:|
+| `v15_bc40_rl16m/eval_2M` (`c0 6k`, 32ep inline) | **10.531** | **11.913** | 84.4 / 81.3 / 12.5 / 9.4 / 9.4 / 0.0 | 5594 / 0.03 |
+| `v15_bc40_rl16m/eval_4M` (`c0 6k`, 32ep inline) | 9.594 | 9.887 | 65.6 / 65.6 / 12.5 / 12.5 / 12.5 / **3.1** | 4839 / 0.00 |
+| `v15_bc40_rl16m/eval_4M` (`c0 6k`, 64ep, s100) | 9.406 | 9.516 | 59.4 / 64.1 / 14.1 / 12.5 / 9.4 / **1.6** | 4696 / 0.02 |
+| `v15_bc40_rl16m/eval_2M` (`c1 4.5k`, 32ep, s100) | 10.063 | 11.480 | 87.5 / 78.1 / 21.9 / 15.6 / 15.6 / 0.0 | 4190 / 0.00 |
+| `v15_bc40_rl16m/eval_2M` (`c1 4.5k`, 64ep, s100) | 10.009 | 10.832 | 79.9 / 69.6 / 20.1 / 10.9 / 10.9 / 0.0 | 4113 / 0.00 |
+| `v15_bc40_rl16m/eval_2M` (`c1 4.5k`, 64ep, s200) | **10.031** | **11.282** | 75.0 / 76.6 / 18.8 / 14.1 / 12.5 / **1.6** | **4261 / 0.00** |
+| `v15_bc40_rl16m/eval_2M` (`c0 6k`, 64ep, s100) | 9.859 | 10.906 | 71.9 / 65.6 / 18.8 / 18.8 / 17.2 / 0.0 | 4981 / 0.02 |
+| `v15_bc40_rl16m/eval_2M` (zero-obs `c1 4.5k`, 32ep) | 0.969 | -1.236 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1411 / 0.00 |
+| `soup_bc40_2m_bc80_6m` (`c1 4.5k`, 32ep, s100) | **10.381** | **12.378** | **75.6 / 75.9 / 27.2 / 20.9 / 20.9 / 0.0** | **4119 / 0.00** |
+| `soup_bc40_2m_bc80_6m` (`c1 4.5k`, 64ep, s100) | **10.344** | **11.959** | **76.6 / 75.0 / 25.9 / 19.0 / 19.0 / 0.0** | **4084 / 0.00** |
+| `soup_bc40_2m_bc80_6m` (`c1 4.5k`, 64ep, s200) | **10.094** | **10.943** | **71.9 / 72.9 / 18.8 / 11.5 / 11.5 / 0.0** | **3931 / 0.00** |
+| `soup_bc40_2m_bc80_6m` (`c0 6k`, 64ep, s100) | 10.130 | 10.996 | 77.1 / 78.6 / 16.7 / 12.0 / 10.4 / 0.0 | 5003 / 0.02 |
+| `soup_bc40_2m_bc80_6m` (zero-obs `c1 4.5k`, 32ep) | 1.063 | -1.194 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1317 / 0.00 |
+
+- **Key breakthroughs & decoded trace analysis:**
+  - **New all-time 128-ep `client=1 4.5k` champion (`soup_bc40_2m_bc80_6m.bin`):** **`10.219 +/- 0.125` MS, `11.451 +/- 0.508` return, `22.3%` Furnace, `15.2%` Place Furnace (2.1x `v14`), `15.2%` Metal Bar (2.6x `v14`, 100.0% conversion across all 128 episodes), `74.2%` Stone20, `74.0%` Ore, `0.0000` errors** (`+9.16` MS / `+12.65` ret over `--zero-obs 1`).
+  - **First single checkpoint over 10.0 MS across 128 true `c1 4.5k` eps + real unseen `client=1 4.5k` Anvil (`v15_bc40_rl16m/eval_2M.bin`):** **`10.020 +/- 0.011` MS, `11.057 +/- 0.225` ret, `77.5%` St20, `73.1%` Ore, `19.4%` Furn, `12.5%` Place Furn, `11.7%` Bar, `0.8%` real unseen `m_anvil` (`1/64` on `s200`), `4,187/4,500` survival (93.0%), `0.0000` errors** (`10.531` MS on inline `c0 6k`).
+  - **Full zero-error recorded unseen Crafted Anvil trace (`v15_bc40_rl16m/eval_4M.bin`):** `eval4M_c0_64ep_best.json` on unseen `s10003` (`frames=6000`, `ret=30.157` all-time high, `ms=14`, `hp=100` min `75`, `step_errors=0`) smelted 10 bars (`craft=8:10`) and **crafted Iron Anvil at `t=5948` (`craft=9:1`)**. Peak `c1 4.5k` traces on `s10003` (`eval_2M`, `ret=27.415`, `bar=5, iron=4, wb=2`) and `s10001` (`soup`, `ret=26.888`, `bar=3, iron=10, furn=2, wb=1`) show the exact remaining Anvil bottleneck: once 5 Iron/Lead Bars are smelted (or 3 Bars + 10 Iron Ore held), agents wander away from the placed Work Bench / Furnace instead of staying within 8 tiles to click `craft_anvil` (`craft=9`), and on 3 raw `c1 4.5k` failures (`s10002` `wood=5, stone=93, wb=2`; `s10004` `furn=1, wood=0`; `s10006` `iron=19, stone=47, wood=4, wb=0`) agents either hold 2 benches without placing one underground or burn Wood on `wb` duplicates (`crafts={1:5}` on `s10006`).
+
+
 
 
 
