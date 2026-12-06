@@ -613,6 +613,8 @@ int tr_prog_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
     st->prev_stone = pg_count_item(p, PG_IT_STONE);
     st->prev_ore = pg_count_ore(p);
     st->prev_iron_ore = pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE);
+    st->spawn_y = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+    st->prev_iron_bars = pg_count_item(p, PG_IT_IRON_BAR) + pg_count_item(p, PG_IT_LEAD_BAR);
     for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
         const tr_tick_npc_t *n = &sim->npcs[i];
         st->npc_live[i] = n->active ? 1u : 0u;
@@ -1439,6 +1441,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     int32_t stone = pg_count_item(p, PG_IT_STONE);
     int32_t ore = pg_count_ore(p);
     int32_t iron_ore = pg_count_item(p, PG_IT_IRON_ORE) + pg_count_item(p, PG_IT_LEAD_ORE);
+    int32_t iron_bars = pg_count_item(p, PG_IT_IRON_BAR) + pg_count_item(p, PG_IT_LEAD_BAR);
     int32_t bars = pg_count_bars(p);
     int32_t wb = pg_count_item(p, PG_IT_WORKBENCH);
     int32_t torch = pg_count_item(p, PG_IT_TORCH);
@@ -1551,6 +1554,14 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
             if (i_new > i_old)
                 rew += 0.05f * (float)(i_new - i_old);
         }
+        /* Iron/Lead bar bonus: +0.35 per newly held bar up to 5 total
+         * (+1.75 max), the anvil's input. */
+        {
+            int32_t ib_old = st->prev_iron_bars < 5 ? st->prev_iron_bars : 5;
+            int32_t ib_new = iron_bars < 5 ? iron_bars : 5;
+            if (ib_new > ib_old)
+                rew += 0.35f * (float)(ib_new - ib_old);
+        }
 
         /* One-time craft-readiness subgoal bonuses (+0.125 each). */
         for (k = 0; k < 5; k++) {
@@ -1563,8 +1574,8 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
         }
 
         /* Coarse (tx / 8, ty / 8) exploration novelty bonus, +0.05 per new
-         * cell, at most 64 cells of which at most 16 lie on the surface
-         * (ty <= world_surface), so surface wandering pays at most +0.80. */
+         * cell, at most 64 cells of which at most 4 lie on the surface
+         * (ty <= world_surface), so surface wandering pays at most +0.20. */
         if (st->explore_count < 64) {
             int32_t cx = ptx / 8;
             int32_t cy = pty / 8;
@@ -1577,7 +1588,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                     break;
                 }
             }
-            if (!seen && (!on_surface || st->explore_surface < 16)) {
+            if (!seen && (!on_surface || st->explore_surface < 4)) {
                 st->explore_cells[st->explore_count++] = key;
                 if (on_surface)
                     st->explore_surface++;
@@ -1585,13 +1596,14 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
             }
         }
 
-        /* Monotonic depth shaping: +0.08 per new 4 tiles of feet depth below
-         * world_surface, capped at 60 tiles (+1.20). */
-        if (feet_y > surface) {
-            int32_t depth = feet_y - surface;
-            int32_t buckets = (depth < 60 ? depth : 60) / 4;
+        /* Post-workbench monotonic depth shaping: once the bench is placed,
+         * +0.10 per new 3 tiles of feet depth below the episode's spawn
+         * feet tile, capped at 60 tiles (+2.00). */
+        if ((st->milestones & TR_PROG_M_PLACE_BENCH) != 0 && feet_y > st->spawn_y) {
+            int32_t depth = feet_y - st->spawn_y;
+            int32_t buckets = (depth < 60 ? depth : 60) / 3;
             if (buckets > st->depth_buckets) {
-                rew += 0.08f * (float)(buckets - st->depth_buckets);
+                rew += 0.10f * (float)(buckets - st->depth_buckets);
                 st->depth_buckets = buckets;
             }
         }
@@ -1599,13 +1611,14 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
         if (p->stat_life < st->prev_life)
             rew -= 0.005f * (float)(st->prev_life - p->stat_life);
         if (p->dead || p->stat_life <= 0)
-            rew -= 0.5f;
+            rew -= 1.5f;
     }
 
     st->prev_wood = wood;
     st->prev_stone = stone;
     st->prev_ore = ore;
     st->prev_iron_ore = iron_ore;
+    st->prev_iron_bars = iron_bars;
     st->prev_life = p->stat_life;
     return rew;
 }

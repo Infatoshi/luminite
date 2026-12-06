@@ -218,9 +218,9 @@ typedef struct {
     uint8_t npc_boss[TR_TICK_SIM_NPC_CAP];
     int32_t explore_count;
     uint32_t explore_cells[64];
-    /* Surface (above world_surface) cells among explore_cells, capped at 16. */
+    /* Surface (above world_surface) cells among explore_cells, capped at 4. */
     int32_t explore_surface;
-    /* Deepest 4-tile depth bucket below world_surface already rewarded. */
+    /* Deepest 3-tile depth bucket below spawn_y already rewarded. */
     int32_t depth_buckets;
     /* Recipe-refresh dirty key: inventory + feet tile + AdjTiles box. */
     uint64_t recipe_key;
@@ -248,6 +248,10 @@ typedef struct {
     int32_t mem_valid[TR_PROG_MEM_SLOTS];
     /* Iron + Lead ore held at the last reward call (Iron/Lead shaping). */
     int32_t prev_iron_ore;
+    /* Initial feet tile y at episode setup (depth shaping anchor). */
+    int32_t spawn_y;
+    /* Iron + Lead bars held at the last reward call (bar shaping). */
+    int32_t prev_iron_bars;
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */

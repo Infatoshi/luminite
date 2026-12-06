@@ -316,18 +316,23 @@ static int test_milestones_and_shaping(const char *scen)
         }
     }
 
-    /* Exploration novelty: at most 16 surface cells (+0.80), 64 in all. */
+    /* Exploration novelty: at most 4 surface cells (+0.20), 64 in all.
+     * Depth shaping is anchored at spawn_y once the bench is placed; pin
+     * spawn_y to world_surface and mark the bench placed so the surface
+     * rows earn no depth and the underground rows do. */
     {
         float surface_y = ((float)sim->world.world_surface - 30.0f) * 16.0f;
         float under_y = ((float)sim->world.world_surface + 30.0f) * 16.0f;
         int32_t depth_before;
+        st.milestones |= TR_PROG_M_PLACE_BENCH;
+        st.spawn_y = (int32_t)sim->world.world_surface;
         for (i = 0; i < 80; i++) {
             sim->players[0].position.x = (float)((100 + i * 8) * 16);
             sim->players[0].position.y = surface_y;
             (void)tr_prog_reward(sim, &st, 1);
         }
-        if (st.explore_surface != 16 || st.explore_count != 16) {
-            fprintf(stderr, "FAIL surface explore cap expected 16/16, got %d/%d\n",
+        if (st.explore_surface != 4 || st.explore_count != 4) {
+            fprintf(stderr, "FAIL surface explore cap expected 4/4, got %d/%d\n",
                     (int)st.explore_surface, (int)st.explore_count);
             free(mem);
             free(sim);
@@ -345,10 +350,20 @@ static int test_milestones_and_shaping(const char *scen)
             free(sim);
             return 1;
         }
-        /* Feet (position.y + 42 px) 32 tiles below world_surface: 8 buckets. */
-        if (depth_before != 0 || st.depth_buckets != 8) {
+        /* Feet (position.y + 42 px) 32 tiles below spawn_y: 10 buckets. */
+        if (depth_before != 0 || st.depth_buckets != 10) {
             fprintf(stderr, "FAIL depth buckets before=%d after=%d\n", (int)depth_before,
                     (int)st.depth_buckets);
+            free(mem);
+            free(sim);
+            return 1;
+        }
+        /* Iron/Lead bar shaping: 3 -> 10 held, capped at 5, pays 2 x 0.35. */
+        sim->players[0].inventory[23].stack = 10;
+        r = tr_prog_reward(sim, &st, 1);
+        if (r < 0.69f || r > 0.71f || st.prev_iron_bars != 10) {
+            fprintf(stderr, "FAIL iron bar shaping r=%.4f prev_iron_bars=%d\n", (double)r,
+                    (int)st.prev_iron_bars);
             free(mem);
             free(sim);
             return 1;
