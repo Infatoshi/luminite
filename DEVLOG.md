@@ -674,6 +674,39 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - **Phase-synced 159-world online DAgger unlocked a +1.17 MS zero-RL jump (`v14/bc80`: `9.661` MS / `9.664` ret on `c1 4.5k`, beating every prior RL policy before RL) and pushed `v14_rl_16m/eval_6M` past 10.0 MS:** `10.094` MS / `11.507` ret / `25.0%` Furnace on 32-ep `c1 4.5k`, and **`9.826 +/- 0.274` MS / `10.924 +/- 0.474` ret / `78.4%` St20 / `67.9%` Ore / `18.2%` Furnace / `7.4%` Place Furnace / `5.8%` Metal Bar / `0.0000` errors** across 128 true zero-duplication `c1 4.5k` episodes (two independent 64-ep seeds `100` and `200`, `+9.23` MS / `+12.03` ret over `--zero-obs 1`).
   - **Peak traces & next bottleneck (from 3 raw decoded `c1 4.5k` failure traces of `eval_6M`):** peak traces reached 14 zero-error milestones on unseen `s10003` (`c1 4.5k`, `ret=26.370`, 3 Iron Bars + 6 Iron Ore held, `min_hp=88`) and `s10001` (`c0 6k`, `ret=24.545`). On `s10002`, `s10004`, and `s10006` (all 11 MS, `0` errors), agents survived to `dy=59-97` with `47-112` Stone and up to `12` Iron Ore, yet stalled before Furnace/Anvil because duplicate Wooden Armor (`craft=11`, up to 7 crafts in `s10003` and 2 in `s10006`) and duplicate Bows (`craft=5`) burned the 10-Wood reserve needed for an underground Work Bench (`s10002` `wood=0`, `s10006` `wood=6`, `wb=0`), or never crafted a 2nd underground Work Bench despite holding `wood=33, stone=63` (`s10004`). Next high-leverage step: cap duplicate Wood Armor/Bow crafts in `prog_teacher.h` / `prog_env.c`, run 1 more DAgger round from `v14_rl_16m/eval_6M`, and fix the flagged `prog_env.c` pickaxe IDs once Elliot gives go.
 
+## 2026-12-06 (Late Morning) — Duplicate Wood-Craft Shaping Penalty (`dc4fd217`), Round-2 159-World Online DAgger (`v15`), 9.983 MS Zero-RL BC, and 100% Place-Furnace-to-Bar Conversion
+
+### Changes Landed
+- **`luminite` `dc4fd217` (`prog_env.c` + `prog_teacher.h`, `test_prog_actions` PASS under `-Werror`):**
+  - Added training-only duplicate wood-craft shaping penalty inside `if (enable_shaping)` in `prog_env.c` (`-0.50` duplicate Wood Sword/Bow or stacked Work Bench `wb >= 2`, `-0.75` extra Wood Armor piece before Anvil; zero change to `eval_mode=1` physics, legal crafts, milestones, or the flagged pickaxe IDs).
+  - Updated `prog_teacher.h` so `pt_craft_choice` smelts `TR_PROG_CRAFT_METAL_BAR` whenever craftable after `PLACE_FURNACE` and `PT_DIG` enters the Anvil base branch (`else`) once `CRAFT_FURNACE` is already earned by a student during online DAgger.
+- **Round-2 159-world online DAgger from `v14_rl_16m/eval_6M.bin` (`prog_bc_v15_mix.lbc`):** collected 480 fresh `beta=0.25` student-state episodes across `batch_00..batch_04` (`10.50-11.54` mean MS per batch, `hotbar=2` Axe `14.7%`, `craft=0` `99.62%`) and aggregated with `prog_bc_v14_mix.lbc` into `1,600` unique episodes / `6,730,535` frames (3.30B obs floats trained cleanly via `82da1282` chunked cast).
+- **16M RL wave (`prog_v15_rl_16m` + OOM-safe `prog_v15_rl_cont12m`):** initial 48-env run from `v15/bc80_h512` hit `eval_4M` (`9.875` MS, `11.658` ret, `25.0%` Furnace, `18.8%` Place Furnace & Bar on inline `c0 6k`) before host OOM `SIGKILL` at 4.62M; resumed seamlessly from `PST1` `latest.state` (`--refresh-ref-anchor 0`, `--num-envs 32 --buffers 2`, `lr=6.2e-5`, `ref_kl=0.10->0.06`, `goexplore_p=0.08->0.00`) for 12M remaining steps (16M cumulative, exit 0).
+
+### Unseen-Holdout Receipts (TRUE zero-duplication `eval_mode=1`, `0` fast-paths, `68b4defe`)
+
+| Policy & Gate (true eps) | Mean MS | Mean Ret | St20/Ore/Furn/PF/Bar (%) | Mean Len / Err |
+|---|---:|---:|---:|---:|
+| `v15/bc40_h512` (`c1 4.5k`, 32ep, s100) | 9.833 | 9.514 | 65.6 / 66.7 / 8.3 / 8.3 / 8.3 | 3723 / 0.00 |
+| `v15/bc40_h512` (`c0 6k`, 32ep, s100) | 10.125 | 10.386 | 68.8 / 78.1 / 12.5 / 6.3 / 6.3 | 5062 / 0.00 |
+| `v15/bc40_h512` (`c1 4.5k`, 64ep, s100) | **10.115** | **10.372** | **69.8 / 67.7 / 15.1 / 12.0 / 12.0** | **3951 / 0.00** |
+| `v15/bc40_h512` (`c1 4.5k`, 64ep, s200) | 9.850 | 9.252 | 65.0 / 68.1 / 7.4 / 2.7 / 2.7 | 4002 / 0.00 |
+| `v15/bc80_h512` (`c1 4.5k`, 32ep, s100) | 9.549 | 9.485 | 55.8 / 56.3 / 16.1 / 11.2 / 11.2 | 3576 / 0.00 |
+| `v15/bc80_h512` (`c0 6k`, 32ep, s100) | 9.792 | 10.772 | 66.7 / 64.6 / 19.8 / 19.8 / 19.8 | 4471 / 0.03 |
+| `v15_rl_16m/eval_4M` (`c1 4.5k`, 32ep, s100) | 9.594 | 9.661 | 65.6 / 78.1 / 15.6 / 3.1 / 3.1 | 4066 / 0.00 |
+| `v15_rl_cont12m/eval_6M` (`c1 4.5k`, 32ep, s100) | 9.656 | 9.751 | 59.4 / 62.5 / 9.4 / 9.4 / 9.4 | 3931 / 0.00 |
+| `v15_rl_cont12m/eval_8M` (`c1 4.5k`, 32ep, s100) | 9.094 | 8.971 | 51.6 / 62.5 / 15.6 / 12.5 / 12.5 | 3466 / 0.03 |
+| `v15_rl_cont12m/eval_6M` (`c1 4.5k`, 64ep, s100) | 9.555 | 9.840 | 57.0 / 59.4 / 14.1 / 9.4 / 9.4 | 3940 / 0.00 |
+| `v15_rl_cont12m/eval_6M` (`c1 4.5k`, 64ep, s200) | 9.781 | 10.270 | 62.5 / 64.1 / 21.9 / 9.4 / 9.4 | 3791 / 0.00 |
+| `v15_rl_cont12m/eval_6M` (`c0 6k`, 64ep, s100) | **10.266** | **11.408** | **75.0 / 70.3 / 21.9 / 12.5 / 10.9** | **5211 / 0.02** |
+| `v15_rl_cont12m/eval_6M` (zero-obs `c1 4.5k`, 32ep) | 0.344 | -1.568 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1042 / 0.00 |
+
+- **Key results & decoded trace verification:**
+  - **New all-time 128-ep `c1 4.5k` zero-RL BC record (`v15/bc40_h512`):** **`9.983 +/- 0.132` MS** (`9.812 +/- 0.560` ret, `0.0000` errors across all 128 true episodes), beating `v14_rl_16m/eval_6M` (`9.826 +/- 0.274` MS) before any RL!
+  - **100% Place-Furnace-to-Metal-Bar conversion & new 64-ep `c0 6k` record (`v15_rl_cont12m/eval_6M`):** across 128 true `c1 4.5k` episodes (`0.0000` errors), lifted Place Furnace `7.4% -> 9.4%` (+27%) and Metal Bar `5.8% -> 9.4%` (+62%, 100% conversion across both 64-ep seeds vs `0.344` MS / `-1.568` ret blind); on 64-ep `c0 6k`, hit a new all-time 64-ep record of **`10.266` MS, `12.5%` Place Furnace (2.1x `v14`), `10.9%` Metal Bar (2.4x `v14`)**, with a peak 14-MS `s10001` trace reaching **`return=28.958` and smelting 5 Metal Bars (`bar=5, wb=2`, `step_errors=0`)** at `t=5853/6000` (1 click short of Craft Anvil!).
+  - **Duplicate wood-craft fix verified on decoded traces:** `crafts_all` dropped from `11:7` (`v14` `s10003`) to `11:1, 5:1, 4:1` on `s10001` (`c1` & `c0`, `wood=53` left on `c1`) and `s10004` (`wood=18, stone=30, iron=13, wb=1`). Remaining bottleneck across 3 decoded `c1 4.5k` failures (`s10002` `stone20@3256` `wood=2`, `s10004` `stone20@3927` holding `iron=13, wb=1, wood=18`, `s10006` `mine_ore@4381` `wood=0`) is late underground arrival + not placing a carried underground Work Bench (`wb=1`) promptly once `stone >= 20`, plus starting RL from `v15/bc80` (`9.55` MS) instead of `v15/bc40` (`9.983` MS).
+
+
 
 
 
