@@ -105,6 +105,7 @@ typedef struct {
     int32_t sp_x;
     int32_t sp_y;
     int sp_steps;
+    int sp_swing;      /* swings at the special tile while in reach */
     int n_black;
     int32_t black_x[8];
     int32_t black_y[8];
@@ -372,6 +373,37 @@ static inline int pt_liquid_ahead(const float *obs, const pt_view_t *v, int d)
     for (y = -3; y <= 2; y++) {
         if (pt_is_liquid(pt_tile(obs, v, d, y)) || pt_is_liquid(pt_tile(obs, v, 2 * d, y)))
             return 1;
+    }
+    return 0;
+}
+
+/* Liquid in the two rows under column dx's floor tile: mining that floor
+ * would open the pocket. */
+static inline int pt_liquid_below(const float *obs, const pt_view_t *v, int dx)
+{
+    return pt_is_liquid(pt_tile(obs, v, dx, 1)) || pt_is_liquid(pt_tile(obs, v, dx, 2));
+}
+
+/* A tile with liquid beside, above or below it: mining it opens the pool
+ * (and a large pool overflows the sim's LiquidBuffer, liquid.c). */
+static inline int pt_wet(const float *obs, const pt_view_t *v, int dx, int dy)
+{
+    return pt_is_liquid(pt_tile(obs, v, dx - 1, dy)) || pt_is_liquid(pt_tile(obs, v, dx + 1, dy))
+        || pt_is_liquid(pt_tile(obs, v, dx, dy - 1)) || pt_is_liquid(pt_tile(obs, v, dx, dy + 1));
+}
+
+/* pt_dig_first over dry tiles only. */
+static inline int pt_dig_dry(const float *obs, const pt_view_t *v, const int (*offs)[2], int n,
+                             int pick, int32_t act[TR_PROG_ACT])
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (pt_can_dig(obs, v, offs[i][0], offs[i][1]) && !pt_wet(obs, v, offs[i][0], offs[i][1])) {
+            act[4] = pick;
+            act[3] = pt_aim_for(offs[i][0], offs[i][1]);
+            act[2] = TR_PROG_USE_LEFT;
+            return 1;
+        }
     }
     return 0;
 }
@@ -705,8 +737,13 @@ static int pt_special(pt_teacher_t *tc, const float *obs, const pt_view_t *v, in
         tc->sp_x = sx;
         tc->sp_y = sy;
         tc->sp_steps = 0;
+        tc->sp_swing = 0;
     }
-    if (++tc->sp_steps > 200) {
+    /* A Life Crystal breaks in a few swings; a chest holding loot never
+     * does, and every step aimed at it risks a stray right click opening it
+     * (a chest left open fails the next craft closed): 40 swings, then it
+     * is blacklisted. */
+    if (++tc->sp_steps > 200 || tc->sp_swing > 40) {
         if (tc->n_black < 8) {
             tc->black_x[tc->n_black] = sx;
             tc->black_y[tc->n_black] = sy;
@@ -726,6 +763,7 @@ static int pt_special(pt_teacher_t *tc, const float *obs, const pt_view_t *v, in
             act[4] = pick;
             act[3] = a;
             act[2] = TR_PROG_USE_LEFT;
+            tc->sp_swing++;
             return 1;
         }
     }
@@ -765,7 +803,8 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     int ore_found = 0;
     int depth = (int)lroundf(obs[PT_OBS_PSTATE + 9] * 100.0f);
     int d;
-    int offs[3][2];
+    int offs[4][2];
+    int n_offs = 3;
     int drop_dx = 0;
     int need_iron = !(v->milestones & TR_PROG_M_CRAFT_ANVIL);
     /* Once a bar exists only Iron/Lead unlocks anything (the Anvil): other
@@ -896,15 +935,41 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         ore_found = 0;
     d = tc->dir;
 
-    if (pt_liquid_ahead(obs, v, d)) {
+    /* Flooded cave: swim up and out sideways (re-pressed jump), tunnel
+     * through the wall above the water line when pinned, and never turn
+     * back and forth on the liquid test while inside it. */
+    if (tc->step % 200 == 0)
+        tc->flips_recent = 0;
+    if (pt_in_liquid(obs, v)) {
+        int up[3][2] = {{d, -2}, {d, -3}, {d, -1}};
+        act[1] = (tc->step % 3 != 2) ? TR_PROG_VERT_JUMP : TR_PROG_VERT_NONE;
+        if (tc->stuck > 8 && pt_dig_first(obs, v, (const int (*)[2])up, 3, pick, act)) {
+            act[0] = d > 0 ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
+            return;
+        }
+        act[0] = d > 0 ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
+        if (tc->stuck > 60) {
+            pt_flip(tc);
+            tc->stuck = 0;
+        }
+        return;
+    }
+    if (tc->commit > 0) {
+        tc->commit--;
+    } else if (pt_liquid_ahead(obs, v, d)) {
+        /* Liquid both ways (a pool edge): stop turning and tunnel on. */
         pt_flip(tc);
+        if (++tc->flips_recent >= 4)
+            tc->commit = 150;
         d = tc->dir;
     }
 
-    /* After the first base, the Iron/Lead hunt skips the vertical shaft
-     * (it sees one 21-tile column) for the diagonal down-stair below, which
-     * opens a new column of the view every step. */
-    if (!ore_found && depth < 25 && !(tc->base_visits > 0 && need_iron)) {
+    /* Vertical shaft while no ore is targeted: down to depth 25 before the
+     * first base, and down to 60 on the Iron/Lead hunt after it (each row
+     * mined drops the view by a full 21-tile row). A column over liquid is
+     * not opened: the shaft steps sideways instead of draining a pool onto
+     * the player. */
+    if (!ore_found && depth < (tc->base_visits > 0 && need_iron ? 60 : 25)) {
         /* Vertical shaft: mine every column the 20 px wide body overlaps
          * in the floor row, so the player drops straight down. */
         int32_t px = (int32_t)floorf(v->cx / 16.0f);
@@ -919,6 +984,10 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             cols[nc++] = 1;
         int blocked = 0;
         for (i = 0; i < nc; i++) {
+            if (pt_wet(obs, v, cols[i], 0) || pt_liquid_below(obs, v, cols[i])) {
+                blocked = 1;
+                break;
+            }
             if (pt_can_dig(obs, v, cols[i], 0)) {
                 act[4] = pick;
                 act[3] = pt_aim_for(cols[i], 0);
@@ -941,18 +1010,23 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         if (!pt_grounded(obs))
             return; /* falling down the shaft */
     }
-    if ((ore_found && ore_dy < 0) || depth > 90) {
-        /* Horizontal tunnel, 3 tiles tall. */
+    if ((ore_found && ore_dy < 0) || depth > 90 || pt_liquid_below(obs, v, d)) {
+        /* Horizontal tunnel, 3 tiles tall (also over liquid below the next
+         * column: the stair would break into it). */
         offs[0][0] = d; offs[0][1] = -1;
         offs[1][0] = d; offs[1][1] = -2;
         offs[2][0] = d; offs[2][1] = -3;
     } else {
-        /* Down-stair: clear the next column from chest height to floor. */
-        offs[0][0] = d; offs[0][1] = -2;
-        offs[1][0] = d; offs[1][1] = -1;
-        offs[2][0] = d; offs[2][1] = 0;
+        /* Down-stair: clear the next column from head height to floor. The
+         * 42 px body overlaps row -3 while it stands on row 0, so an
+         * uncleared (d, -3) blocks the step across. */
+        offs[0][0] = d; offs[0][1] = -3;
+        offs[1][0] = d; offs[1][1] = -2;
+        offs[2][0] = d; offs[2][1] = -1;
+        offs[3][0] = d; offs[3][1] = 0;
+        n_offs = 4;
     }
-    if (pt_dig_first(obs, v, (const int (*)[2])offs, 3, pick, act)) {
+    if (pt_dig_dry(obs, v, (const int (*)[2])offs, n_offs, pick, act)) {
         if (tc->stuck > 60) {
             /* An undiggable block (chest, station, hard ore): turn. */
             pt_flip(tc);
@@ -1091,6 +1165,25 @@ static void pt_pack(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     tc->mode = PT_DIG;
 }
 
+/* A chest / Life Crystal / altar tile inside the chest-open range
+ * (Player.tileRangeX 5, tileRangeY 4, plus a tile of slack). With
+ * hidden != 0 liquid and foliage count too: the grid shows a submerged
+ * chest as liquid, and a Chest2 (tile 467) or dresser as foliage. */
+static inline int pt_special_near(const float *obs, const pt_view_t *v, int hidden)
+{
+    int dx;
+    int dy;
+    for (dy = -7; dy <= 4; dy++) {
+        for (dx = -6; dx <= 6; dx++) {
+            float c = pt_tile(obs, v, dx, dy);
+            if (pt_feq(c, TR_PROG_TILE_SPECIAL)
+                || (hidden && (pt_is_liquid(c) || pt_feq(c, TR_PROG_TILE_FOLIAGE))))
+                return 1;
+        }
+    }
+    return 0;
+}
+
 /* One teacher decision. noise in [0, 1): probability that one action head
  * is replaced by a uniform draw from rng (any 64-bit xorshift state). */
 static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
@@ -1180,7 +1273,9 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
                     || (!(ms & TR_PROG_M_CRAFT_ANVIL) && iron >= 5)
                     || ((ms & TR_PROG_M_CRAFT_ANVIL) && frac > 0.72f && ore >= 6));
         }
-        if (!tc->base_done && ready && pt_grounded(obs)) {
+        /* A base is never built in chest range of liquid or a chest-class
+         * tile (see the craft guard below): dig on to a dry spot. */
+        if (!tc->base_done && ready && pt_grounded(obs) && !pt_special_near(obs, v, 1)) {
             tc->mode = PT_BASE;
             tc->place_aim_rot = 0;
             tc->place_total = 0;
@@ -1212,7 +1307,13 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             (void)pt_use_crystal(tc, obs, act);
     }
 
-    act[5] = pt_craft_choice(tc, obs, v);    (void)pt_seen;
+    /* No craft while a chest may be open in range: a stray right click can
+     * open one, and crafting with a chest open is an unported path
+     * (Recipe.cs:213). Walking off closes it. Below the surface, liquid in
+     * range counts as a hidden (submerged) water chest. */
+    act[5] = pt_special_near(obs, v, tc->mode != PT_SURFACE)
+        ? TR_PROG_CRAFT_NONE : pt_craft_choice(tc, obs, v);
+    (void)pt_seen;
     tc->step++;
 }
 
