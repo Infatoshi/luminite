@@ -46,6 +46,12 @@ enum {
     PT_PACK = 4
 };
 
+/* Iron/Lead hunt: shaft depth (tiles below world_surface) after the first
+ * base, then branch-mine there. */
+#ifndef PT_HUNT_DEPTH
+#define PT_HUNT_DEPTH 120
+#endif
+
 /* Hotbar categories (prog_env.c pg_hotbar_category). */
 #define PT_CAT_WEAPON 0.1f
 #define PT_CAT_PICK 0.2f
@@ -96,6 +102,13 @@ typedef struct {
     int weapon_skip;
     int fight_steps;
     float fight_life;
+    /* A target out of reach (behind a wall, a passive tank): 150 fight
+     * steps without its life dropping turn fighting off for 300 steps. */
+    int fight_stale;
+    int fight_off;
+    /* Low-life rest: below 35% life the dig stands still (natural regen)
+     * until 70% or 500 steps, so a trap dart (20 damage) does not kill. */
+    int rest;
     /* Dig-loop escape: steps spent inside one small box. */
     float box_x;
     float box_y;
@@ -109,7 +122,40 @@ typedef struct {
     int n_black;
     int32_t black_x[8];
     int32_t black_y[8];
+    /* Dig watchdog: steps without new ore or a new depth record (wd_y,
+     * tiles below world_surface); past 500 the dig roams (committed
+     * horizontal tunnel, no ore memory steering) for `roam` steps. */
+    int32_t wd_y;
+    int wd_steps;
+    int wd_ore;
+    int roam;
+    int branch;        /* branch-mine phase counter at hunting depth */
+    /* Planned base room (pt_base_room): Furnace side room_s (+-1), 0 =
+     * not planned yet, 2 = no plan fits (old walk-and-place); anchored at
+     * the feet tile (room_px, room_fy). */
+    int room_s;
+    int32_t room_px;
+    int32_t room_fy;
+    int room_fail;
+    /* Ore steering target (absolute tiles) and the targets the watchdog
+     * gave up on (out of reach above, behind liquid). */
+    int tgt_valid;
+    int32_t tgt_x;
+    int32_t tgt_y;
+    int n_ore_black;
+    int32_t ore_black_x[16];
+    int32_t ore_black_y[16];
 } pt_teacher_t;
+
+static inline int pt_ore_blacklisted(const pt_teacher_t *tc, int32_t x, int32_t y)
+{
+    int k;
+    for (k = 0; k < tc->n_ore_black && k < 16; k++) {
+        if (abs(tc->ore_black_x[k] - x) <= 2 && abs(tc->ore_black_y[k] - y) <= 2)
+            return 1;
+    }
+    return 0;
+}
 
 static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
 {
@@ -117,8 +163,9 @@ static inline void pt_reset(pt_teacher_t *tc, int dir, int wood_target)
     tc->mode = PT_CHOP;
     tc->dir = dir >= 0 ? 1 : -1;
     tc->last_cx = -1.0f;
-    tc->wood_target = wood_target >= 48 ? wood_target : 48;
+    tc->wood_target = wood_target >= 50 ? wood_target : 50;
     tc->sp_x = -1;
+    tc->wd_y = -1000;
 }
 
 /* Time pressure in [0, 1+]: the larger of the episode fraction used and the
@@ -186,12 +233,43 @@ static inline int pt_is_station(float c)
 
 /* Diggable and not holding up a station (mining it would break the
  * station loose). */
+/* A hard tile in a lone 2x2 hard block with open air on at least four of
+ * the eight tiles around it: the shape of a Boulder (tile 138), which rolls
+ * when mined and kills a low-armor player (Projectile 99). Granite, marble
+ * and other hard layers have hard neighbors and stay diggable. */
+static inline int pt_boulder_like(const float *obs, const pt_view_t *v, int dx, int dy)
+{
+    int ox;
+    int oy;
+    if (!pt_feq(pt_tile(obs, v, dx, dy), TR_PROG_TILE_SOLID))
+        return 0;
+    for (ox = dx - 1; ox <= dx; ox++) {
+        for (oy = dy - 1; oy <= dy; oy++) {
+            static const int ring[8][2] = {{-1, 0}, {-1, 1}, {2, 0}, {2, 1},
+                                           {0, -1}, {1, -1}, {0, 2}, {1, 2}};
+            int k;
+            int open = 0;
+            if (!pt_feq(pt_tile(obs, v, ox, oy), TR_PROG_TILE_SOLID)
+                || !pt_feq(pt_tile(obs, v, ox + 1, oy), TR_PROG_TILE_SOLID)
+                || !pt_feq(pt_tile(obs, v, ox, oy + 1), TR_PROG_TILE_SOLID)
+                || !pt_feq(pt_tile(obs, v, ox + 1, oy + 1), TR_PROG_TILE_SOLID))
+                continue;
+            for (k = 0; k < 8; k++)
+                open += pt_is_empty(pt_tile(obs, v, ox + ring[k][0], oy + ring[k][1]));
+            if (open >= 4)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 static inline int pt_can_dig(const float *obs, const pt_view_t *v, int dx, int dy)
 {
     float above = pt_tile(obs, v, dx, dy - 1);
     /* WorldGen.CanKillTile refuses a tile under a tree, chest or altar. */
     return pt_is_diggable(pt_tile(obs, v, dx, dy)) && !pt_is_station(above)
-        && !pt_feq(above, TR_PROG_TILE_TREE) && !pt_feq(above, TR_PROG_TILE_SPECIAL);
+        && !pt_feq(above, TR_PROG_TILE_TREE) && !pt_feq(above, TR_PROG_TILE_SPECIAL)
+        && !pt_boulder_like(obs, v, dx, dy) && !pt_boulder_like(obs, v, dx, dy - 1);
 }
 
 static inline int pt_hotbar(const float *obs, float cat)
@@ -277,6 +355,14 @@ static inline int pt_near(const float *obs, const pt_view_t *v, float code)
         }
     }
     return 0;
+}
+
+/* A placed Work Bench in explored-map memory slot 0 within 12 columns and
+ * 6 rows. */
+static inline int pt_bench_mem_near(const float *obs)
+{
+    return obs[PT_OBS_MEM + 2] > 0.5f && fabsf(obs[PT_OBS_MEM] * 100.0f) <= 12.0f
+        && fabsf(obs[PT_OBS_MEM + 1] * 100.0f) <= 6.0f;
 }
 
 static inline int pt_seen(const float *obs, float code)
@@ -418,8 +504,12 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     int furnace_done = (ms & TR_PROG_M_CRAFT_FURNACE) != 0;
     /* Wood kept until the Furnace is crafted: the underground Work Bench
      * (10, unless carried), the Furnace (4) and torches / pickaxe (4).
-     * Afterwards only the bench (unless carried) and a pickaxe (3). */
-    int reserve = furnace_done ? (have_bench ? 0 : 10) + 3 : (have_bench ? 0 : 10) + 4 + 4;
+     * Afterwards only the bench (unless carried) and a metal pickaxe (3 for
+     * Iron / Lead, 4 for Silver and up). */
+    int reserve = furnace_done ? (have_bench ? 0 : 10) + 4 : (have_bench ? 0 : 10) + 4 + 4;
+    /* A placed Work Bench remembered within 12 tiles is walked back to,
+     * never replaced by a duplicate. */
+    int bench_mem = pt_bench_mem_near(obs);
 
     if (pt_craftable(obs, TR_PROG_CRAFT_METAL_PICK) && !(ms & TR_PROG_M_METAL_PICK))
         return TR_PROG_CRAFT_METAL_PICK;
@@ -453,7 +543,7 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     if (pt_craftable(obs, TR_PROG_CRAFT_SUMMON) && !(ms & TR_PROG_M_BOSS_SUMMON))
         return TR_PROG_CRAFT_SUMMON;
     if (pt_craftable(obs, TR_PROG_CRAFT_WORKBENCH) && !have_bench
-        && !pt_near(obs, v, TR_PROG_TILE_BENCH)
+        && !pt_near(obs, v, TR_PROG_TILE_BENCH) && !bench_mem
         && ((tc->mode == PT_SURFACE && !(ms & TR_PROG_M_PLACE_BENCH))
             || tc->mode == PT_BASE))
         return TR_PROG_CRAFT_WORKBENCH;
@@ -480,6 +570,10 @@ static inline int pt_fight(pt_teacher_t *tc, const float *obs, const pt_view_t *
     }
     if (n_w == 0)
         return 0;
+    if (tc->fight_off > 0) {
+        tc->fight_off--;
+        return 0;
+    }
     weapon = slots[(1 + tc->weapon_skip) % n_w];
     for (k = 0; k < TR_PROG_NPCS; k++) {
         const float *n = &obs[PT_OBS_NPC + k * TR_PROG_NPC_FEAT];
@@ -501,6 +595,12 @@ static inline int pt_fight(pt_teacher_t *tc, const float *obs, const pt_view_t *
             act[0] = ndx > 0.0f ? TR_PROG_MOVE_RIGHT : TR_PROG_MOVE_LEFT;
             if (fabsf(ndx) < 24.0f)
                 act[0] = TR_PROG_MOVE_NONE;
+            if (tc->fight_steps > 0 && n[4] < tc->fight_life - 0.001f)
+                tc->fight_stale = 0;
+            else if (++tc->fight_stale > 150) {
+                tc->fight_stale = 0;
+                tc->fight_off = 300;
+            }
             if (tc->fight_steps == 0 || n[4] < tc->fight_life - 0.001f) {
                 tc->fight_life = n[4];
                 tc->fight_steps = 1;
@@ -512,6 +612,7 @@ static inline int pt_fight(pt_teacher_t *tc, const float *obs, const pt_view_t *
         }
     }
     tc->fight_steps = 0;
+    tc->fight_stale = 0;
     return 0;
 }
 
@@ -666,6 +767,91 @@ static void pt_chop(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     pt_explore(tc, obs, v, act);
 }
 
+/* Room clearing for an underground station: the footprint columns s, 2s
+ * (s = +-1, side `dir` first) over solid floor, rows -1 .. -h, are mined
+ * clear (plants and pots too), so a w-wide station fits at aim (s, -1)
+ * (the Furnace's 3 columns include the player's own, already clear) or
+ * (2s, -1). A side with a floor gap, liquid or an unminable tile (station,
+ * tree, chest) is skipped. With neither side usable the room sinks one
+ * row: the floor under the body is mined when solid ground lies right
+ * below it, so the next floor row is the old one's solid bed. Returns 1
+ * when it chose a dig. */
+static int pt_sink_dig(const float *obs, const pt_view_t *v, int pick, int32_t act[TR_PROG_ACT]);
+
+static int pt_room_dig(const pt_teacher_t *tc, const float *obs, const pt_view_t *v, int w,
+                       int h, int pick, int32_t act[TR_PROG_ACT])
+{
+    int side;
+    for (side = 0; side < 2; side++) {
+        int s = side == 0 ? tc->dir : -tc->dir;
+        int ok = 1;
+        int k;
+        int y;
+        if (w >= 3 && !pt_is_floor(pt_tile(obs, v, 0, 0)))
+            ok = 0;
+        for (k = 1; k <= 2 && ok; k++) {
+            if (!pt_is_floor(pt_tile(obs, v, k * s, 0)) || pt_liquid_below(obs, v, k * s))
+                ok = 0;
+        }
+        for (y = -1; y >= -h && ok; y--) {
+            for (k = 1; k <= 2 && ok; k++) {
+                float c = pt_tile(obs, v, k * s, y);
+                if (pt_is_empty(c))
+                    continue;
+                if (pt_wet(obs, v, k * s, y)
+                    || !(pt_can_dig(obs, v, k * s, y) || pt_feq(c, TR_PROG_TILE_FOLIAGE))) {
+                    ok = 0;
+                    break;
+                }
+                act[4] = pick;
+                act[3] = pt_aim_for(k * s, y);
+                act[2] = TR_PROG_USE_LEFT;
+                return 1;
+            }
+        }
+    }
+    return pt_sink_dig(obs, v, pick, act);
+}
+
+/* Sink the room one row: mine every floor column under the 20 px body when
+ * solid dry ground lies right below. */
+static int pt_sink_dig(const float *obs, const pt_view_t *v, int pick, int32_t act[TR_PROG_ACT])
+{
+    if (pt_is_floor(pt_tile(obs, v, 0, 1)) && !pt_liquid_below(obs, v, 0)) {
+        int32_t px = (int32_t)floorf(v->cx / 16.0f);
+        float frac = v->cx - (float)px * 16.0f;
+        int cols[3];
+        int nc = 0;
+        int i;
+        cols[nc++] = 0;
+        if (frac < 10.0f)
+            cols[nc++] = -1;
+        if (frac > 6.0f)
+            cols[nc++] = 1;
+        for (i = 0; i < nc; i++) {
+            if (pt_wet(obs, v, cols[i], 0))
+                return 0;
+        }
+        for (i = 0; i < nc; i++) {
+            if (pt_can_dig(obs, v, cols[i], 0)) {
+                act[4] = pick;
+                act[3] = pt_aim_for(cols[i], 0);
+                act[2] = TR_PROG_USE_LEFT;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Open drop ahead: no floor in the next column's floor row or the two
+ * rows below it. */
+static inline int pt_ledge_ahead(const float *obs, const pt_view_t *v, int d)
+{
+    return pt_is_air(pt_tile(obs, v, d, 0)) && pt_is_air(pt_tile(obs, v, d, 1))
+        && pt_is_air(pt_tile(obs, v, d, 2));
+}
+
 /* Place the station in hotbar slot `slot`; walk on when no spot fits. */
 static void pt_place(pt_teacher_t *tc, const float *obs, const pt_view_t *v, int slot,
                      int w, int h, int ox, int32_t act[TR_PROG_ACT], int tunnel)
@@ -685,6 +871,16 @@ static void pt_place(pt_teacher_t *tc, const float *obs, const pt_view_t *v, int
             tc->place_aim_rot++;
         }
         return;
+    }
+    /* Underground: clear a flat room in place before walking anywhere. */
+    if (tunnel && pick >= 0 && pt_grounded(obs) && !pt_in_liquid(obs, v)
+        && (tc->place_total % 80) < 60 && pt_room_dig(tc, obs, v, w, h, pick, act))
+        return;
+    if (tunnel && pt_grounded(obs) && pt_ledge_ahead(obs, v, tc->dir)) {
+        /* Never walk off a ledge into an open cave while building; with a
+         * drop both ways (standing on a station or a pillar) walk off
+         * anyway rather than freeze. */
+        pt_flip(tc);
     }
     if (tunnel && pick >= 0) {
         static const int k_tun[3][2] = {{1, -1}, {1, -2}, {1, -3}};
@@ -806,10 +1002,16 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     int offs[4][2];
     int n_offs = 3;
     int drop_dx = 0;
-    int need_iron = !(v->milestones & TR_PROG_M_CRAFT_ANVIL);
+    /* Iron/Lead first until the metal pickaxe exists (the Anvil, then the
+     * pickaxe's 10 bars); other ore still counts after the Anvil (Silver
+     * and Gold pickaxes, Tin bars). */
+    int need_iron = !(v->milestones & TR_PROG_M_METAL_PICK);
     /* Once a bar exists only Iron/Lead unlocks anything (the Anvil): other
      * ore is no longer worth the swings unless it blocks the dig. */
-    int iron_only = need_iron && (v->milestones & TR_PROG_M_METAL_BAR);
+    int iron_only = !(v->milestones & TR_PROG_M_CRAFT_ANVIL)
+        && (v->milestones & TR_PROG_M_METAL_BAR);
+    int hunting = tc->base_visits > 0 && need_iron;
+    int roam = tc->roam > 0;
     int stone_down = 0;
 
     if (pick < 0) {
@@ -829,7 +1031,9 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         pt_walk(tc, obs, v, tc->dir, act);
         return;
     }
-    if (pt_special(tc, obs, v, pick, act))
+    if (roam)
+        tc->roam--;
+    if (!roam && pt_special(tc, obs, v, pick, act))
         return;
     /* The Furnace needs 20 Stone: short of it with ore in hand, mine stone
      * in reach, else steer toward the remembered stone (memory slot 4)
@@ -908,6 +1112,8 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
                     float c = pt_tile(obs, v, dx, dy);
                     if (pass == 0 ? !pt_feq(c, TR_PROG_TILE_IRON_ORE) : !pt_is_ore(c))
                         continue;
+                    if (pt_ore_blacklisted(tc, px + dx, fy + dy))
+                        continue;
                     if (!ore_found || dx * dx + dy * dy < ore_dx * ore_dx + ore_dy * ore_dy) {
                         ore_dx = dx;
                         ore_dy = dy;
@@ -918,13 +1124,29 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             if (!ore_found && m[2] > 0.5f) {
                 int mdx = tx + (int)lroundf(m[0] * 100.0f) - px;
                 int mdy = ty + (int)lroundf(m[1] * 100.0f) - fy;
-                if (abs(mdx) <= 40 && mdy >= -6 && mdy <= 30) {
+                if (abs(mdx) <= 40 && mdy >= -6 && mdy <= 30
+                    && !pt_ore_blacklisted(tc, px + mdx, fy + mdy)) {
                     ore_dx = mdx;
                     ore_dy = mdy;
                     ore_found = 1;
                 }
             }
         }
+        tc->tgt_valid = ore_found;
+        tc->tgt_x = px + ore_dx;
+        tc->tgt_y = fy + ore_dy;
+    }
+    /* Roaming out of a stuck region: no target steers the dig. */
+    if (roam)
+        ore_found = 0;
+    /* Ore overhead (4..8 rows up, within a column): jump and swing at it;
+     * the in-reach scan above mines it once the jump brings it in range. */
+    if (ore_found && ore_dy <= -4 && ore_dy >= -8 && abs(ore_dx) <= 1 && !pt_in_liquid(obs, v)) {
+        act[4] = pick;
+        act[3] = pt_aim_for(ore_dx, ore_dy);
+        act[2] = TR_PROG_USE_LEFT;
+        act[1] = TR_PROG_VERT_JUMP;
+        return;
     }
     if (ore_found && ore_dx != 0 && tc->flip_cooldown == 0
         && !(pt_mat(obs, PT_STONE) < 20 && pt_mat(obs, PT_ORE) >= 3))
@@ -956,7 +1178,7 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     }
     if (tc->commit > 0) {
         tc->commit--;
-    } else if (pt_liquid_ahead(obs, v, d)) {
+    } else if (!roam && pt_liquid_ahead(obs, v, d)) {
         /* Liquid both ways (a pool edge): stop turning and tunnel on. */
         pt_flip(tc);
         if (++tc->flips_recent >= 4)
@@ -969,7 +1191,7 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
      * mined drops the view by a full 21-tile row). A column over liquid is
      * not opened: the shaft steps sideways instead of draining a pool onto
      * the player. */
-    if (!ore_found && depth < (tc->base_visits > 0 && need_iron ? 60 : 25)) {
+    if (!roam && !ore_found && depth < (hunting ? PT_HUNT_DEPTH : 25)) {
         /* Vertical shaft: mine every column the 20 px wide body overlaps
          * in the floor row, so the player drops straight down. */
         int32_t px = (int32_t)floorf(v->cx / 16.0f);
@@ -1010,9 +1232,12 @@ static void pt_dig(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         if (!pt_grounded(obs))
             return; /* falling down the shaft */
     }
-    if ((ore_found && ore_dy < 0) || depth > 90 || pt_liquid_below(obs, v, d)) {
+    if ((ore_found && ore_dy < 0) || depth > 90 || pt_liquid_below(obs, v, d) || roam
+        || (hunting && !ore_found && depth >= PT_HUNT_DEPTH && (tc->branch++ % 200) < 150)) {
         /* Horizontal tunnel, 3 tiles tall (also over liquid below the next
-         * column: the stair would break into it). */
+         * column: the stair would break into it; and as the Iron/Lead
+         * branch mine at hunting depth, 150 of every 200 steps, the rest
+         * stepping down). */
         offs[0][0] = d; offs[0][1] = -1;
         offs[1][0] = d; offs[1][1] = -2;
         offs[2][0] = d; offs[2][1] = -3;
@@ -1053,6 +1278,202 @@ static void pt_base_finish(pt_teacher_t *tc, const pt_view_t *v)
     }
 }
 
+/* Columns c0..c1 can hold a station h rows tall: solid dry floor, and
+ * every footprint tile empty or a dry tile the pickaxe clears (plants and
+ * pots too). */
+static int pt_cols_ok(const float *obs, const pt_view_t *v, int c0, int c1, int h)
+{
+    int x;
+    int y;
+    for (x = c0; x <= c1; x++) {
+        if (!pt_is_floor(pt_tile(obs, v, x, 0)) || pt_liquid_below(obs, v, x))
+            return 0;
+        for (y = -1; y >= -h; y--) {
+            float c = pt_tile(obs, v, x, y);
+            if (pt_is_empty(c))
+                continue;
+            if (pt_wet(obs, v, x, y)
+                || !(pt_can_dig(obs, v, x, y) || pt_feq(c, TR_PROG_TILE_FOLIAGE)))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* Mine the first non-empty footprint tile of columns c0..c1. */
+static int pt_cols_dig(const float *obs, const pt_view_t *v, int c0, int c1, int h, int pick,
+                       int32_t act[TR_PROG_ACT])
+{
+    int x;
+    int y;
+    for (y = -1; y >= -h; y--) {
+        for (x = c0; x <= c1; x++) {
+            if (pt_is_empty(pt_tile(obs, v, x, y)))
+                continue;
+            act[4] = pick;
+            act[3] = pt_aim_for(x, y);
+            act[2] = TR_PROG_USE_LEFT;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Footprint of a w x h station at aim (ax, -1), origin column offset ox:
+ * empty above solid floor. */
+static int pt_fits_at(const float *obs, const pt_view_t *v, int ax, int w, int h, int ox)
+{
+    int x;
+    int y;
+    for (x = ax - ox; x < ax - ox + w; x++) {
+        if (!pt_is_floor(pt_tile(obs, v, x, 0)))
+            return 0;
+        for (y = -1; y >= -h; y--) {
+            if (!pt_is_empty(pt_tile(obs, v, x, y)))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* One placement swing at aim (ax, -1) (alternating use so a failed
+ * placement's swing ends and the hotbar can switch). */
+static void pt_place_swing(pt_teacher_t *tc, int slot, int ax, int32_t act[TR_PROG_ACT])
+{
+    act[4] = slot;
+    act[3] = pt_aim_for(ax, -1);
+    act[2] = (tc->step % 2 == 0) ? TR_PROG_USE_LEFT : TR_PROG_USE_NONE;
+}
+
+/* Planned underground base room, anchored at the feet tile: the Furnace
+ * (3x2) on columns 0..2s, the Work Bench (2x1) on -s..-2s, both cleared
+ * flat first (rows -1..-2 / -1). The Anvil (2x1) takes the bench's spot:
+ * once the Anvil is crafted the bench is mined (its drop is picked up)
+ * and the Anvil placed there. A spot with no room on either side sinks
+ * the room one row into solid ground. Returns 1 when it chose the action;
+ * 0 leaves the old walk-and-place logic to run (no plan fits, or too many
+ * failed swings). */
+static int pt_base_room(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
+                        int32_t act[TR_PROG_ACT])
+{
+    int pick = pt_hotbar(obs, PT_CAT_PICK);
+    int bench_near = pt_near(obs, v, TR_PROG_TILE_BENCH);
+    int furnace_near = pt_near(obs, v, TR_PROG_TILE_FURNACE);
+    int anvil_near = pt_near(obs, v, TR_PROG_TILE_ANVIL);
+    int bench_slot = pt_hotbar(obs, PT_CAT_BENCH);
+    int furnace_slot = pt_hotbar(obs, PT_CAT_FURNACE);
+    int anvil_slot = pt_hotbar(obs, PT_CAT_ANVIL);
+    int32_t px = (int32_t)floorf(v->cx / 16.0f);
+    int32_t fy = (int32_t)floorf((v->cy + 21.0f) / 16.0f);
+    int s;
+    int f0;
+    int f1;
+    int b0;
+    int b1;
+    int need_f;
+    int need_b;
+    int need_a;
+
+    if (tc->room_s == 2 || pick < 0)
+        return 0;
+    need_f = !furnace_near && furnace_slot >= 0;
+    /* The bench is only needed until the Anvil exists (it crafts the
+     * Furnace and the Anvil); afterwards its spot is the Anvil's. */
+    need_b = !bench_near && bench_slot >= 0 && anvil_slot < 0 && !anvil_near;
+    need_a = !anvil_near && anvil_slot >= 0;
+    /* The Furnace still to be crafted at this bench keeps its room free. */
+    if (!need_f && !need_b && !need_a)
+        return 0;
+    if (!pt_grounded(obs) || pt_in_liquid(obs, v))
+        return 1; /* settle first */
+    if (tc->room_s != 0 && (px != tc->room_px || fy != tc->room_fy)) {
+        /* Moved off the anchor (a hop, a knockback): plan again here. */
+        tc->room_s = 0;
+    }
+    if (tc->room_s == 0) {
+        int k;
+        int best = 0;
+        for (k = 0; k < 2 && best == 0; k++) {
+            int ss = k == 0 ? tc->dir : -tc->dir;
+            int fl = ss > 0 ? 0 : 2 * ss;
+            int fr = ss > 0 ? 2 * ss : 0;
+            int bl = ss > 0 ? -2 * ss : -ss;
+            int br = ss > 0 ? -ss : -2 * ss;
+            /* Room on both sides, or the Furnace side alone when the bench
+             * is already standing. */
+            if ((furnace_near || pt_cols_ok(obs, v, fl, fr, 2))
+                && (bench_near || pt_cols_ok(obs, v, bl, br, 1)))
+                best = ss;
+        }
+        if (best == 0) {
+            /* Sink: no room either side; mine the floor under the body when
+             * solid dry ground lies right below it (only before anything
+             * stands here). */
+            if (!bench_near && !furnace_near && !anvil_near && pt_sink_dig(obs, v, pick, act))
+                return 1;
+            tc->room_s = 2;
+            return 0;
+        }
+        tc->room_s = best;
+        tc->room_px = px;
+        tc->room_fy = fy;
+        tc->room_fail = 0;
+    }
+    s = tc->room_s;
+    f0 = s > 0 ? 0 : 2 * s;
+    f1 = s > 0 ? 2 * s : 0;
+    b0 = s > 0 ? -2 * s : -s;
+    b1 = s > 0 ? -s : -2 * s;
+    /* Smelting first: the Furnace stays in reach while bars come. */
+    if (furnace_near && pt_craftable(obs, TR_PROG_CRAFT_METAL_BAR))
+        return 1;
+    if (++tc->room_fail > 160) {
+        tc->room_s = 2;
+        return 0;
+    }
+    /* Clear the Furnace room while the Furnace is still to come. */
+    if (!furnace_near && pt_cols_dig(obs, v, f0, f1, 2, pick, act))
+        return 1;
+    if (need_f) {
+        if (pt_fits_at(obs, v, s, 3, 2, 1)) {
+            pt_place_swing(tc, furnace_slot, s, act);
+            return 1;
+        }
+        tc->room_s = 2;
+        return 0;
+    }
+    if (need_b) {
+        if (pt_cols_dig(obs, v, b0, b1, 1, pick, act))
+            return 1;
+        if (pt_fits_at(obs, v, b0, 2, 1, 0)) {
+            pt_place_swing(tc, bench_slot, b0, act);
+            return 1;
+        }
+        tc->room_s = 2;
+        return 0;
+    }
+    if (need_a) {
+        if (pt_feq(pt_tile(obs, v, b0, -1), TR_PROG_TILE_BENCH)
+            || pt_feq(pt_tile(obs, v, b1, -1), TR_PROG_TILE_BENCH)) {
+            /* The Anvil is crafted: the bench gives up its spot. */
+            int x = pt_feq(pt_tile(obs, v, b0, -1), TR_PROG_TILE_BENCH) ? b0 : b1;
+            act[4] = pick;
+            act[3] = pt_aim_for(x, -1);
+            act[2] = TR_PROG_USE_LEFT;
+            return 1;
+        }
+        if (pt_cols_dig(obs, v, b0, b1, 1, pick, act))
+            return 1;
+        if (pt_fits_at(obs, v, b0, 2, 1, 0)) {
+            pt_place_swing(tc, anvil_slot, b0, act);
+            return 1;
+        }
+        tc->room_s = 2;
+        return 0;
+    }
+    return 0;
+}
+
 static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
                     int32_t act[TR_PROG_ACT])
 {
@@ -1070,17 +1491,26 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
      * bench that drifts out of the reach box (a hop, a step) must not leave
      * the station in the pocket. Only a bench still to be crafted from
      * wood comes first, so the Furnace lands beside it. */
+    if (pt_base_room(tc, obs, v, act))
+        return;
     if (!furnace_near && furnace_slot >= 0
-        && (bench_slot >= 0 || bench_near || pt_mat(obs, PT_WOOD) < 10)) {
+        && (bench_slot >= 0 || bench_near || pt_mat(obs, PT_WOOD) < 10
+            || pt_bench_mem_near(obs))) {
         pt_place(tc, obs, v, furnace_slot, 3, 2, 1, act, 1);
         return;
     }
-    if (!bench_near && bench_slot >= 0) {
+    if (!bench_near && bench_slot >= 0 && anvil_slot < 0 && !anvil_near) {
         pt_place(tc, obs, v, bench_slot, 2, 1, 0, act, 1);
         return;
     }
     if (bench_near && !furnace_near && furnace_slot >= 0) {
         pt_place(tc, obs, v, furnace_slot, 3, 2, 1, act, 1);
+        return;
+    }
+    /* Smelt every bar the carried ore makes before anything moves the
+     * player off the Furnace (the craft head does one bar per decision). */
+    if (furnace_near && pt_craftable(obs, TR_PROG_CRAFT_METAL_BAR)) {
+        tc->idle_steps = 0;
         return;
     }
     if (!anvil_near && anvil_slot >= 0) {
@@ -1167,8 +1597,10 @@ static void pt_pack(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
 
 /* A chest / Life Crystal / altar tile inside the chest-open range
  * (Player.tileRangeX 5, tileRangeY 4, plus a tile of slack). With
- * hidden != 0 liquid and foliage count too: the grid shows a submerged
- * chest as liquid, and a Chest2 (tile 467) or dresser as foliage. */
+ * hidden != 0 a 2x2 block of foliage counts too: the grid shows a Chest2
+ * (tile 467) or dresser as foliage (an active chest tile encodes as
+ * special even under water, prog_env.c pg_encode_tile, so liquid hides
+ * none; single plants and vines never form a 2x2 block). */
 static inline int pt_special_near(const float *obs, const pt_view_t *v, int hidden)
 {
     int dx;
@@ -1176,12 +1608,46 @@ static inline int pt_special_near(const float *obs, const pt_view_t *v, int hidd
     for (dy = -7; dy <= 4; dy++) {
         for (dx = -6; dx <= 6; dx++) {
             float c = pt_tile(obs, v, dx, dy);
-            if (pt_feq(c, TR_PROG_TILE_SPECIAL)
-                || (hidden && (pt_is_liquid(c) || pt_feq(c, TR_PROG_TILE_FOLIAGE))))
+            if (pt_feq(c, TR_PROG_TILE_SPECIAL))
+                return 1;
+            if (hidden && dx < 6 && dy > -7 && pt_feq(c, TR_PROG_TILE_FOLIAGE)
+                && pt_feq(pt_tile(obs, v, dx + 1, dy), TR_PROG_TILE_FOLIAGE)
+                && pt_feq(pt_tile(obs, v, dx, dy - 1), TR_PROG_TILE_FOLIAGE)
+                && pt_feq(pt_tile(obs, v, dx + 1, dy - 1), TR_PROG_TILE_FOLIAGE))
                 return 1;
         }
     }
     return 0;
+}
+
+/* Liquid in the base room box (dx -4..4, dy -3..1): a station placed there
+ * could flood or sit in a pool. */
+static inline int pt_liquid_near(const float *obs, const pt_view_t *v)
+{
+    int dx;
+    int dy;
+    for (dy = -3; dy <= 1; dy++) {
+        for (dx = -4; dx <= 4; dx++) {
+            if (pt_is_liquid(pt_tile(obs, v, dx, dy)))
+                return 1;
+        }
+    }
+    return 0;
+}
+
+/* The side (+1 / -1) with less liquid in view, 10 columns each way. */
+static inline int pt_dry_side(const float *obs, const pt_view_t *v)
+{
+    int dx;
+    int dy;
+    int n[2] = {0, 0};
+    for (dy = -6; dy <= 2; dy++) {
+        for (dx = 1; dx <= 10; dx++) {
+            n[0] += pt_is_liquid(pt_tile(obs, v, -dx, dy));
+            n[1] += pt_is_liquid(pt_tile(obs, v, dx, dy));
+        }
+    }
+    return n[1] <= n[0] ? 1 : -1;
 }
 
 /* One teacher decision. noise in [0, 1): probability that one action head
@@ -1219,13 +1685,36 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         tc->escape = 100;
         pt_flip(tc);
     }
+    /* Dig watchdog: 500 steps with no new ore and no new depth record (a
+     * lake over the shaft, a target out of reach, back-and-forth turns)
+     * start a 400-step roam: a committed horizontal tunnel. */
+    if (tc->mode == PT_DIG) {
+        int32_t depth = (int32_t)lroundf(obs[PT_OBS_PSTATE + 9] * 100.0f);
+        if (ore > tc->wd_ore || depth > tc->wd_y + 2) {
+            tc->wd_y = depth > tc->wd_y ? depth : tc->wd_y;
+            tc->wd_steps = 0;
+        } else if (++tc->wd_steps > 500 && tc->roam == 0) {
+            /* The ore target steering the stuck dig is given up. */
+            if (tc->tgt_valid) {
+                tc->ore_black_x[tc->n_ore_black % 16] = tc->tgt_x;
+                tc->ore_black_y[tc->n_ore_black % 16] = tc->tgt_y;
+                tc->n_ore_black++;
+            }
+            tc->wd_steps = 0;
+            tc->roam = 400;
+            tc->commit = 0;
+            tc->flip_cooldown = 0;
+            pt_flip(tc);
+        }
+        tc->wd_ore = ore;
+    }
 
     switch (tc->mode) {
     case PT_CHOP:
         /* Trees nearby keep the chop going; only time pressure cuts it
          * short (the 10-wood floor is a last resort for treeless spawns). */
         if (wood >= tc->wood_target
-            || (wood >= 48 && frac > 0.30f) || (wood >= 24 && frac > 0.45f)
+            || (wood >= 50 && frac > 0.30f) || (wood >= 24 && frac > 0.45f)
             || (wood >= 10 && frac > 0.55f)) {
             tc->mode = PT_SURFACE;
             tc->idle_steps = 0;
@@ -1267,21 +1756,49 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
             /* Rebuild with the carried stations once enough Iron/Lead is in
              * hand for the Anvil (5 bars, 3 ore each), or 15 ore of any
              * kind for the bars and then the pickaxe. */
+            /* After the Anvil the base waits for a metal pickaxe's worth:
+             * 10 Iron/Lead bars, or 40 ore of any kind (Silver / Gold at
+             * 4 ore a bar), or whatever is in hand late in the episode. */
             int iron = pt_iron_bars(obs) + pt_iron_ore(obs) / 3;
             ready = bench && pt_mat(obs, PT_FURNACE) > 0
-                && (ore >= 15
-                    || (!(ms & TR_PROG_M_CRAFT_ANVIL) && iron >= 5)
-                    || ((ms & TR_PROG_M_CRAFT_ANVIL) && frac > 0.72f && ore >= 6));
+                && ((!(ms & TR_PROG_M_CRAFT_ANVIL) && (iron >= 5 || ore >= 15))
+                    || ((ms & TR_PROG_M_CRAFT_ANVIL)
+                        && (iron >= 10 || ore >= 40 || (frac > 0.80f && iron >= 7))));
         }
         /* A base is never built in chest range of liquid or a chest-class
          * tile (see the craft guard below): dig on to a dry spot. */
-        if (!tc->base_done && ready && pt_grounded(obs) && !pt_special_near(obs, v, 1)) {
+        if (!tc->base_done && ready && pt_grounded(obs) && !pt_special_near(obs, v, 1)
+            && !pt_liquid_near(obs, v)) {
             tc->mode = PT_BASE;
+            tc->room_s = 0;
             tc->place_aim_rot = 0;
             tc->place_total = 0;
             tc->idle_steps = 0;
             tc->base_steps = 0;
             break;
+        }
+        {
+            float life = obs[PT_OBS_PSTATE + 2];
+            if (tc->rest < 0)
+                tc->rest++; /* cooldown after a rest that timed out */
+            else if (tc->rest == 0 && life < 0.35f && pt_grounded(obs) && !pt_in_liquid(obs, v))
+                tc->rest = 500;
+            if (tc->rest > 0) {
+                if (life >= 0.70f || pt_in_liquid(obs, v))
+                    tc->rest = 0;
+                else if (--tc->rest > 0)
+                    break;
+                else
+                    tc->rest = -300;
+            }
+        }
+        /* Ready but beside liquid (a flooded cave): tunnel away from the
+         * wetter side to a dry spot for the base. */
+        if (!tc->base_done && ready && tc->roam == 0 && pt_grounded(obs)
+            && !pt_in_liquid(obs, v) && pt_liquid_near(obs, v)) {
+            tc->dir = pt_dry_side(obs, v);
+            tc->roam = 40;
+            tc->commit = 0;
         }
         pt_dig(tc, obs, v, act);
         break;
@@ -1313,6 +1830,14 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
      * range counts as a hidden (submerged) water chest. */
     act[5] = pt_special_near(obs, v, tc->mode != PT_SURFACE)
         ? TR_PROG_CRAFT_NONE : pt_craft_choice(tc, obs, v);
+
+    /* The hotbar key does nothing mid-swing, and a held use re-swings the
+     * old item (a Furnace or Iron Bar placement retried forever, the
+     * pickaxe never selected): release use until the swing ends and the
+     * wanted slot is the selected one (obs selected slot, swing flag). */
+    if (act[2] != TR_PROG_USE_NONE && obs[PT_OBS_PSTATE + 5] > 0.5f
+        && (int)lroundf(obs[PT_OBS_PSTATE + 8] * 9.0f) != act[4])
+        act[2] = TR_PROG_USE_NONE;
     (void)pt_seen;
     tc->step++;
 }

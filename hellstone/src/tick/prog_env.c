@@ -238,6 +238,53 @@ static int pg_tile_near(const tr_tick_sim_t *sim, uint16_t type, int32_t radius)
     return 0;
 }
 
+/* A solid, non-platform tile (floor a station can rest on). */
+static int pg_tile_solid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t;
+    if (!pg_tile_active(w, x, y))
+        return 0;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    return t < 699 && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t];
+}
+
+/* Non-solid and dry (out-of-world counts as blocked). */
+static int pg_tile_open(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t;
+    size_t id;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (w->liquid && w->liquid[id].amount > 0)
+        return 0;
+    if (!(w->state[id].bits & TR_STATE_ACTIVE))
+        return 1;
+    t = w->tile_type[id];
+    return !(t < 699 && sim->world.tile_solid[t]);
+}
+
+/* A 3-wide solid floor at feet_y with a clear 3x2 space above it, base
+ * column in px - 3 .. px + 1 (so the room spans dx -3 .. +3). */
+static int pg_flat_room_near(const tr_tick_sim_t *sim, int32_t px, int32_t feet_y)
+{
+    int32_t bx;
+    for (bx = px - 3; bx <= px + 1; bx++) {
+        int ok = 1;
+        int32_t x;
+        for (x = bx; x < bx + 3 && ok; x++) {
+            if (!pg_tile_solid(sim, x, feet_y) || !pg_tile_open(sim, x, feet_y - 1)
+                || !pg_tile_open(sim, x, feet_y - 2))
+                ok = 0;
+        }
+        if (ok)
+            return 1;
+    }
+    return 0;
+}
+
 enum {
     PG_CAND_MAX = 32
 };
@@ -1437,6 +1484,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
         TR_PROG_CRAFT_ANVIL,
         TR_PROG_CRAFT_METAL_PICK
     };
+    static const float k_subgoal_rew[5] = { 0.125f, 0.75f, 1.00f, 1.50f, 1.50f };
     const tr_tick_player_t *p = &sim->players[0];
     int32_t wood = pg_count_item(p, PG_IT_WOOD);
     int32_t stone = pg_count_item(p, PG_IT_STONE);
@@ -1529,8 +1577,8 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     if (enable_shaping) {
         /* Capped raw resource delta shaping (anti-rut), scaled 0.25x with
          * the milestone ladder so the shaping-to-milestone ratio holds. */
-        int32_t w_old = st->prev_wood < 30 ? st->prev_wood : 30;
-        int32_t w_new = wood < 30 ? wood : 30;
+        int32_t w_old = st->prev_wood < 50 ? st->prev_wood : 50;
+        int32_t w_new = wood < 50 ? wood : 50;
         int32_t s_old = st->prev_stone < 40 ? st->prev_stone : 40;
         int32_t s_new = stone < 40 ? stone : 40;
         int32_t o_old = st->prev_ore < 24 ? st->prev_ore : 24;
@@ -1564,14 +1612,27 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
                 rew += 0.35f * (float)(ib_new - ib_old);
         }
 
-        /* One-time craft-readiness subgoal bonuses (+0.125 each). */
+        /* One-time craft-readiness subgoal bonuses, progressive along the
+         * metal ladder: Work Bench +0.125, Furnace +0.75, bar +1.00, Anvil
+         * +1.50, metal pickaxe +1.50. */
         for (k = 0; k < 5; k++) {
             uint32_t sbit = 1u << k;
             if (!(st->subgoals & sbit)
                 && pg_find_available_candidate(sim, k_subgoal_slots[k]) > 0) {
                 st->subgoals |= sbit;
-                rew += 0.125f;
+                rew += k_subgoal_rew[k];
             }
+        }
+
+        /* Furnace-room bonus: a one-time +0.75 (ug_bench_flags bit 2) while
+         * a Furnace is carried and not yet placed, for standing next to a
+         * 3-wide solid floor at the feet row with a clear, dry 3x2 space
+         * above it, base column within px - 3 .. px + 1. */
+        if (!(st->ug_bench_flags & 4u) && furnace >= 1
+            && !(st->milestones & TR_PROG_M_PLACE_FURNACE)
+            && pg_flat_room_near(sim, ptx, feet_y)) {
+            st->ug_bench_flags |= 4u;
+            rew += 0.75f;
         }
 
         /* Coarse (tx / 8, ty / 8) exploration novelty bonus, +0.05 per new

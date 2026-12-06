@@ -216,9 +216,9 @@ static int test_milestones_and_shaping(const char *scen)
         return 1;
     }
 
-    /* Anti-rut cap: wood > 30, stone > 40, ore > 24 should cap delta rewards. */
+    /* Anti-rut cap: wood > 50, stone > 40, ore > 24 should cap delta rewards. */
     sim->players[0].inventory[20].type = 9; /* Wood */
-    sim->players[0].inventory[20].stack = 30;
+    sim->players[0].inventory[20].stack = 50;
     sim->players[0].inventory[21].type = 3; /* Stone */
     sim->players[0].inventory[21].stack = 40;
     sim->players[0].inventory[22].type = 11; /* Iron Ore */
@@ -834,6 +834,163 @@ static int test_ug_bench(const char *scen)
     return fail;
 }
 
+/* Shaping v10: the wood cap at 50, the progressive craft-readiness subgoal
+ * rewards and the one-time flat Furnace-room bonus (ug_bench_flags bit 2).
+ * Each term is isolated as the reward difference against a copy of the
+ * state that differs only in the term's own bookkeeping. Tiles and items
+ * are set by hand (test setup only). */
+static int test_shaping_v10(const char *scen)
+{
+    static const float k_want[5] = { 0.125f, 0.75f, 1.00f, 1.50f, 1.50f };
+    static const char *k_names[5] = { "bench", "furnace", "bar", "anvil", "pick" };
+    void *mem = malloc(TPA_ARENA);
+    tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_prog_state_t st;
+    tr_prog_state_t ref;
+    int32_t act[TR_PROG_ACT] = {0, 0, 0, 0, 0, 0};
+    char err[512];
+    tr_tick_player_t *p;
+    int32_t px;
+    int32_t fy;
+    float d;
+    float room[4];
+    float sub[5];
+    float wood_d[3];
+    int fail = 0;
+    int i;
+    int k;
+
+    if (!mem || !sim) {
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    tr_ck_arena_init(&arena, mem, TPA_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    if (tr_tick_checkpoint_load(scen, &arena, &ck, err, sizeof(err)) != TR_CK_OK
+        || tr_tick_sim_load(sim, &ck) != TR_TICK_OK
+        || tr_prog_setup(sim, &ck, &st, 100000) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL test_shaping_v10 load %s\n", scen);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    p = &sim->players[0];
+    px = (int32_t)floorf((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    fy = (int32_t)floorf((p->position.y + (float)p->height) / 16.0f);
+
+    /* Wood cap 50: 30 -> 50 pays 20 x 0.0125, 49 -> 80 pays 1 x 0.0125,
+     * 50 -> 80 pays nothing. */
+    tr_item_set_defaults(sim, &p->inventory[20], 9); /* Wood */
+    p->inventory[20].stack = 50;
+    st.subgoals = 0x1Fu;
+    st.ug_bench_flags = 7u;
+    for (i = 0; i < 3; i++)
+        (void)tr_prog_reward(sim, &st, 1); /* absorb milestones and one-time terms */
+    st.prev_wood = 30;
+    ref = st;
+    ref.prev_wood = 50;
+    wood_d[0] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    p->inventory[20].stack = 80;
+    st.prev_wood = 49;
+    ref = st;
+    ref.prev_wood = 80;
+    wood_d[1] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    st.prev_wood = 50;
+    ref = st;
+    ref.prev_wood = 80;
+    wood_d[2] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+    if (fabsf(wood_d[0] - 0.25f) > 1e-5f || fabsf(wood_d[1] - 0.0125f) > 1e-5f
+        || fabsf(wood_d[2]) > 1e-5f) {
+        fprintf(stderr, "FAIL wood cap d=%.4f %.4f %.4f\n", (double)wood_d[0],
+                (double)wood_d[1], (double)wood_d[2]);
+        fail = 1;
+    }
+
+    /* Flat Furnace room: solid floor px-1..px+1 at fy, clear 3x2 above,
+     * a carried Furnace: +0.75 once, 0 on repeat, 0 without a Furnace, 0
+     * with no solid floor within dx -3..+3. */
+    for (i = -1; i <= 1; i++) {
+        tpa_set_tile(sim, px + i, fy, 1);
+        tpa_set_tile(sim, px + i, fy - 1, -1);
+        tpa_set_tile(sim, px + i, fy - 2, -1);
+    }
+    st.ug_bench_flags = 3u;
+    ref = st;
+    ref.ug_bench_flags = 7u;
+    room[0] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1); /* no Furnace */
+    tr_item_set_defaults(sim, &p->inventory[21], 33); /* Furnace */
+    p->inventory[21].stack = 1;
+    for (i = -3; i <= 3; i++)
+        tpa_set_tile(sim, px + i, fy, -1);
+    ref = st;
+    ref.ug_bench_flags = 7u;
+    room[1] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1); /* no floor */
+    for (i = -1; i <= 1; i++)
+        tpa_set_tile(sim, px + i, fy, 1);
+    ref = st;
+    ref.ug_bench_flags = 7u;
+    room[2] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1); /* pays */
+    ref = st;
+    room[3] = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1); /* repeat */
+    if (fabsf(room[0]) > 1e-5f || fabsf(room[1]) > 1e-5f || fabsf(room[2] - 0.75f) > 1e-5f
+        || fabsf(room[3]) > 1e-5f || st.ug_bench_flags != 7u
+        || (st.milestones & TR_PROG_M_PLACE_FURNACE)) {
+        fprintf(stderr, "FAIL flat room d=%.4f %.4f %.4f %.4f flags=%u ms=0x%05x\n",
+                (double)room[0], (double)room[1], (double)room[2], (double)room[3],
+                (unsigned)st.ug_bench_flags, (unsigned)st.milestones);
+        fail = 1;
+    }
+
+    /* Progressive subgoals: Work Bench, Furnace and Anvil tiles in reach
+     * with wood, stone, torches, Iron Ore and Iron Bars carried make all
+     * five slots craftable; each bit alone pays its own reward. */
+    tpa_set_tile(sim, px + 1, fy - 1, 18);
+    tpa_set_tile(sim, px - 1, fy - 1, 17);
+    tpa_set_tile(sim, px + 2, fy - 1, 16);
+    p->inventory[20].stack = 20;
+    tr_item_set_defaults(sim, &p->inventory[22], 3); /* Stone */
+    p->inventory[22].stack = 20;
+    tr_item_set_defaults(sim, &p->inventory[23], 8); /* Torch */
+    p->inventory[23].stack = 3;
+    tr_item_set_defaults(sim, &p->inventory[24], 11); /* Iron Ore */
+    p->inventory[24].stack = 3;
+    tr_item_set_defaults(sim, &p->inventory[25], 22); /* Iron Bar */
+    p->inventory[25].stack = 10;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL subgoal setup step: %s\n", sim->err);
+        fail = 1;
+    }
+    st.subgoals = 0x1Fu;
+    for (i = 0; i < 3; i++)
+        (void)tr_prog_reward(sim, &st, 1);
+    for (k = 0; k < 5; k++) {
+        st.subgoals = 0x1Fu & ~(1u << k);
+        ref = st;
+        ref.subgoals = 0x1Fu;
+        d = tr_prog_reward(sim, &st, 1) - tr_prog_reward(sim, &ref, 1);
+        sub[k] = d;
+        if (fabsf(d - k_want[k]) > 1e-5f || st.subgoals != 0x1Fu) {
+            fprintf(stderr, "FAIL subgoal %s d=%.4f want %.4f subgoals=0x%x\n", k_names[k],
+                    (double)d, (double)k_want[k], (unsigned)st.subgoals);
+            fail = 1;
+        }
+    }
+    if (!fail)
+        printf("PASS shaping_v10 wood_cap50 d=%.4f %.4f %.4f room=%.2f %.2f %.2f %.2f "
+               "subgoals=%.3f %.2f %.2f %.2f %.2f\n",
+               (double)wood_d[0], (double)wood_d[1], (double)wood_d[2], (double)room[0],
+               (double)room[1], (double)room[2], (double)room[3], (double)sub[0],
+               (double)sub[1], (double)sub[2], (double)sub[3], (double)sub[4]);
+    free(mem);
+    free(sim);
+    return fail;
+}
+
 #define REQ_FURNACE (TR_PROG_M_CRAFT_FURNACE | TR_PROG_M_PLACE_FURNACE | TR_PROG_M_METAL_BAR)
 #define REQ_BASE (req_early | REQ_FURNACE)
 #define REQ_S2 (req_early | REQ_FURNACE)
@@ -880,6 +1037,8 @@ int main(int argc, char **argv)
     if (test_mem_stall_armor(base_scen) != 0)
         return 1;
     if (test_ug_bench(base_scen) != 0)
+        return 1;
+    if (test_shaping_v10(base_scen) != 0)
         return 1;
     if (run_teacher(base_scen, max_ticks, REQ_BASE, &r_base1) != 0)
         return 1;
