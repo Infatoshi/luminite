@@ -1710,7 +1710,16 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     }
 
     switch (tc->mode) {
-    case PT_CHOP:
+    case PT_CHOP: {
+        int32_t depth = (int32_t)lroundf(obs[PT_OBS_PSTATE + 9] * 100.0f);
+        /* Online DAgger phase sync: if a student already placed a Work Bench
+         * or dug underground before hitting wood_target, never label their
+         * underground ticks with surface tree-chopping actions. */
+        if ((ms & TR_PROG_M_PLACE_BENCH) || depth >= 8 || stone >= 15) {
+            tc->mode = PT_DIG;
+            tc->idle_steps = 0;
+            break;
+        }
         /* Trees nearby keep the chop going; only time pressure cuts it
          * short (the 10-wood floor is a last resort for treeless spawns). */
         if (wood >= tc->wood_target
@@ -1722,7 +1731,14 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         }
         pt_chop(tc, obs, v, act);
         break;
+    }
     case PT_SURFACE: {
+        int32_t depth = (int32_t)lroundf(obs[PT_OBS_PSTATE + 9] * 100.0f);
+        if (depth >= 8 || stone >= 15) {
+            tc->mode = PT_DIG;
+            tc->idle_steps = 0;
+            break;
+        }
         int bench_slot = pt_hotbar(obs, PT_CAT_BENCH);
         if (!(ms & TR_PROG_M_PLACE_BENCH) && bench_slot >= 0) {
             pt_place(tc, obs, v, bench_slot, 2, 1, 0, act, 0);
