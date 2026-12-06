@@ -254,6 +254,7 @@ typedef struct {
     int32_t prev_iron_bars;
     uint8_t ug_bench_flags; /* bit0: held WB underground after stone20; bit1: placed WB nearby underground after stone20;
                                bit2: flat 3x2 Furnace room near the feet while a Furnace is carried */
+    uint8_t wb_crafts;      /* lifetime Work Bench crafts this episode (capped at 255; >2 penalized in shaping) */
 } tr_prog_state_t;
 
 /* Initialize client-faithful full-mode simulation and progression state. */

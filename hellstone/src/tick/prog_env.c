@@ -1694,13 +1694,15 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
             rew -= 1.5f;
 
         /* Duplicate wood-craft penalty: burning 10-30 Wood on extra Wood Armor
-         * (before Anvil), duplicate Bows/Swords, or stacked Work Benches starves
-         * the 10-Wood underground Work Bench + 4-Wood Furnace reserve. */
+         * (before Anvil), duplicate Bows/Swords, or >2 lifetime / stacked Work
+         * Benches starves the 10-Wood underground Work Bench + 4-Wood Furnace reserve. */
         if (st->last_craft_rc == TR_TICK_OK && st->last_craft_item > 0) {
             int32_t ci = st->last_craft_item;
+            if (ci == PG_IT_WORKBENCH && st->wb_crafts < 255)
+                st->wb_crafts++;
             if ((ci == PG_IT_WOOD_SWORD && (prev_ms & TR_PROG_M_CRAFT_SWORD))
                 || (ci == PG_IT_WOOD_BOW && (prev_ms & TR_PROG_M_CRAFT_BOW))
-                || (ci == PG_IT_WORKBENCH && wb >= 2)) {
+                || (ci == PG_IT_WORKBENCH && (wb >= 2 || st->wb_crafts > 2))) {
                 rew -= 0.50f;
             } else if ((ci == k_pg_armor[0][0] || ci == k_pg_armor[0][1]
                         || ci == k_pg_armor[0][2])

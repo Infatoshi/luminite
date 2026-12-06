@@ -1777,7 +1777,8 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
              * 10 Iron/Lead bars, or 40 ore of any kind (Silver / Gold at
              * 4 ore a bar), or whatever is in hand late in the episode. */
             int iron = pt_iron_bars(obs) + pt_iron_ore(obs) / 3;
-            ready = bench && pt_mat(obs, PT_FURNACE) > 0
+            int have_anvil_bars = !(ms & TR_PROG_M_CRAFT_ANVIL) && pt_iron_bars(obs) >= 5;
+            ready = bench && (pt_mat(obs, PT_FURNACE) > 0 || have_anvil_bars)
                 && ((!(ms & TR_PROG_M_CRAFT_ANVIL) && (iron >= 5 || ore >= 15))
                     || ((ms & TR_PROG_M_CRAFT_ANVIL)
                         && (iron >= 10 || ore >= 40 || (frac > 0.80f && iron >= 7))));
