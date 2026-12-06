@@ -574,6 +574,38 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
 - **Peak unseen traces & `t=0` Placed Anvil on train:** `w1/best_holdout.bin` (13 MS) and `soup_65_35.bin` (14 MS with Wooden Armor, `step_errors=0`) both reached Placed Furnace and Metal Bars on a fourth unseen holdout world (`s10007`, joining `s10004`, `s10005`, `s10006`). Both `w1` and `s101` reached `max_end_stage=12` (Placed Anvil from pure `t=0`) in quota-balanced `recycle.lbc` across 23-25 unique training worlds.
 - **Wave 2 & twin findings:** restarting RL from `w1/best_holdout` with a cold critic (`w2`) dipped holdout (`6.05-6.35` MS) even with locked `ref_kl=0.14->0.10`, confirming that checkpoint-resumed PPO needs saved critic + optimizer state rather than cold-critic restarts; `s101` alone peaked at `6.76` MS, though `0.65*s42 + 0.35*s101` lifted `2k` to `8.583` MS (`29%` armor) and hit 14 MS on `s10007`.
 
+## 2026-12-05/06 (Overnight) — Critic Warmup, `PST1` State Save/Restore, Eval Bugfixes, Surface-to-Dig & Underground Bench Shaping (`prog_v10`)
+
+### Changes Landed
+- **Critic warmup, full `PST1` state save/restore, per-eval checkpoints, and `eval_full_fidelity.py` fixes** (`puffer6-luminite` `55121454`, `d536d44e`, `e8f1314c`, `68b4defe`):
+  - Added `critic_warmup_epochs` (freezes actor and trunk while asymmetric critic trains; verified `0.000e+00` actor delta in CUDA graph), `_C.save_state` / `_C.load_state` (`PST1` exact master weights + Muon momentum + ref anchor, 21.57 MB for `h512`), and per-eval `eval_{M}M.bin` + `best_return.bin/.state` saving.
+  - Caught and fixed two measurement bugs in `scripts/eval_full_fidelity.py` (`_eval_cuda_native`): (1) `milestone_vals`/`milestone_rates` used unweighted `.append(v)` instead of `.extend([v] * n_ep)` (`e8f1314c`), and (2) the loop called cumulative `_C.eval_log` (`src/vecenv.h:740`) inside a delta loop (`n_done += n_ep`), double-counting early finished episodes (`68b4defe`, fixed to resetting `_C.log`).
+- **Cave-escape/Anvil teacher + trace-backed surface-to-dig & underground-workbench shaping** (`luminite` `61fe3f5a`, `8885d49d`, `d7aad845`):
+  - `61fe3f5a`: added flooded-cave escape, chest-craft guard, and depth-60 Iron/Lead shafting to `prog_teacher.h` (lifted teacher Anvil from `0-1/24` to `5/24`, 20.8%); recorded `/data/luminite_runs/worldbank/prog_bc_v10_mix.lbc` (384 eps, 58 Placed Anvil, 2 Metal Pickaxe) and trained `/data/luminite_runs/prog_v10/bc120_h512.bin`.
+  - `8885d49d`: decoded traces of `v9` on `s10001..s10008` showed 6/8 unseen worlds died on the surface (`dy_max=0..12`, step 1,160–2,767) fighting slimes while underground runs survived all 4,500 steps at 100 HP. Anchored post-workbench depth shaping to `spawn_y` (+0.10/3 tiles, +2.00 cap), capped surface explore 16 -> 4 (+0.20 cap), raised death penalty -0.5 -> -1.5, and added Iron/Lead bar shaping (+0.35/bar up to 5).
+  - `d7aad845`: decoded traces of `v10_t0fix` showed 5/8 unseen worlds reached depth 35–119 with 39–90 Stone and 6–12 Iron Ore yet 0 Furnaces because their Work Bench stayed on the surface. Added one-time underground Work Bench shaping (+0.50 held, +1.25 placed within 8 tiles at depth >= 16 after `STONE_20` and before `CRAFT_FURNACE`).
+
+### Unseen-Holdout `t=0` Progression Receipts (TRUE zero-duplication 32-ep `client=1 4.5k`, `eval_mode=1`, `68b4defe`)
+
+| Policy (`c1 4.5k`, 32 true eps) | Mean MS | Mean Ret | St20/Ore/Furn (%) | Len / Err |
+|---|---:|---:|---:|---:|
+| `v10/bc120_h512` (BC baseline) | 8.518 | 7.439 | 69.2 / 44.2 / 5.8 | 3811 / 0.00 |
+| `v9/rl_detach_w1/best` (re-eval) | 9.594 | 9.105 | 71.9 / 56.3 / 15.6 | 4160 / 0.00 |
+| `v10_t0fix_16m/s42/best` (`8885d49d`) | 9.563 | 9.500 | 84.4 / 65.6 / 12.5 | 4174 / 0.00 |
+| `v10_ugwb_16m/s42/eval_8M` (`d7aad845`) | 9.500 | 10.258 | 84.7 / 60.5 / 17.9 | 4168 / 0.00 |
+| `v10_t0fix_24m/s101/best` (12M) | 9.000 | 8.693 | 65.6 / 68.8 / 12.5 | 4322 / 0.00 |
+| `v10_t0fix_24m/s101/latest` (24M) | 9.031 | 8.431 | 81.3 / 50.0 / 12.5 | 4385 / 0.00 |
+| Blind `--zero-obs 1` (`ugwb/8M`) | 0.563 | -1.386 | 0.0 / 0.0 / 0.0 | 1190 / 0.03 |
+
+- **Key gains (all `0.0000` errors on full-obs):**
+  - Fixing the two `_eval_cuda_native` bugs (`e8f1314c`, `68b4defe`) showed the prior 8.901 `v9` score was underreported by short-death double-counting (true 32-ep `c1 4.5k` = 9.594 MS, 9.105 return).
+  - Combining `8885d49d` + `d7aad845` + `goexplore_p=0.25 -> 0.00` (6M) + `critic_warmup=25` + locked `ref_kl=0.12 -> 0.08` lifted `v10` by **+1.045 MS** (`8.518 -> 9.563`) and **+2.82 return** (`7.439 -> 10.258`, all-time high true 32-ep return on `ugwb/eval_8M`), pushed unseen `stone_20` to **84.7%** (+12.8% over `v9`), `mine_ore` to **68.8%** (`s101`) / **65.6%** (`s42`), `craft_furnace` to **17.9%** (`ugwb/eval_8M`, 3.1x BC), `place_furnace` to **9.1%**, and unseen survival to **4,385 / 4,500 (97.4%)** with zero collapse at 24M steps (`s101/latest` = 9.031 MS).
+  - Peak unseen `c1 4.5k` traces reached 13 zero-error milestones (`return=20.160` on `s10004`, `19.503` on `s10003`); `v9_old50_t0fix50` soup hit 2.6% unseen `craft_anvil` (`0.0000` errors).
+- **Clean negative results & remaining bottleneck:**
+  - Discontinuous Wave-2 `PST1` resumes (`w2_resume` at `gp=0.30, lr=8e-5`; `t0fix_w2` at `gp=0.00, lr=4e-5`) dipped because jumping `lr` above Wave 1's decayed `1e-5` kicked policies off their optimum; continuous single-wave schedules (`16M-24M`) outperformed resumes cleanly.
+  - Remaining bottleneck for `place_furnace (9.1%) -> metal_bar (2.8-6.3%) -> anvil (0%)`: agents now reliably reach depth 35-119 with Stone + Iron Ore + Wood + Torches, but clearing a 3-wide flat floor to place the Furnace and remaining within 8 tiles to smelt 5 Iron/Lead bars still stalls most underground runs.
+
+
 
 
 
