@@ -735,6 +735,44 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - **First single checkpoint over 10.0 MS across 128 true `c1 4.5k` eps + real unseen `client=1 4.5k` Anvil (`v15_bc40_rl16m/eval_2M.bin`):** **`10.020 +/- 0.011` MS, `11.057 +/- 0.225` ret, `77.5%` St20, `73.1%` Ore, `19.4%` Furn, `12.5%` Place Furn, `11.7%` Bar, `0.8%` real unseen `m_anvil` (`1/64` on `s200`), `4,187/4,500` survival (93.0%), `0.0000` errors** (`10.531` MS on inline `c0 6k`).
   - **Full zero-error recorded unseen Crafted Anvil trace (`v15_bc40_rl16m/eval_4M.bin`):** `eval4M_c0_64ep_best.json` on unseen `s10003` (`frames=6000`, `ret=30.157` all-time high, `ms=14`, `hp=100` min `75`, `step_errors=0`) smelted 10 bars (`craft=8:10`) and **crafted Iron Anvil at `t=5948` (`craft=9:1`)**. Peak `c1 4.5k` traces on `s10003` (`eval_2M`, `ret=27.415`, `bar=5, iron=4, wb=2`) and `s10001` (`soup`, `ret=26.888`, `bar=3, iron=10, furn=2, wb=1`) show the exact remaining Anvil bottleneck: once 5 Iron/Lead Bars are smelted (or 3 Bars + 10 Iron Ore held), agents wander away from the placed Work Bench / Furnace instead of staying within 8 tiles to click `craft_anvil` (`craft=9`), and on 3 raw `c1 4.5k` failures (`s10002` `wood=5, stone=93, wb=2`; `s10004` `furn=1, wood=0`; `s10006` `iron=19, stone=47, wood=4, wb=0`) agents either hold 2 benches without placing one underground or burn Wood on `wb` duplicates (`crafts={1:5}` on `s10006`).
 
+## 2026-12-06 (Early Afternoon) — `wb_crafts > 2` Shaping (`81f39729`), Round-3 DAgger (`v16`), First >10.0 MS Zero-RL BC Soup, and `v16` RL Falsification
+
+### Changes Landed
+- **`luminite` `81f39729` (`prog_env.h` + `prog_env.c` + `prog_teacher.h`, `test_prog_actions` PASS under `-Werror`, `pufferlib/_C.so` rebuilt):**
+  - Added `uint8_t wb_crafts;` in `tr_prog_state_t` tail padding (struct size unchanged) and penalized `wb_crafts > 2` (`-0.50`) inside `enable_shaping` only (`eval_mode=1` physics and flagged pickaxe IDs untouched).
+  - Updated `prog_teacher.h` so `PT_DIG` enters `PT_BASE` for Anvil when `pt_iron_bars(obs) >= 5` even without carrying a Furnace.
+- **Round-3 159-world online DAgger from `soup_bc40_2m_bc80_6m.bin` (`prog_bc_v16_mix.lbc`):** collected 640 fresh `beta=0.25` student-state episodes across `batch_00..batch_04` (`10.82-11.53` mean MS per batch, `hotbar={0:0.297, 1:0.519, 2:0.149}`, `craft=0` `99.74%`) and merged with `prog_bc_v12_mix.lbc` into `1,280` eps / `5,697,017` frames; trained `v16/bc20..bc80_h512` (loss `0.2669 -> 0.1789 -> 0.1157 -> 0.0738`) and 16M OOM-safe RL `prog_v16_rl_16m` from `v16/bc60_h512` (`--num-envs 32 --buffers 2`, `exit 0`).
+
+### Unseen-Holdout Receipts (TRUE zero-duplication `eval_mode=1`, `0` fast-paths, `68b4defe`)
+
+| Policy & Gate (true eps) | Mean MS | Mean Ret | St20/Ore/Furn/PF/Bar (%) | Mean Len / Err |
+|---|---:|---:|---:|---:|
+| `v16/bc60_h512` (`c1 4.5k`, 32ep, s100) | 9.901 | 10.489 | 72.4 / 62.5 / 27.3 / 6.3 / 6.3 | 4073 / 0.00 |
+| `v16/bc60_h512` (`c0 6k`, 32ep, s100) | 10.181 | 11.398 | 78.1 / 68.8 / 33.8 / 9.4 / 9.4 | 5175 / 0.00 |
+| `v16/bc60_h512` (`c1 4.5k`, 64ep, s100) | 9.777 | 9.870 | 66.3 / 53.8 / 21.7 / 6.7 / 5.1 | 3893 / 0.00 |
+| `v16/bc60_h512` (`c1 4.5k`, 64ep, s200) | 9.451 | 9.537 | 68.8 / 58.0 / 21.0 / 6.3 / 6.3 | 3900 / 0.00 |
+| `v16/bc60_h512` (zero-obs `c1 4.5k`, 32ep) | 0.281 | -1.662 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 739 / 0.03 |
+| `soup_v16_bc40_bc60` (`c1 4.5k`, 32ep, zero-RL) | **10.063** | **10.524** | **78.1 / 68.8 / 25.0 / 9.4 / 6.3** | **4060 / 0.00** |
+| `v16_rl_16m/eval_2M` (`c1 4.5k`, 32ep, s100) | 9.455 | 9.085 | 68.8 / 59.4 / 11.6 / 3.1 / 3.1 | 3529 / 0.00 |
+| `v16_rl_16m/eval_8M` (`c1 4.5k`, 32ep, s100) | 9.163 | 8.013 | 42.5 / 50.6 / 15.0 / 7.5 / 4.4 | 3660 / 0.00 |
+| `v16_rl_16m/eval_8M` (`c1 4.5k`, 64ep, s100) | 8.656 | 7.314 | 40.6 / 37.5 / 12.5 / 6.3 / 4.7 | 3539 / 0.00 |
+| `v16_rl_16m/eval_8M` (`c1 4.5k`, 64ep, s200) | 8.703 | 7.504 | 42.2 / 48.4 / 10.9 / 6.3 / 4.7 | 3397 / 0.00 |
+| `v16_rl_16m/eval_8M` (`c0 6k`, 64ep, s100) | 9.344 | 8.755 | 54.7 / 62.5 / 14.1 / 9.4 / 6.3 | 4291 / 0.00 |
+| `v16_rl_16m/eval_8M` (zero-obs `c1 4.5k`, 32ep) | 0.326 | -1.532 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1119 / 0.00 |
+| `soup_v16_bc60_rl8m` (`c1 4.5k`, 128ep pooled) | 8.891 | 8.028 | 53.5 / 49.6 / 11.7 / 2.3 / 2.3 | 3723 / 0.02 |
+| `soup_v15_2m_4m_6m` (`c1 4.5k`, 32ep, s100) | 10.294 | 11.195 | 78.1 / 78.1 / 24.7 / 12.5 / 12.5 | 4041 / 0.00 |
+| `soup_v15_2m_4m_6m` (`c1 4.5k`, 64ep, s100) | 10.123 | 10.937 | 82.8 / 78.1 / 20.1 / 10.7 / 10.7 | 4159 / 0.00 |
+| `soup_v15_2m_4m_6m` (`c1 4.5k`, 64ep, s200) | 10.201 | 11.128 | 75.4 / 78.6 / 19.4 / 14.7 / 14.7 | 4093 / 0.00 |
+| `soup_v15_2m_4m_6m` (`c0 6k`, 64ep, s100) | 9.839 | 10.480 | 69.8 / 71.4 / 21.9 / 14.1 / 14.1 | 4544 / 0.00 |
+| `soup_v15_2m_4m_6m` (zero-obs `c1 4.5k`, 32ep) | 0.875 | -1.219 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 994 / 0.00 |
+
+- **Key results, clean negative diagnosis, & next levers for Elliot's return:**
+  - **First >10.0 MS zero-RL BC checkpoint (`soup_v16_bc40_bc60.bin` = `0.35*bc40 + 0.65*bc60`):** `10.063` MS / `10.524` ret / `78.1%` St20 / `25.0%` Furnace / `0.0000` errors on 32-ep `c1 4.5k` (vs `9.901` on `v16/bc60` and `9.139` on `v16/bc40`, confirming same-run BC checkpoint souping smooths over-sharpened logits). Peak `v16/bc60` `c1 4.5k` trace (`s10006`, `ret=27.667`, `0` errors) smelted 7 bars (`bar=7, wb=1, wood=15, furn=1`, `crafts={1:2}` — zero Work Bench spam!) and missed Anvil only by not placing `wb=1` next to the Furnace before pressing `craft=9`.
+  - **128-ep `c1 4.5k` standings confirmed:** `soup_bc40_2m_bc80_6m.bin` remains #1 overall (**`10.219 +/- 0.125` MS, `11.451 +/- 0.508` ret, `22.3%` Furn, `15.2%` PF & Bar [100% conversion], `0.00` err**), with `soup_v15_2m_4m_6m.bin` #2 and lowest-variance (**`10.162 +/- 0.039` MS, `11.032 +/- 0.096` ret, `79.1%` St20, `78.3%` Ore, `12.7%` PF & Bar [100% conversion], `4,126` len, `0.00` err**) and `v15_bc40_rl16m/eval_2M.bin` #1 single checkpoint (**`10.020 +/- 0.011` MS, `0.8%` real unseen `c1 4.5k` Anvil, `0.00` err**).
+  - **Clean negative falsification (`prog_v16_rl_16m`):** RL initialized from `v16/bc60_h512` regressed across all 8 checkpoints (`9.614 +/- 0.163` MS BC -> `8.680 +/- 0.023` MS on `eval_8M`, `eval_2M..16M` `9.46 -> 7.95` MS on 32-ep `c1 4.5k`). Two coupled causes: (1) `v16/bc60` had 2.25x the BC frame-epochs of `v15/bc40` (`342M` vs `152M`, loss `0.1157` vs `0.1657`), leaving sharper BC logits that lost exploration headroom under `ref_kl=0.12->0.06`, and (2) `81f39729`'s `-0.50` `wb_crafts > 2` penalty depressed `m_place_wb` (`91.7% -> 82.0%`) and `m_stone20` (`67.5% -> 41.4%`) without preventing late-episode `craft=1` drift on 3 decoded `v16_rl8M` `c1 4.5k` traces (`s10002` 10 MS, `s10004` `crafts={1:10}, wood=0`, `s10006` `crafts={1:7}, wood=0, wb=3`).
+  - **Clear next levers pending Elliot's go:** (1) revert `wb_crafts > 2` penalty (`81f39729`) or initialize RL from lower-epoch higher-entropy BC (`v16/bc40` or `soup_v16_bc40_bc60`, `loss ~0.16-0.18`); (2) fix the flagged `prog_env.c` Lead/Tungsten/Platinum Pickaxe IDs (`3499/3493/3487 -> 3497/3491/3485`); (3) add explicit underground Anvil-station cue/shaping when `iron_bars >= 5` and `wb_placed` is absent (the exact link blocking `v16/bc60` `s10006` with `bar=7, wb=1, wood=15`).
+
+
 
 
 
