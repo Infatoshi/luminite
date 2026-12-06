@@ -605,6 +605,40 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - Discontinuous Wave-2 `PST1` resumes (`w2_resume` at `gp=0.30, lr=8e-5`; `t0fix_w2` at `gp=0.00, lr=4e-5`) dipped because jumping `lr` above Wave 1's decayed `1e-5` kicked policies off their optimum; continuous single-wave schedules (`16M-24M`) outperformed resumes cleanly.
   - Remaining bottleneck for `place_furnace (9.1%) -> metal_bar (2.8-6.3%) -> anvil (0%)`: agents now reliably reach depth 35-119 with Stone + Iron Ore + Wood + Torches, but clearing a 3-wide flat floor to place the Furnace and remaining within 8 tiles to smelt 5 Iron/Lead bars still stalls most underground runs.
 
+## 2026-12-06 (Early Morning) — Flat-Room Teacher, Wood-50 / Subgoal / Furnace-Room Shaping (`deea307a`), `v11` Overfitting Diagnosis, and Multi-Horizon Gate Check
+
+### Changes Landed
+- **Shaping & planned-room teacher upgrade** (`luminite` `deea307a`):
+  - `prog_env.c` (`enable_shaping` only; `TR_PROG_OBS=458`, `k_m_rew`, and eval physics untouched): raised wood shaping cap `30 -> 50` (decoded `ugwb` traces showed 5/8 unseen worlds ran out of wood `< 4` or torches `< 3` underground), replaced flat `+0.125` craft-ready subgoal rewards with progressive `{0.125, 0.75, 1.00, 1.50, 1.50}` for WB/Furnace/Bar/Anvil/Pick, and added a one-time `+0.75` flat 3x2 Furnace-room bonus (`ug_bench_flags` bit 2).
+  - `prog_teacher.h`: added planned underground room clearing, Iron/Lead branch mining, overhead ore jumps, swing-release hotbar unblocking, and flooded-cave tunneling (`3`-seed teacher Placed Anvil jumped `18/72 -> 30/72`, seed-1 Place Furnace `18 -> 22/24`, Metal Bar `18 -> 21/24`; `test_prog_actions`, `progression.sh`, `test_mt_snapshot`, and `prog_record --self-test` 16/16 all PASS under `-Werror`).
+  - Recorded `/data/luminite_runs/worldbank/prog_bc_v11_mix.lbc` (`448` eps, `2,538,759` frames: `166` Placed Anvil [37.1%], `446` Place Furnace [99.6%], `430` Metal Bar [96.0%], `7` Metal Pickaxe, `18` Life Crystal).
+  - **Bug flagged (untouched pending go):** `prog_env.c` lists `3499/3493/3487` as Lead/Tungsten/Platinum Pickaxes instead of real Terraria item IDs `3497/3491/3485`, preventing Lead worlds from earning `METAL_PICK`.
+
+### Unseen-Holdout Receipts (TRUE zero-duplication `eval_mode=1`, `0` fast-paths, `68b4defe`)
+
+| Policy & Gate (32/64 true eps) | Mean MS | Mean Ret | St20/Ore/Furn/PF/Bar (%) | Mean Len / Err |
+|---|---:|---:|---:|---:|
+| `v11/bc40_h512` (`c1 4.5k`, 32ep) | 8.037 | 6.924 | 46.3 / 43.1 / 6.3 / 0.0 / 0.0 | 3507 / 0.00 |
+| `v11/bc60_h512` (`c1 4.5k`, 32ep) | 7.281 | 5.540 | 31.3 / 15.6 / 3.1 / 3.1 / 3.1 | 2710 / 0.00 |
+| `v11/bc80_h512` (`c1 4.5k`, 32ep) | 6.260 | 4.177 | 21.9 / 32.3 / 0.0 / 0.0 / 0.0 | 2934 / 0.00 |
+| `v11/bc120_h512` (`c1 4.5k`, 32ep) | 7.750 | 5.925 | 31.3 / 40.6 / 3.1 / 3.1 / 3.1 | 3086 / 0.00 |
+| `v10_deea_rl16m/eval_6M` (`c1 4.5k`, 32ep) | 9.344 | 10.230 | 78.1 / 65.6 / 12.5 / 3.1 / 3.1 | 4417 / 0.00 |
+| `v10_deea_rl16m/eval_10M` (`c1 4.5k`, 32ep) | 9.331 | 9.611 | 84.7 / 48.4 / 9.4 / 6.3 / 3.1 | 4006 / 0.00 |
+| `v10_deea_rl16m/best` (`c0 6k`, 32ep) | 9.677 | 11.204 | 84.4 / 65.6 / 22.9 / 12.5 / 3.1 | 5317 / 0.00 |
+| `v10_deea_rl16m/best` (`c1 4.5k`, 64ep) | 8.947 | 9.307 | 70.7 / 58.0 / 7.6 / 2.9 / 2.9 | 4200 / 0.00 |
+| `v10_deea_rl16m/best` (`c1 6k`, 32ep) | 8.688 | 8.815 | 66.8 / 59.1 / 5.7 / 0.0 / 0.0 | 5200 / 0.00 |
+| `v10_deea_rl16m/best` (`c1 8k`, 32ep) | 8.646 | 8.753 | 65.6 / 63.5 / 5.2 / 2.1 / 2.1 | 6571 / 0.00 |
+| `v10_deea_rl16m/best` (zero-obs, 32ep) | 0.516 | -1.464 | 0.0 / 0.0 / 0.0 / 0.0 / 0.0 | 1472 / 0.00 |
+| `v10_ugwb_16m/eval_8M` (`c1 6k`, 32ep) | 9.333 | 9.818 | 84.4 / 68.8 / 11.8 / 9.4 / 3.1 | 5188 / 0.00 |
+| `v9/rl_detach_w1/best` (`c1 6k`, 32ep) | 9.519 | 9.722 | 72.5 / 56.9 / 15.0 / 11.9 / 6.3 | 4989 / 0.00 |
+
+- **Key findings & clean negative results:**
+  - `v10_deea_rl16m/eval_14M` (`best_holdout.bin`) hit a new `c0 6k` peak (`9.677` MS, `11.204` return, `22.9%` Furnace, `12.5%` Place Furnace, `0.0000` errors), `eval_6M` hit `4,417/4,500` survival (98.2%) and `10.230` return on `c1 4.5k`, and peak unseen traces logged a 5th unseen Place-Furnace + Metal-Bar holdout world (`s10002`, `return=24.017`, `step_errors=0`) plus `s10005` (`13` MS, `return=25.235`, `step_errors=0`).
+  - **Clean negative 1 (31-world BC memorization):** `v11` BC on 31 train worlds overfit monotonically (`bc40 -> bc60 -> bc80`: `8.04 -> 7.28 -> 6.26` MS as train loss fell `0.116 -> 0.049 -> 0.023`), and `prog_v11_bc40_rl20m` stayed flat (`7.88 -> 7.06` MS through 14M, terminated early).
+  - **Clean negative 2 (clock hypothesis falsified):** Extending `c1` horizon from `4.5k -> 6k -> 8k` did not lift unseen milestones (`v10_deea/best`: `8.95 -> 8.69 -> 8.65`; `v10_ugwb/8M`: `9.50 -> 9.33`; `v9/best`: `9.59 -> 9.52`), proving the remaining plateau at `~9.5-9.6` MS / `0%` standalone unseen Anvil is structural (31-world BC overfitting + `ref_kl=0.08-0.09` anchoring RL to a `0%`-Anvil BC policy), not insufficient episode steps.
+  - **Next structural levers:** (1) expand the training worldbank from 31 worlds to 128-256 procedural worlds so `v11` high-Anvil BC generalizes instead of memorizing; (2) fix the `prog_env.c` Lead/Tungsten/Platinum Pickaxe item IDs (`3499/3493/3487 -> 3497/3491/3485`, pending Elliot's go); (3) once BC clears > 10-15% unseen Place Furnace / Bar / Anvil on a 128+ worldbank, run RL with lower `ref_kl_end` (`0.03-0.05`) or refreshed anchor after BC generalization holds.
+
+
 
 
 
