@@ -991,6 +991,411 @@ static int test_shaping_v10(const char *scen)
     return fail;
 }
 
+/* C# 1.4.4.9 parity audit unit tests:
+ *  - Lead/Tungsten/Platinum Pickaxes (3497/3491/3485, ItemID.cs:5147/5141/5135)
+ *    real crafting, hotbar promotion, and milestone; rejects old Hammer IDs
+ *    (3499/3493/3487) and Copper/Tin Pickaxes (3509/3503).
+ *  - Bow milestone accepts IronBow (99) + all 8 ore bows and rejects
+ *    LunarHamaxeSolar (3522, ItemID.cs:5172).
+ *  - WoodGreaves (729, defense == 0, Item.cs:12356-12361) triggers armor
+ *    milestone; vanity items do not trigger or block TR_PROG_CRAFT_ARMOR.
+ *  - Real C# recipe yields/ingredients and Player.AdjTiles (Player.cs:29396)
+ *    station box boundaries (dx in [-4, +4]).
+ *  - Eater of Worlds (NPC.cs:59748-59761): single segment death is not a
+ *    boss kill while another segment stays active; final segment is. */
+static int test_parity_audit(const char *scen)
+{
+    static const int32_t k_metal_picks[] = { 1, 3497, 3515, 3491, 3521, 3485, 103, 798 };
+    static const int32_t k_non_metal_picks[] = { 3499, 3493, 3487, 3509, 3503 };
+    static const int32_t k_bows[] = { 39, 3504, 3498, 99, 3492, 3510, 3486, 3516, 3480 };
+    static const struct {
+        int32_t bar_id;
+        int32_t wood_need;
+        int32_t pick_id;
+        const char *name;
+    } k_alt_picks[3] = {
+        { 704, 3, 3497, "LeadPickaxe" },
+        { 705, 4, 3491, "TungstenPickaxe" },
+        { 706, 4, 3485, "PlatinumPickaxe" }
+    };
+    void *mem = malloc(TPA_ARENA);
+    tr_tick_sim_t *sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_prog_state_t st;
+    float obs[TR_PROG_OBS];
+    int32_t act[TR_PROG_ACT] = {0, 0, 0, 0, 0, 0};
+    char err[512];
+    tr_tick_player_t *p;
+    int32_t px;
+    int32_t fy;
+    int fail = 0;
+    size_t k;
+    int i;
+
+    if (!mem || !sim) {
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    tr_ck_arena_init(&arena, mem, TPA_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    if (tr_tick_checkpoint_load(scen, &arena, &ck, err, sizeof(err)) != TR_CK_OK
+        || tr_tick_sim_load(sim, &ck) != TR_TICK_OK
+        || tr_prog_setup(sim, &ck, &st, 100000) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL test_parity_audit load %s\n", scen);
+        free(mem);
+        free(sim);
+        return 1;
+    }
+    p = &sim->players[0];
+    px = (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f);
+    fy = (int32_t)((p->position.y + (float)p->height) / 16.0f);
+
+    /* Clear backpack slots 10..49 and station neighborhood for clean checks. */
+    for (i = 10; i < 50; i++)
+        tr_item_construct_new(&p->inventory[i]);
+    for (i = -6; i <= 6; i++) {
+        tpa_set_tile(sim, px + i, fy - 1, -1);
+        tpa_set_tile(sim, px + i, fy - 2, -1);
+    }
+
+    /* 1. Pickaxe milestone: reject old Hammer IDs and Copper/Tin picks; accept
+     *    all 8 real metal/evil pickaxes. */
+    for (k = 0; k < sizeof(k_non_metal_picks) / sizeof(k_non_metal_picks[0]); k++) {
+        tr_prog_state_t s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], k_non_metal_picks[k]);
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (s.milestones & TR_PROG_M_METAL_PICK) {
+            fprintf(stderr, "FAIL non-metal pick %d triggered METAL_PICK\n",
+                    (int)k_non_metal_picks[k]);
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+    }
+    for (k = 0; k < sizeof(k_metal_picks) / sizeof(k_metal_picks[0]); k++) {
+        tr_prog_state_t s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], k_metal_picks[k]);
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (!(s.milestones & TR_PROG_M_METAL_PICK)) {
+            fprintf(stderr, "FAIL metal pick %d missed METAL_PICK\n",
+                    (int)k_metal_picks[k]);
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+    }
+
+    /* 2. Real Lead/Tungsten/Platinum Pickaxe crafting at Anvil (tile 16), plus
+     *    regression guard: 8 Tin Bars + 3 Wood at Anvil makes TinHammer (3499)
+     *    available, which MUST NOT enable TR_PROG_CRAFT_METAL_PICK. */
+    tpa_set_tile(sim, px + 1, fy - 1, 16); /* Anvil */
+    tr_item_set_defaults(sim, &p->inventory[20], 703); /* Tin Bar */
+    p->inventory[20].stack = 8;
+    tr_item_set_defaults(sim, &p->inventory[21], 9);   /* Wood */
+    p->inventory[21].stack = 3;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL tin hammer guard step: %s\n", sim->err);
+        fail = 1;
+    }
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[TR_PROG_OBS_CRAFT + TR_PROG_CRAFT_METAL_PICK - 1] != 0.0f) {
+        fprintf(stderr, "FAIL TinHammer ingredients enabled CRAFT_METAL_PICK\n");
+        fail = 1;
+    }
+    tr_item_construct_new(&p->inventory[20]);
+    tr_item_construct_new(&p->inventory[21]);
+
+    for (k = 0; k < 3; k++) {
+        int hot_found = 0;
+        st.milestones = 0;
+        for (i = 3; i < 10; i++) {
+            tr_item_set_defaults(sim, &p->inventory[i], 2); /* fill hotbar 3..9 with Dirt */
+            p->inventory[i].stack = 5;
+        }
+        tr_item_set_defaults(sim, &p->inventory[20], k_alt_picks[k].bar_id);
+        p->inventory[20].stack = 10;
+        tr_item_set_defaults(sim, &p->inventory[21], 9); /* Wood */
+        p->inventory[21].stack = k_alt_picks[k].wood_need;
+        act[5] = TR_PROG_CRAFT_METAL_PICK;
+        if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+            fprintf(stderr, "FAIL craft %s: %s\n", k_alt_picks[k].name, sim->err);
+            fail = 1;
+        }
+        act[5] = TR_PROG_CRAFT_NONE;
+        (void)tr_prog_reward(sim, &st, 0);
+        for (i = 0; i < 10; i++) {
+            if (p->inventory[i].type == k_alt_picks[k].pick_id && p->inventory[i].stack > 0)
+                hot_found = 1;
+        }
+        if (st.last_craft_item != k_alt_picks[k].pick_id
+            || tpa_count(p, k_alt_picks[k].pick_id) != 1
+            || tpa_count(p, k_alt_picks[k].bar_id) != 0
+            || tpa_count(p, 9) != 0
+            || !(st.milestones & TR_PROG_M_METAL_PICK)
+            || !hot_found) {
+            fprintf(stderr, "FAIL craft %s last=%d count=%d bars=%d wood=%d ms=0x%05x hot=%d\n",
+                    k_alt_picks[k].name, (int)st.last_craft_item,
+                    tpa_count(p, k_alt_picks[k].pick_id),
+                    tpa_count(p, k_alt_picks[k].bar_id), tpa_count(p, 9),
+                    (unsigned)st.milestones, hot_found);
+            fail = 1;
+        }
+        for (i = 3; i < 50; i++)
+            tr_item_construct_new(&p->inventory[i]);
+    }
+    tpa_set_tile(sim, px + 1, fy - 1, -1);
+
+    /* 3. Bow milestone: IronBow (99) and all ore bows pass; LunarHamaxeSolar
+     *    (3522, old bogus ID) does not. */
+    {
+        tr_prog_state_t s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], 3522); /* LunarHamaxeSolar */
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (s.milestones & TR_PROG_M_CRAFT_BOW) {
+            fprintf(stderr, "FAIL LunarHamaxeSolar (3522) triggered CRAFT_BOW\n");
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+    }
+    for (k = 0; k < sizeof(k_bows) / sizeof(k_bows[0]); k++) {
+        tr_prog_state_t s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], k_bows[k]);
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (!(s.milestones & TR_PROG_M_CRAFT_BOW)) {
+            fprintf(stderr, "FAIL bow %d missed CRAFT_BOW\n", (int)k_bows[k]);
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+    }
+
+    /* 4. Armor: WoodGreaves (729, defense == 0, Item.cs:12356) triggers
+     *    ARMOR_PIECE; vanity hat (MimeMask 322, ItemID.cs:1972, vanity=1)
+     *    neither triggers ARMOR_PIECE nor blocks crafting WoodHelmet (727). */
+    {
+        tr_prog_state_t s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], 729); /* WoodGreaves */
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (p->inventory[20].defense != 0 || !(s.milestones & TR_PROG_M_ARMOR_PIECE)) {
+            fprintf(stderr, "FAIL WoodGreaves (729) def=%d ms=0x%05x\n",
+                    (int)p->inventory[20].defense, (unsigned)s.milestones);
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+
+        s = st;
+        s.milestones = 0;
+        s.last_craft_item = 0;
+        tr_item_set_defaults(sim, &p->inventory[20], 322); /* MimeMask, vanity=1 */
+        p->inventory[20].stack = 1;
+        (void)tr_prog_reward(sim, &s, 0);
+        if (!p->inventory[20].vanity || (s.milestones & TR_PROG_M_ARMOR_PIECE)) {
+            fprintf(stderr, "FAIL vanity MimeMask (322) vanity=%d ms=0x%05x\n",
+                    (int)p->inventory[20].vanity, (unsigned)s.milestones);
+            fail = 1;
+        }
+        /* With vanity hat carried, 20 Wood + Work Bench still crafts WoodHelmet. */
+        tpa_set_tile(sim, px + 1, fy - 1, 18);
+        tr_item_set_defaults(sim, &p->inventory[21], 9);
+        p->inventory[21].stack = 20;
+        if (tr_prog_step(sim, &st, act) != TR_TICK_OK)
+            fail = 1;
+        tr_prog_observe_actor(sim, &st, obs);
+        if (obs[TR_PROG_OBS_CRAFT_EXT] != 1.0f) {
+            fprintf(stderr, "FAIL vanity hat blocked TR_PROG_CRAFT_ARMOR\n");
+            fail = 1;
+        }
+        tr_item_construct_new(&p->inventory[20]);
+        tr_item_construct_new(&p->inventory[21]);
+        tpa_set_tile(sim, px + 1, fy - 1, -1);
+    }
+
+    /* 5. Real C# recipes & Player.AdjTiles boundary (dx in [-4, +4]):
+     *    Torch (1 Gel + 1 Wood -> 3), Platform (1 Wood -> 2),
+     *    Furnace (20 Stone + 4 Wood + 3 Torch -> 1 at Work Bench: fails at
+     *    dx=+5, succeeds at dx=+4), Arrow (1 Wood + 1 Stone -> 25 at WB),
+     *    Lead Bar (3 Lead Ore -> 1 at Furnace), Platinum Bar (4 Ore -> 1),
+     *    Lead Anvil (5 Lead Bar -> 1 at WB). */
+    tr_item_set_defaults(sim, &p->inventory[20], 23); /* Gel */
+    p->inventory[20].stack = 1;
+    tr_item_set_defaults(sim, &p->inventory[21], 9);  /* Wood */
+    p->inventory[21].stack = 7;
+    tr_item_set_defaults(sim, &p->inventory[22], 3);  /* Stone */
+    p->inventory[22].stack = 21;
+    act[5] = TR_PROG_CRAFT_TORCH;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 8) != 3
+        || tpa_count(p, 23) != 0 || tpa_count(p, 9) != 6) {
+        fprintf(stderr, "FAIL Torch recipe torch=%d gel=%d wood=%d\n",
+                tpa_count(p, 8), tpa_count(p, 23), tpa_count(p, 9));
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_PLATFORM;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 94) != 2
+        || tpa_count(p, 9) != 5) {
+        fprintf(stderr, "FAIL Platform recipe plat=%d wood=%d\n",
+                tpa_count(p, 94), tpa_count(p, 9));
+        fail = 1;
+    }
+    /* Work Bench at dx=+5 is outside Player.AdjTiles (Player.cs:29398, num=4). */
+    act[5] = TR_PROG_CRAFT_NONE;
+    tpa_set_tile(sim, px + 5, fy - 1, 18);
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK)
+        fail = 1;
+    tr_prog_observe_actor(sim, &st, obs);
+    if (obs[TR_PROG_OBS_CRAFT + TR_PROG_CRAFT_FURNACE - 1] != 0.0f) {
+        fprintf(stderr, "FAIL Furnace craftable with Work Bench at dx=+5\n");
+        fail = 1;
+    }
+    /* Move Work Bench to dx=+4 (inside AdjTiles): Furnace and Arrow craftable. */
+    tpa_set_tile(sim, px + 5, fy - 1, -1);
+    tpa_set_tile(sim, px + 4, fy - 1, 18);
+    act[5] = TR_PROG_CRAFT_FURNACE;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 33) != 1
+        || tpa_count(p, 3) != 1 || tpa_count(p, 9) != 1 || tpa_count(p, 8) != 0) {
+        fprintf(stderr, "FAIL Furnace recipe furnace=%d stone=%d wood=%d torch=%d\n",
+                tpa_count(p, 33), tpa_count(p, 3), tpa_count(p, 9), tpa_count(p, 8));
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_WOOD_ARROW;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 40) != 25
+        || tpa_count(p, 3) != 0 || tpa_count(p, 9) != 0) {
+        fprintf(stderr, "FAIL Arrow recipe arrow=%d stone=%d wood=%d\n",
+                tpa_count(p, 40), tpa_count(p, 3), tpa_count(p, 9));
+        fail = 1;
+    }
+    /* Bars at Furnace (3 Lead Ore -> 1 Lead Bar; 4 Platinum Ore -> 1 Plat Bar),
+     * then 5 Lead Bars -> 1 Lead Anvil at Work Bench. */
+    tpa_set_tile(sim, px - 1, fy - 1, 17);
+    tr_item_set_defaults(sim, &p->inventory[20], 700); /* Lead Ore */
+    p->inventory[20].stack = 3;
+    tr_item_set_defaults(sim, &p->inventory[21], 702); /* Platinum Ore */
+    p->inventory[21].stack = 4;
+    act[5] = TR_PROG_CRAFT_METAL_BAR;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 704) != 1
+        || tpa_count(p, 700) != 0) {
+        fprintf(stderr, "FAIL Lead Bar recipe bars=%d ore=%d\n",
+                tpa_count(p, 704), tpa_count(p, 700));
+        fail = 1;
+    }
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 706) != 1
+        || tpa_count(p, 702) != 0) {
+        fprintf(stderr, "FAIL Platinum Bar recipe bars=%d ore=%d\n",
+                tpa_count(p, 706), tpa_count(p, 702));
+        fail = 1;
+    }
+    tr_item_set_defaults(sim, &p->inventory[20], 704); /* 5 Lead Bars total */
+    p->inventory[20].stack = 4;
+    act[5] = TR_PROG_CRAFT_ANVIL;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK || tpa_count(p, 716) != 1
+        || tpa_count(p, 704) != 0) {
+        fprintf(stderr, "FAIL Lead Anvil recipe anvil=%d bars=%d\n",
+                tpa_count(p, 716), tpa_count(p, 704));
+        fail = 1;
+    }
+    act[5] = TR_PROG_CRAFT_NONE;
+    tpa_set_tile(sim, px + 4, fy - 1, -1);
+    tpa_set_tile(sim, px - 1, fy - 1, -1);
+
+    /* 6. Eater of Worlds boss kill rule (NPC.cs:59748-59761): killing 1 of 2
+     *    active EoW segments is NOT a boss kill; killing the final one is. */
+    if (sim->npc_count < 2)
+        sim->npc_count = 2;
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        sim->npcs[i].active = 0;
+        st.npc_live[i] = 0;
+    }
+    st.kills = 0;
+    st.boss_kills = 0;
+    st.milestones = 0;
+    /* Slot 0 dies this tick while slot 1 stays active (real EoW Head 13,
+     * ai_style 6 with ai[0]=1 so it does not spawn a full chain). */
+    memset(&sim->npcs[0], 0, sizeof(sim->npcs[0]));
+    sim->npcs[0].who_am_i = 0;
+    sim->npcs[0].active = 0;
+    sim->npcs[0].type = 14;
+    sim->npcs[0].net_id = 14;
+    sim->npcs[0].life = 0;
+    sim->npcs[0].life_max = 150;
+    sim->npcs[0].width = 22;
+    sim->npcs[0].height = 22;
+    sim->npcs[0].ai_style = 6;
+    st.npc_live[0] = 1;
+    st.npc_life[0] = 50;
+    st.npc_type[0] = 14;
+    st.npc_boss[0] = 0;
+
+    memset(&sim->npcs[1], 0, sizeof(sim->npcs[1]));
+    sim->npcs[1].who_am_i = 1;
+    sim->npcs[1].active = 1;
+    sim->npcs[1].type = 13;
+    sim->npcs[1].net_id = 13;
+    sim->npcs[1].life = 65;
+    sim->npcs[1].life_max = 65;
+    sim->npcs[1].width = 22;
+    sim->npcs[1].height = 22;
+    sim->npcs[1].ai_style = 6;
+    sim->npcs[1].ai[0] = 1.0f;
+    sim->npcs[1].ai[1] = 1.0f;
+    sim->npcs[1].ai[3] = 1.0f;
+    sim->npcs[1].no_gravity = 1;
+    sim->npcs[1].no_tile_collide = 1;
+    sim->npcs[1].behind_tiles = 1;
+    sim->npcs[1].time_left = 750;
+    sim->npcs[1].position = p->position;
+    sim->npcs[1].position.x += 400.0f;
+    st.npc_live[1] = 1;
+    st.npc_life[1] = 65;
+    st.npc_type[1] = 13;
+    st.npc_boss[1] = 0;
+
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL EoW partial step: %s\n", sim->err);
+        fail = 1;
+    }
+    (void)tr_prog_reward(sim, &st, 0);
+    if (st.kills != 1 || st.boss_kills != 0 || (st.milestones & TR_PROG_M_KILL_BOSS)) {
+        fprintf(stderr, "FAIL EoW partial kill kills=%d boss_kills=%d ms=0x%05x\n",
+                (int)st.kills, (int)st.boss_kills, (unsigned)st.milestones);
+        fail = 1;
+    }
+    /* Now kill the final remaining EoW segment (slot 1). */
+    sim->npcs[1].active = 0;
+    sim->npcs[1].life = 0;
+    if (tr_prog_step(sim, &st, act) != TR_TICK_OK) {
+        fprintf(stderr, "FAIL EoW final step: %s\n", sim->err);
+        fail = 1;
+    }
+    (void)tr_prog_reward(sim, &st, 0);
+    if (st.kills != 2 || st.boss_kills != 1 || !(st.milestones & TR_PROG_M_KILL_BOSS)) {
+        fprintf(stderr, "FAIL EoW final kill kills=%d boss_kills=%d ms=0x%05x\n",
+                (int)st.kills, (int)st.boss_kills, (unsigned)st.milestones);
+        fail = 1;
+    }
+
+    if (!fail)
+        printf("PASS parity_audit alt_picks=3497/3491/3485 bow=99 wood_greaves=729 "
+               "adj_tiles=4 eow_boss=final_only\n");
+    free(mem);
+    free(sim);
+    return fail;
+}
+
 #define REQ_FURNACE (TR_PROG_M_CRAFT_FURNACE | TR_PROG_M_PLACE_FURNACE | TR_PROG_M_METAL_BAR)
 #define REQ_BASE (req_early | REQ_FURNACE)
 #define REQ_S2 (req_early | REQ_FURNACE)
@@ -1039,6 +1444,8 @@ int main(int argc, char **argv)
     if (test_ug_bench(base_scen) != 0)
         return 1;
     if (test_shaping_v10(base_scen) != 0)
+        return 1;
+    if (test_parity_audit(base_scen) != 0)
         return 1;
     if (run_teacher(base_scen, max_ticks, REQ_BASE, &r_base1) != 0)
         return 1;

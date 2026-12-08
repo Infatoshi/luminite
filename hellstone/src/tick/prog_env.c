@@ -22,75 +22,92 @@ enum {
     PG_DUMMY_CRAFT_ID = 999999
 };
 
-/* Item IDs */
+/* Item IDs (Terraria/ID/ItemID.cs) */
 enum {
-    PG_IT_IRON_PICK = 1,
-    PG_IT_DIRT = 2,
-    PG_IT_STONE = 3,
-    PG_IT_TORCH = 8,
-    PG_IT_WOOD = 9,
-    PG_IT_IRON_ORE = 11,
-    PG_IT_COPPER_ORE = 12,
-    PG_IT_GOLD_ORE = 13,
-    PG_IT_SILVER_ORE = 14,
-    PG_IT_GOLD_BAR = 19,
-    PG_IT_COPPER_BAR = 20,
-    PG_IT_SILVER_BAR = 21,
-    PG_IT_IRON_BAR = 22,
-    PG_IT_GEL = 23,
-    PG_IT_WOOD_SWORD = 24,
-    PG_IT_LIFE_CRYSTAL = 29,
-    PG_IT_FURNACE = 33,
-    PG_IT_IRON_ANVIL = 35,
-    PG_IT_WORKBENCH = 36,
-    PG_IT_WOOD_BOW = 39,
-    PG_IT_WOOD_ARROW = 40,
-    PG_IT_EYE_SUMMON = 43,
-    PG_IT_WORM_FOOD = 70,
-    PG_IT_COPPER_COIN = 71,
-    PG_IT_SILVER_COIN = 72,
-    PG_IT_GOLD_COIN = 73,
-    PG_IT_PLAT_COIN = 74,
-    PG_IT_PLATFORM = 94,
-    PG_IT_NIGHTMARE_PICK = 103,
-    PG_IT_SLIME_CROWN = 560,
-    PG_IT_TIN_ORE = 699,
-    PG_IT_LEAD_ORE = 700,
-    PG_IT_TUNGSTEN_ORE = 701,
-    PG_IT_PLAT_ORE = 702,
-    PG_IT_TIN_BAR = 703,
-    PG_IT_LEAD_BAR = 704,
-    PG_IT_TUNGSTEN_BAR = 705,
-    PG_IT_PLAT_BAR = 706,
-    PG_IT_LEAD_ANVIL = 716,
-    PG_IT_DEATHBRINGER_PICK = 798,
-    PG_IT_ABEEMINATION = 1133,
-    PG_IT_BLOODY_SPINE = 1331,
-    PG_IT_PLAT_PICK = 3487,
-    PG_IT_TUNGSTEN_PICK = 3493,
-    PG_IT_LEAD_PICK = 3499,
-    PG_IT_COPPER_AXE = 3506,
-    PG_IT_COPPER_SHORTSWORD = 3507,
-    PG_IT_COPPER_PICK = 3509,
-    PG_IT_SILVER_PICK = 3515,
-    PG_IT_GOLD_PICK = 3521
+    PG_IT_IRON_PICK = 1,            /* ItemID.IronPickaxe, ItemID.cs:1651 */
+    PG_IT_DIRT = 2,                 /* ItemID.DirtBlock, ItemID.cs:1652 */
+    PG_IT_STONE = 3,                /* ItemID.StoneBlock, ItemID.cs:1653 */
+    PG_IT_TORCH = 8,                /* ItemID.Torch, ItemID.cs:1658 */
+    PG_IT_WOOD = 9,                 /* ItemID.Wood, ItemID.cs:1659 */
+    PG_IT_IRON_ORE = 11,            /* ItemID.IronOre, ItemID.cs:1661 */
+    PG_IT_COPPER_ORE = 12,          /* ItemID.CopperOre, ItemID.cs:1662 */
+    PG_IT_GOLD_ORE = 13,            /* ItemID.GoldOre, ItemID.cs:1663 */
+    PG_IT_SILVER_ORE = 14,          /* ItemID.SilverOre, ItemID.cs:1664 */
+    PG_IT_GOLD_BAR = 19,            /* ItemID.GoldBar, ItemID.cs:1669 */
+    PG_IT_COPPER_BAR = 20,          /* ItemID.CopperBar, ItemID.cs:1670 */
+    PG_IT_SILVER_BAR = 21,          /* ItemID.SilverBar, ItemID.cs:1671 */
+    PG_IT_IRON_BAR = 22,            /* ItemID.IronBar, ItemID.cs:1672 */
+    PG_IT_GEL = 23,                 /* ItemID.Gel, ItemID.cs:1673 */
+    PG_IT_WOOD_SWORD = 24,          /* ItemID.WoodenSword, ItemID.cs:1674 */
+    PG_IT_LIFE_CRYSTAL = 29,        /* ItemID.LifeCrystal, ItemID.cs:1679 */
+    PG_IT_FURNACE = 33,             /* ItemID.Furnace, ItemID.cs:1683 */
+    PG_IT_IRON_ANVIL = 35,          /* ItemID.IronAnvil, ItemID.cs:1685 */
+    PG_IT_WORKBENCH = 36,           /* ItemID.WorkBench, ItemID.cs:1686 */
+    PG_IT_WOOD_BOW = 39,            /* ItemID.WoodenBow, ItemID.cs:1689 */
+    PG_IT_WOOD_ARROW = 40,          /* ItemID.WoodenArrow, ItemID.cs:1690 */
+    PG_IT_EYE_SUMMON = 43,          /* ItemID.SuspiciousLookingEye, ItemID.cs:1693 */
+    PG_IT_DEMON_BOW = 44,           /* ItemID.DemonBow, ItemID.cs:1694 */
+    PG_IT_WORM_FOOD = 70,           /* ItemID.WormFood, ItemID.cs:1720 */
+    PG_IT_COPPER_COIN = 71,         /* ItemID.CopperCoin, ItemID.cs:1721 */
+    PG_IT_SILVER_COIN = 72,         /* ItemID.SilverCoin, ItemID.cs:1722 */
+    PG_IT_GOLD_COIN = 73,           /* ItemID.GoldCoin, ItemID.cs:1723 */
+    PG_IT_PLAT_COIN = 74,           /* ItemID.PlatinumCoin, ItemID.cs:1724 */
+    PG_IT_PLATFORM = 94,            /* ItemID.WoodPlatform, ItemID.cs:1744 */
+    PG_IT_IRON_BOW = 99,            /* ItemID.IronBow, ItemID.cs:1749 */
+    PG_IT_NIGHTMARE_PICK = 103,     /* ItemID.NightmarePickaxe, ItemID.cs:1753 */
+    PG_IT_SLIME_CROWN = 560,        /* ItemID.SlimeCrown, ItemID.cs:2210 */
+    PG_IT_EBONWOOD_BOW = 655,       /* ItemID.EbonwoodBow, ItemID.cs:2305 */
+    PG_IT_MAHOGANY_BOW = 658,       /* ItemID.RichMahoganyBow, ItemID.cs:2308 */
+    PG_IT_PEARLWOOD_BOW = 661,      /* ItemID.PearlwoodBow, ItemID.cs:2311 */
+    PG_IT_TIN_ORE = 699,            /* ItemID.TinOre, ItemID.cs:2349 */
+    PG_IT_LEAD_ORE = 700,           /* ItemID.LeadOre, ItemID.cs:2350 */
+    PG_IT_TUNGSTEN_ORE = 701,       /* ItemID.TungstenOre, ItemID.cs:2351 */
+    PG_IT_PLAT_ORE = 702,           /* ItemID.PlatinumOre, ItemID.cs:2352 */
+    PG_IT_TIN_BAR = 703,            /* ItemID.TinBar, ItemID.cs:2353 */
+    PG_IT_LEAD_BAR = 704,           /* ItemID.LeadBar, ItemID.cs:2354 */
+    PG_IT_TUNGSTEN_BAR = 705,       /* ItemID.TungstenBar, ItemID.cs:2355 */
+    PG_IT_PLAT_BAR = 706,           /* ItemID.PlatinumBar, ItemID.cs:2356 */
+    PG_IT_LEAD_ANVIL = 716,         /* ItemID.LeadAnvil, ItemID.cs:2366 */
+    PG_IT_TENDON_BOW = 796,         /* ItemID.TendonBow, ItemID.cs:2446 */
+    PG_IT_DEATHBRINGER_PICK = 798,  /* ItemID.DeathbringerPickaxe, ItemID.cs:2448 */
+    PG_IT_SHADEWOOD_BOW = 923,      /* ItemID.ShadewoodBow, ItemID.cs:2573 */
+    PG_IT_ABEEMINATION = 1133,      /* ItemID.Abeemination, ItemID.cs:2783 */
+    PG_IT_BLOODY_SPINE = 1331,      /* ItemID.BloodySpine, ItemID.cs:2981 */
+    PG_IT_PALMWOOD_BOW = 2515,      /* ItemID.PalmWoodBow, ItemID.cs:4165 */
+    PG_IT_BOREALWOOD_BOW = 2747,    /* ItemID.BorealWoodBow, ItemID.cs:4397 */
+    PG_IT_PLAT_BOW = 3480,          /* ItemID.PlatinumBow, ItemID.cs:5130 */
+    PG_IT_PLAT_PICK = 3485,         /* ItemID.PlatinumPickaxe, ItemID.cs:5135 */
+    PG_IT_TUNGSTEN_BOW = 3486,      /* ItemID.TungstenBow, ItemID.cs:5136 */
+    PG_IT_TUNGSTEN_PICK = 3491,     /* ItemID.TungstenPickaxe, ItemID.cs:5141 */
+    PG_IT_LEAD_BOW = 3492,          /* ItemID.LeadBow, ItemID.cs:5142 */
+    PG_IT_LEAD_PICK = 3497,         /* ItemID.LeadPickaxe, ItemID.cs:5147 */
+    PG_IT_TIN_BOW = 3498,           /* ItemID.TinBow, ItemID.cs:5148 */
+    PG_IT_COPPER_BOW = 3504,        /* ItemID.CopperBow, ItemID.cs:5154 */
+    PG_IT_COPPER_AXE = 3506,        /* ItemID.CopperAxe, ItemID.cs:5156 */
+    PG_IT_COPPER_SHORTSWORD = 3507, /* ItemID.CopperShortsword, ItemID.cs:5157 */
+    PG_IT_COPPER_PICK = 3509,       /* ItemID.CopperPickaxe, ItemID.cs:5159 */
+    PG_IT_SILVER_BOW = 3510,        /* ItemID.SilverBow, ItemID.cs:5160 */
+    PG_IT_SILVER_PICK = 3515,       /* ItemID.SilverPickaxe, ItemID.cs:5165 */
+    PG_IT_GOLD_BOW = 3516,          /* ItemID.GoldBow, ItemID.cs:5166 */
+    PG_IT_GOLD_PICK = 3521,         /* ItemID.GoldPickaxe, ItemID.cs:5171 */
+    PG_IT_ASHWOOD_BOW = 5282        /* ItemID.AshWoodBow, ItemID.cs:6932 */
 };
 
-/* Tile IDs */
+/* Tile IDs (Terraria/ID/TileID.cs) */
 enum {
-    PG_TL_STONE = 1,
-    PG_TL_TREE = 5,
-    PG_TL_IRON = 6,
-    PG_TL_COPPER = 7,
-    PG_TL_GOLD = 8,
-    PG_TL_SILVER = 9,
-    PG_TL_ANVIL = 16,
-    PG_TL_FURNACE = 17,
-    PG_TL_WORKBENCH = 18,
-    PG_TL_TIN = 166,
-    PG_TL_LEAD = 167,
-    PG_TL_TUNGSTEN = 168,
-    PG_TL_PLATINUM = 169
+    PG_TL_STONE = 1,       /* TileID.Stone, TileID.cs:458 */
+    PG_TL_TREE = 5,        /* TileID.Trees, TileID.cs:462 */
+    PG_TL_IRON = 6,        /* TileID.Iron, TileID.cs:463 */
+    PG_TL_COPPER = 7,      /* TileID.Copper, TileID.cs:464 */
+    PG_TL_GOLD = 8,        /* TileID.Gold, TileID.cs:465 */
+    PG_TL_SILVER = 9,      /* TileID.Silver, TileID.cs:466 */
+    PG_TL_ANVIL = 16,      /* TileID.Anvils, TileID.cs:473 */
+    PG_TL_FURNACE = 17,    /* TileID.Furnaces, TileID.cs:474 */
+    PG_TL_WORKBENCH = 18,  /* TileID.WorkBenches, TileID.cs:475 */
+    PG_TL_TIN = 166,       /* TileID.Tin, TileID.cs:623 */
+    PG_TL_LEAD = 167,      /* TileID.Lead, TileID.cs:624 */
+    PG_TL_TUNGSTEN = 168,  /* TileID.Tungsten, TileID.cs:625 */
+    PG_TL_PLATINUM = 169   /* TileID.Platinum, TileID.cs:626 */
 };
 
 static float pg_clampf(float v, float lo, float hi)
@@ -169,11 +186,19 @@ static int pg_is_metal_pick_item(int32_t t)
         || t == PG_IT_NIGHTMARE_PICK || t == PG_IT_DEATHBRINGER_PICK;
 }
 
+/* Pre-hardmode craftable bows: Wood/biome wood, all 8 ore tiers, and
+ * Demon/Tendon (ItemID.cs:1689, 1694, 1749, 2305-2311, 2446, 2573,
+ * 4165, 4397, 5130-5166, 6932). */
 static int pg_is_bow_item(int32_t t)
 {
-    return t == PG_IT_WOOD_BOW || t == 3504 || t == 3498
-        || t == 3510 || t == 3492 || t == 3516
-        || t == 3486 || t == 3522 || t == 3480;
+    return t == PG_IT_WOOD_BOW || t == PG_IT_COPPER_BOW || t == PG_IT_TIN_BOW
+        || t == PG_IT_IRON_BOW || t == PG_IT_LEAD_BOW || t == PG_IT_SILVER_BOW
+        || t == PG_IT_TUNGSTEN_BOW || t == PG_IT_GOLD_BOW || t == PG_IT_PLAT_BOW
+        || t == PG_IT_DEMON_BOW || t == PG_IT_TENDON_BOW
+        || t == PG_IT_EBONWOOD_BOW || t == PG_IT_MAHOGANY_BOW
+        || t == PG_IT_PEARLWOOD_BOW || t == PG_IT_SHADEWOOD_BOW
+        || t == PG_IT_PALMWOOD_BOW || t == PG_IT_BOREALWOOD_BOW
+        || t == PG_IT_ASHWOOD_BOW;
 }
 
 static int pg_is_boss_summon_item(int32_t t)
@@ -183,6 +208,12 @@ static int pg_is_boss_summon_item(int32_t t)
         || t == PG_IT_ABEEMINATION;
 }
 
+static int pg_armor_slot(int32_t t);
+
+/* Functional armor check: worn in Player.armor[0..2] (Player.cs:1671) or
+ * carried non-vanity armor in inventory. WoodGreaves (729) has defense == 0
+ * and legSlot == 31 with vanity == false (Item.cs:12356-12361), so craftable
+ * armor items are accepted even when defense == 0. */
 static int pg_has_armor_piece(const tr_tick_player_t *p)
 {
     int i;
@@ -196,7 +227,8 @@ static int pg_has_armor_piece(const tr_tick_player_t *p)
     }
     for (i = 0; i < 58; i++) {
         const tr_tick_item_t *it = &p->inventory[i];
-        if (it->type > 0 && it->stack > 0 && it->defense > 0
+        if (it->type > 0 && it->stack > 0 && !it->vanity
+            && (it->defense > 0 || pg_armor_slot(it->type) >= 0)
             && (it->head_slot > 0 || it->body_slot > 0 || it->leg_slot > 0)) {
             return 1;
         }
@@ -204,11 +236,31 @@ static int pg_has_armor_piece(const tr_tick_player_t *p)
     return 0;
 }
 
+/* Eater of Worlds segments (NPCID.cs:11095-11097): in Terraria, segments
+ * spawn with boss == false and only the final dying segment sets boss = true
+ * once no other segment remains active (NPC.cs:59748-59761). */
+static int pg_is_eow_segment(int32_t type)
+{
+    return type == 13 || type == 14 || type == 15;
+}
+
+static int pg_any_eow_active(const tr_tick_sim_t *sim)
+{
+    int32_t i;
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && pg_is_eow_segment(sim->npcs[i].type))
+            return 1;
+    }
+    return 0;
+}
+
+/* Single-entity pre-hardmode bosses (NPCID.cs:11086, 11117, 11132, 11195,
+ * 11304, 11348, 11750; NPC.cs:2960, 3381, 3608, 4508, 5918, 6467, 11147).
+ * Hardmode bosses and the final Eater of Worlds segment also set NPC.boss. */
 static int pg_is_boss_type(int32_t type)
 {
-    return type == 4 || type == 13 || type == 14 || type == 15
-        || type == 35 || type == 50 || type == 113
-        || type == 222 || type == 266;
+    return type == 4 || type == 35 || type == 50 || type == 113
+        || type == 222 || type == 266 || type == 668;
 }
 
 static int pg_tile_active(const tr_world_t *w, int32_t x, int32_t y)
@@ -311,7 +363,7 @@ static int pg_armor_slot(int32_t t)
     return -1;
 }
 
-/* 1 when armor slot s is worn or an armor item for it is carried. */
+/* 1 when armor slot s is worn or a non-vanity armor item for it is carried. */
 static int pg_armor_slot_covered(const tr_tick_player_t *p, int s)
 {
     int i;
@@ -319,7 +371,9 @@ static int pg_armor_slot_covered(const tr_tick_player_t *p, int s)
         return 1;
     for (i = 0; i < 58; i++) {
         const tr_tick_item_t *it = &p->inventory[i];
-        if (it->type <= 0 || it->stack <= 0)
+        if (it->type <= 0 || it->stack <= 0 || it->vanity)
+            continue;
+        if (!(it->defense > 0 || pg_armor_slot(it->type) >= 0))
             continue;
         if ((s == 0 && it->head_slot > 0) || (s == 1 && it->body_slot > 0)
             || (s == 2 && it->leg_slot > 0))
@@ -432,8 +486,9 @@ static uint64_t pg_mix(uint64_t h, uint64_t v)
     return h * 0xBF58476D1CE4E5B9ULL;
 }
 
-/* Every input of Player.AdjTiles (Player.cs 29396-29491) and of the
- * progression recipes in Recipe.FindRecipes: inventory, mouse item, the
+/* Every input of Player.AdjTiles (Player.cs:29396-29491) and of
+ * Recipe.FindRecipes (Recipe.cs:443-645): inventory (type/net_id/stack),
+ * mouse item, open chest/bank, biome flags (ZoneSnow/ZoneGraveyard), the
  * feet tile and the AdjTiles box (tile active/type and liquid). When the key
  * is unchanged, available_recipe is unchanged, so the refresh is skipped. */
 static uint64_t pg_recipe_key(const tr_tick_sim_t *sim)
@@ -452,9 +507,12 @@ static uint64_t pg_recipe_key(const tr_tick_sim_t *sim)
     for (i = 0; i < 58; i++) {
         h = pg_mix(h, ((uint64_t)(uint32_t)p->inventory[i].type << 32)
                    | (uint64_t)(uint32_t)p->inventory[i].stack);
+        h = pg_mix(h, (uint64_t)(uint32_t)p->inventory[i].net_id);
     }
     h = pg_mix(h, ((uint64_t)(uint32_t)sim->world.mouse_item.type << 32)
                | (uint64_t)(uint32_t)sim->world.mouse_item.stack);
+    h = pg_mix(h, ((uint64_t)(uint32_t)p->chest << 32)
+               | ((uint64_t)p->zone1.value << 8) | (uint64_t)p->zone4.value);
     h = pg_mix(h, ((uint64_t)(uint32_t)px << 32) | (uint64_t)(uint32_t)py);
     h = pg_mix(h, (uint64_t)num);
     for (j = px - num; j <= px + num; j++) {
@@ -488,7 +546,7 @@ static int pg_evict_score(const tr_tick_item_t *it)
         return -1;
     if (t == PG_IT_WORKBENCH || t == PG_IT_FURNACE || t == PG_IT_IRON_ANVIL
         || t == PG_IT_LEAD_ANVIL || t == PG_IT_TORCH || t == PG_IT_PLATFORM
-        || t == 29 /* Life Crystal */ || pg_is_boss_summon_item(t))
+        || t == PG_IT_LIFE_CRYSTAL || pg_is_boss_summon_item(t))
         return -1;
     if (t == PG_IT_GEL || t == 27 /* Acorn */ || t == 5 /* Mushroom */
         || t == 313 /* Daybloom */ || t == 60 /* Vile Mushroom */
@@ -560,9 +618,10 @@ static void pg_promote_to_hotbar(tr_tick_sim_t *sim, tr_prog_state_t *st, int32_
 static const int32_t k_pg_hotbar_keep[] = {
     PG_IT_WORKBENCH, PG_IT_FURNACE, PG_IT_IRON_ANVIL, PG_IT_LEAD_ANVIL,
     PG_IT_IRON_PICK, PG_IT_LEAD_PICK, PG_IT_SILVER_PICK, PG_IT_TUNGSTEN_PICK,
-    PG_IT_GOLD_PICK, PG_IT_PLAT_PICK, PG_IT_WOOD_SWORD, PG_IT_WOOD_BOW,
+    PG_IT_GOLD_PICK, PG_IT_PLAT_PICK, PG_IT_NIGHTMARE_PICK,
+    PG_IT_DEATHBRINGER_PICK, PG_IT_WOOD_SWORD, PG_IT_WOOD_BOW,
     PG_IT_TORCH, PG_IT_PLATFORM, PG_IT_LIFE_CRYSTAL, PG_IT_SLIME_CROWN,
-    PG_IT_EYE_SUMMON, PG_IT_WORM_FOOD, PG_IT_BLOODY_SPINE
+    PG_IT_EYE_SUMMON, PG_IT_WORM_FOOD, PG_IT_BLOODY_SPINE, PG_IT_ABEEMINATION
 };
 
 /* Runs whenever the inventory (part of the recipe key) changed: a crafted
@@ -805,20 +864,31 @@ int tr_prog_step(tr_tick_sim_t *sim, tr_prog_state_t *st,
     if (rc != TR_TICK_OK)
         return rc;
 
-    /* Track hostile NPC kills since previous tick. */
-    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
-        const tr_tick_npc_t *n = &sim->npcs[i];
-        if (st->npc_live[i] && !n->town_npc && !n->friendly && n->catch_item == 0) {
-            if (!n->active && st->npc_life[i] > 0 && n->life <= 0) {
-                st->kills++;
-                if (st->npc_boss[i] || pg_is_boss_type(st->npc_type[i]))
-                    st->boss_kills++;
+    /* Track hostile NPC kills since previous tick (NPC.cs:59748-59761 for
+     * Eater of Worlds final-segment boss flag). */
+    {
+        int eow_boss_credited = 0;
+        for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            if (st->npc_live[i] && !n->town_npc && !n->friendly && n->catch_item == 0
+                && n->life_max > 1) {
+                if (!n->active && st->npc_life[i] > 0 && n->life <= 0) {
+                    st->kills++;
+                    if (pg_is_eow_segment(st->npc_type[i])) {
+                        if (n->boss || (!pg_any_eow_active(sim) && !eow_boss_credited)) {
+                            st->boss_kills++;
+                            eow_boss_credited = 1;
+                        }
+                    } else if (n->boss || st->npc_boss[i] || pg_is_boss_type(st->npc_type[i])) {
+                        st->boss_kills++;
+                    }
+                }
             }
+            st->npc_live[i] = n->active ? 1u : 0u;
+            st->npc_life[i] = n->life;
+            st->npc_type[i] = n->type;
+            st->npc_boss[i] = n->boss ? 1u : 0u;
         }
-        st->npc_live[i] = n->active ? 1u : 0u;
-        st->npc_life[i] = n->life;
-        st->npc_type[i] = n->type;
-        st->npc_boss[i] = n->boss ? 1u : 0u;
     }
 
     /* Attempt the discrete recipe if requested, then keep available_recipe
@@ -1499,7 +1569,7 @@ float tr_prog_reward(const tr_tick_sim_t *sim, tr_prog_state_t *st,
     int32_t anvil = pg_count_item(p, PG_IT_IRON_ANVIL) + pg_count_item(p, PG_IT_LEAD_ANVIL);
     int has_metal_pick = pg_is_metal_pick_item(st->last_craft_item);
     int has_bow = pg_is_bow_item(st->last_craft_item);
-    int has_boss_summon = 0;
+    int has_boss_summon = pg_is_boss_summon_item(st->last_craft_item);
     uint32_t hit = 0;
     uint32_t new_bits = 0;
     float rew = 0.0f;
