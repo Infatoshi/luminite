@@ -20,9 +20,12 @@ enum {
     TR_LIGHT_CAP_W = 140,
     TR_LIGHT_CAP_H = 128,
     TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1),
-    /* Lights added in one frame (LightingEngine._perFrameLights); past
-     * it the tick fails closed (light.c). 655 KB at 32,768. */
-    TR_LIGHT_CAP_PER_FRAME = 4096
+    /* Initial capacity for LightingEngine._perFrameLights (List<PerFrameLight>,
+     * Graphics/Light/LightingEngine.cs L35). Backed by a growable per-sim pool
+     * (TR_LIGHT_POOL_PER_FRAME in the 56-63 client-world range, tick_sim.h) so
+     * it grows without a hard 4096 cap and stays arena/snapshot-safe. */
+    TR_LIGHT_PER_FRAME_INIT = 4096,
+    TR_LIGHT_POOL_PER_FRAME = 56
 };
 
 /* LightMaskMode (LightMaskMode.cs). */
@@ -31,6 +34,12 @@ enum { TR_LIGHT_MASK_NONE = 0, TR_LIGHT_MASK_SOLID = 1, TR_LIGHT_MASK_WATER = 2,
 typedef struct {
     float x, y, z;
 } tr_light_vec3_t;
+
+/* LightingEngine.PerFrameLight (Graphics/Light/LightingEngine.cs L21-L31). */
+typedef struct {
+    int32_t x, y;
+    tr_light_vec3_t c;
+} tr_light_per_frame_t;
 
 typedef struct {
     tr_light_vec3_t colors[TR_LIGHT_CAP_CELLS];
@@ -52,10 +61,8 @@ typedef struct {
     tr_light_map_t maps[2];
     int32_t active;
     tr_fast_random_t scanner_random;
-    struct {
-        int32_t x, y;
-        tr_light_vec3_t c;
-    } per_frame[TR_LIGHT_CAP_PER_FRAME];
+    /* Count of live entries in sim->pool_ptr[TR_LIGHT_POOL_PER_FRAME]
+     * (LightingEngine._perFrameLights, Graphics/Light/LightingEngine.cs L35). */
     int32_t per_frame_count;
     /* Lighting.GlobalBrightness. */
     float global_brightness;

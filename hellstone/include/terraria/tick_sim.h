@@ -693,6 +693,12 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
  *   40-55 player-full, 56-63 client-world. */
 enum { TR_TICK_SIM_POOL_IDS = 64 };
 void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size);
+/* Growable variant of tr_tick_sim_pool: returns this sim's block for id with
+ * at least min_size bytes, preserving existing bytes and zeroing the tail.
+ * Heap mode uses realloc; arena mode carves a new 64-byte-aligned block from
+ * sim->pool_arena and copies the old bytes. Returns NULL on failure without
+ * disturbing the existing block. */
+void *tr_tick_sim_pool_grow(tr_tick_sim_t *sim, int id, size_t min_size);
 void tr_tick_sim_free_pools(tr_tick_sim_t *sim);
 
 /* LuminiteTickStep.RepairOneProjectileDamageType: the tape harness calls it

@@ -627,19 +627,27 @@ static int light_log_lights(tr_tick_sim_t *sim);
 
 int tr_light_blur_present(tr_tick_sim_t *sim)
 {
-    /* LightingEngine.ProcessBlur + Present LightingEngine.cs:121-131. */
+    /* LightingEngine.ProcessBlur + Present (LightingEngine.cs L126-L137) and
+     * ApplyPerFrameLights (LightingEngine.cs L221-L239). */
     tr_light_t *L = &sim->light;
     tr_light_map_t *m = &L->maps[1 - L->active];
     const tr_client_rect_t a = sim->client.working_area;
+    const tr_light_per_frame_t *pf =
+        (const tr_light_per_frame_t *)sim->pool_ptr[TR_LIGHT_POOL_PER_FRAME];
     int32_t k;
     update_light_decay(sim, m);
+    if (L->per_frame_count > 0
+        && (!pf || sim->pool_size[TR_LIGHT_POOL_PER_FRAME] / sizeof(*pf) < (size_t)L->per_frame_count))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "per-frame lights pool missing for %d entries",
+                                (int)L->per_frame_count);
     if (L->log && L->log_level >= 2 && light_log_lights(sim) != TR_TICK_OK)
         return TR_TICK_ERR_STATE;
     for (k = 0; k < L->per_frame_count; k++) {
-        int32_t px = L->per_frame[k].x, py = L->per_frame[k].y;
+        int32_t px = pf[k].x, py = pf[k].y;
         if (px >= a.x && px < a.x + a.w && py >= a.y && py < a.y + a.h) {
             lt_vec3 *c = &m->colors[(px - a.x) * m->height + (py - a.y)];
-            lt_vec3 v = L->per_frame[k].c;
+            lt_vec3 v = pf[k].c;
             /* Vector3.Max(ref value2, ref value): componentwise. */
             if (c->x > v.x) v.x = c->x;
             if (c->y > v.y) v.y = c->y;
@@ -662,17 +670,32 @@ int tr_light_blur_present(tr_tick_sim_t *sim)
 
 static int push_light(tr_tick_sim_t *sim, int32_t i, int32_t j, float r, float g, float b)
 {
+    /* LightingEngine.AddLight (LightingEngine.cs L44-L49): appends to
+     * _perFrameLights (List<PerFrameLight>, LightingEngine.cs L35). */
     tr_light_t *L = &sim->light;
+    tr_light_per_frame_t *pf;
+    size_t cap;
     if (!sim->client.on || sim->rl_skip_light)
         return TR_TICK_OK;
-    if (L->per_frame_count >= TR_LIGHT_CAP_PER_FRAME)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED more than %d per-frame lights", TR_LIGHT_CAP_PER_FRAME);
-    L->per_frame[L->per_frame_count].x = i;
-    L->per_frame[L->per_frame_count].y = j;
-    L->per_frame[L->per_frame_count].c.x = r;
-    L->per_frame[L->per_frame_count].c.y = g;
-    L->per_frame[L->per_frame_count].c.z = b;
+    pf = (tr_light_per_frame_t *)sim->pool_ptr[TR_LIGHT_POOL_PER_FRAME];
+    cap = pf ? sim->pool_size[TR_LIGHT_POOL_PER_FRAME] / sizeof(*pf) : 0;
+    if ((size_t)L->per_frame_count >= cap) {
+        size_t new_cap = cap ? cap * 2u : (size_t)TR_LIGHT_PER_FRAME_INIT;
+        if (new_cap <= (size_t)L->per_frame_count || new_cap > (size_t)INT32_MAX / sizeof(*pf))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "per-frame lights capacity overflow (%d)",
+                                    (int)L->per_frame_count);
+        pf = (tr_light_per_frame_t *)tr_tick_sim_pool_grow(
+            sim, TR_LIGHT_POOL_PER_FRAME, new_cap * sizeof(*pf));
+        if (!pf)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "out of memory growing per-frame lights to %zu", new_cap);
+    }
+    pf[L->per_frame_count].x = i;
+    pf[L->per_frame_count].y = j;
+    pf[L->per_frame_count].c.x = r;
+    pf[L->per_frame_count].c.y = g;
+    pf[L->per_frame_count].c.z = b;
     L->per_frame_count++;
     return TR_TICK_OK;
 }
@@ -960,18 +983,21 @@ static int light_log_map(tr_tick_sim_t *sim, char stage, const tr_client_rect_t 
 
 static int light_log_lights(tr_tick_sim_t *sim)
 {
+    /* LightingEngine.ApplyPerFrameLights (LightingEngine.cs L223-L227). */
     tr_light_t *L = &sim->light;
+    const tr_light_per_frame_t *pf =
+        (const tr_light_per_frame_t *)sim->pool_ptr[TR_LIGHT_POOL_PER_FRAME];
     FILE *f = L->log;
     int32_t k;
     fputc('P', f);
     put_i32(f, L->log_tick);
     put_i32(f, L->per_frame_count);
     for (k = 0; k < L->per_frame_count; k++) {
-        put_i32(f, L->per_frame[k].x);
-        put_i32(f, L->per_frame[k].y);
-        put_f32(f, L->per_frame[k].c.x);
-        put_f32(f, L->per_frame[k].c.y);
-        put_f32(f, L->per_frame[k].c.z);
+        put_i32(f, pf[k].x);
+        put_i32(f, pf[k].y);
+        put_f32(f, pf[k].c.x);
+        put_f32(f, pf[k].c.y);
+        put_f32(f, pf[k].c.z);
     }
     return TR_TICK_OK;
 }

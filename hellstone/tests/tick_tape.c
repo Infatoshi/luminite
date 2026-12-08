@@ -3284,6 +3284,8 @@ static void tape_free_mem(void *m)
 
 static void tape_free_sim(tr_tick_sim_t *s)
 {
+    if (s)
+        tr_tick_sim_free_pools(s);
     free(s);
 }
 

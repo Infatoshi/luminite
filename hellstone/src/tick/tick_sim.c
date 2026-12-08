@@ -43,6 +43,39 @@ void *tr_tick_sim_pool(tr_tick_sim_t *sim, int id, size_t size)
     return sim->pool_ptr[id];
 }
 
+void *tr_tick_sim_pool_grow(tr_tick_sim_t *sim, int id, size_t min_size)
+{
+    void *p;
+    size_t old_size;
+    if (!sim || id < 0 || id >= TR_TICK_SIM_POOL_IDS || min_size == 0)
+        return NULL;
+    old_size = sim->pool_ptr[id] ? sim->pool_size[id] : 0;
+    if (sim->pool_ptr[id] && old_size >= min_size)
+        return sim->pool_ptr[id];
+    if (sim->pool_arena) {
+        tr_ck_arena_t *a = sim->pool_arena;
+        uintptr_t start = (uintptr_t)a->base + a->used;
+        size_t pad = (size_t)((64u - (start & 63u)) & 63u);
+        if (a->used > a->cap || pad > a->cap - a->used || min_size > a->cap - a->used - pad)
+            return NULL;
+        p = a->base + a->used + pad;
+        a->used += pad + min_size;
+        if (a->used > a->high)
+            a->high = a->used;
+        if (sim->pool_ptr[id] && old_size > 0)
+            memcpy(p, sim->pool_ptr[id], old_size);
+        memset((uint8_t *)p + old_size, 0, min_size - old_size);
+    } else {
+        p = realloc(sim->pool_ptr[id], min_size);
+        if (!p)
+            return NULL;
+        memset((uint8_t *)p + old_size, 0, min_size - old_size);
+    }
+    sim->pool_ptr[id] = p;
+    sim->pool_size[id] = min_size;
+    return p;
+}
+
 void tr_tick_sim_free_pools(tr_tick_sim_t *sim)
 {
     int i;
