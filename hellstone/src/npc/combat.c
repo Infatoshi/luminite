@@ -9557,9 +9557,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 567 || proj->type == 568
         /* Flaming Jack 321, Phantasmal Bolt 462, Vortex Vortex portal 579,
          * Queen Slime hook 935, Deerclops ranged 962, DD2 Ballista bolt
-         * 680: no StatusNPC arm (Projectile.cs 9427-9756). */
+         * 680, SaucerDeathray 447 (AI_079): no StatusNPC arm
+         * (Projectile.cs L9427-L9756). */
         || proj->type == 321 || proj->type == 462 || proj->type == 579
-        || proj->type == 935 || proj->type == 962 || proj->type == 680)
+        || proj->type == 935 || proj->type == 962 || proj->type == 680
+        || proj->type == 447)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
@@ -10672,11 +10674,32 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
             }
-            if ((npc->can_ghost_heal && pl->set_nebula && pl->nebula_cd == 0
-                    && proj_type_ok(proj->type) && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
-                    && tr_projectile_defaults__damageClass_type_id(proj->type) == 5)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented on-hit Nebula drop Projectile.cs 11268");
+            if (npc->can_ghost_heal && proj_type_ok(proj->type)
+                && proj->type < TR_PROJECTILE_DEFAULTS_COUNT
+                && tr_projectile_defaults__damageClass_type_id(proj->type) == 5
+                && pl->set_nebula && pl->nebula_cd == 0
+                && tr_rng_next_max(&sim->main_rand, 3, 11269u) == 0) {
+                /* Nebula armor booster drop. Projectile.cs L11269-L11277,
+                 * Utils.SelectRandom Utils.cs L1441. */
+                static const int32_t nebula_boosters[3] = { 3453, 3454, 3455 };
+                int32_t num39;
+                int32_t num40 = 400;
+                float vy, vx;
+
+                pl->nebula_cd = 30;
+                num39 = nebula_boosters[tr_rng_next_max(&sim->main_rand, 3, 11271u)];
+                rc = tr_item_new_item(sim, tr_f32_to_i32(npc->position.x),
+                                      tr_f32_to_i32(npc->position.y), npc->width,
+                                      npc->height, num39, 1, 0, &num40);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                vy = (float)tr_rng_next_range(&sim->main_rand, -20, 1, 11273u) * 0.2f;
+                vx = (float)tr_rng_next_range(&sim->main_rand, 10, 31, 11274u)
+                    * 0.2f * (float)hit_dir;
+                if (num40 >= 0 && num40 < TR_TICK_SIM_ITEM_CAP) {
+                    sim->items[num40].velocity.y = vy;
+                    sim->items[num40].velocity.x = vx;
+                }
             }
             if (proj_counts_as_melee(proj->type) && pl->beetle_offense
                 && !npc->immortal) {
