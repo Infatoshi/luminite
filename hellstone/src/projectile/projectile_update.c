@@ -9217,31 +9217,44 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                    proj->owner, 0.0f, (float)num355, 0.0f, &ps);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (ps >= 0 && ps < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* ApplyStatsFromSource(EntitySource_Parent(Projectile)).
+                 * Projectile.TML.cs 145-160. */
+                int32_t pk = (int32_t)(proj - sim->projectiles);
+
+                sim->projectiles[ps].crit += proj->crit;
+                sim->projectiles[ps].armor_penetration += proj->armor_penetration;
+                sim->proj_original_crit[ps] += sim->proj_original_crit[pk];
+                sim->proj_original_armor_pen[ps] += sim->proj_original_armor_pen[pk];
+            }
         }
     } else if (proj->type == 638) {
-        /* Moon Lord bullet. Projectile.cs 55195-55212. */
-        int num697 = tr_rng_next_range(&sim->main_rand, 2, 5, 55199u);
-        int num698;
+        /* Moon Lord bullet. Projectile.cs 55195-55209. */
+        int num697, num698;
         float cx = proj->position.x + (float)(proj->width / 2);
         float cy = proj->position.y + (float)(proj->height / 2);
 
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+        num697 = tr_rng_next_range(&sim->main_rand, 2, 5, 55198u);
         for (num698 = 0; num698 < num697; num698++) {
             int32_t ds = 6000;
             float vx, vy, px, py;
             int rc2 = tr_npc_dust_new(sim, cx, cy, 0, 0, 229, 0.0f, 0.0f, 100, 0, 0, 0, 0,
-                                      0.0f, &ds);
+                                      1.0f, &ds);
             if (rc2 == TR_TICK_OK)
                 rc2 = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
             if (rc2 == TR_TICK_OK)
                 rc2 = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.6f, vy * 1.6f - 1.0f);
             if (rc2 == TR_TICK_OK)
                 rc2 = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
-            if (rc2 == TR_TICK_OK)
-                rc2 = tr_npc_dust_set_vec2(sim, ds, "position", px - 4.0f + (cx - px) * 0.5f,
-                                           py - 4.0f + (cy - py) * 0.5f);
+            if (rc2 == TR_TICK_OK) {
+                px -= 4.0f;
+                py -= 4.0f;
+                rc2 = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                           py + (cy - py) * 0.5f);
+            }
             if (rc2 == TR_TICK_OK)
                 rc2 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc2 != TR_TICK_OK)

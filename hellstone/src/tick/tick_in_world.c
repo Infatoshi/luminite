@@ -155,10 +155,16 @@ static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
             for (i = 0; i < n; i++) {
                 if (!sim->projectiles[i].active)
                     continue;
+                /* Main.cs 15385: ProjectileUpdateLoopIndex = n. */
+                sim->world.projectile_update_loop_index = i;
                 rc = info->fn(sim, i);
-                if (rc != TR_TICK_OK)
+                if (rc != TR_TICK_OK) {
+                    sim->world.projectile_update_loop_index = -1;
                     return rc;
+                }
             }
+            /* Main.cs 15399: ProjectileUpdateLoopIndex = -1. */
+            sim->world.projectile_update_loop_index = -1;
             return TR_TICK_OK;
         }
         if (kind == 2) {

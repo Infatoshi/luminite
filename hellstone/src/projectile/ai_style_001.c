@@ -1976,17 +1976,21 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return TR_TICK_OK;
             }
 
-            if (tr_rng_next_max(&sim->main_rand, proj->extra_updates, 39390u) == 0) {
+            if (tr_rng_next_max(&sim->main_rand, proj->extra_updates, 39390u) == 0
+                && (proj->velocity.x != 0.0f || proj->velocity.y != 0.0f
+                    || tr_rng_next_max(&sim->main_rand,
+                                       proj->local_ai[1] == 2.0f ? 2 : 6, 39390u) == 0)) {
                 for (k = 0; k < 2; k++) {
                     int32_t ds = 6000;
                     float num90 = proj->rotation
-                        + ((tr_rng_next_max(&sim->main_rand, 2, 39393u) == 1) ? -1.0f : 1.0f)
+                        + ((tr_rng_next_max(&sim->main_rand, 2, 39392u) == 1) ? -1.0f : 1.0f)
                               * (k_pi_f1 / 2.0f);
-                    float num91 = (float)tr_rng_next_double(&sim->main_rand, 39394u) * 0.8f + 1.0f;
+                    float num91 = (float)tr_rng_next_double(&sim->main_rand, 39393u) * 0.8f + 1.0f;
                     rc = tr_npc_dust_new(sim, proj->position.x + (float)(proj->width / 2),
                                          proj->position.y + (float)(proj->height / 2), 0, 0,
-                                         229, cosf(num90) * num91, sinf(num90) * num91,
-                                         0, 0, 0, 0, 0, 0.0f, &ds);
+                                         229, (float)cos((double)num90) * num91,
+                                         (float)sin((double)num90) * num91,
+                                         0, 0, 0, 0, 0, 1.0f, &ds);
                     if (rc == TR_TICK_OK)
                         rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
                     if (rc == TR_TICK_OK)
@@ -1995,20 +1999,31 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                         return rc;
                 }
 
-                if (tr_rng_next_max(&sim->main_rand, 10, 39404u) == 0) {
+                if (tr_rng_next_max(&sim->main_rand, 10, 39400u) == 0) {
                     int32_t ds = 6000;
-                    float ang = 1.5707963705062866f;
-                    float m = (float)tr_rng_next_double(&sim->main_rand, 39405u) - 0.5f;
-                    float vx = cosf(ang) * proj->velocity.x - sinf(ang) * proj->velocity.y;
-                    float vy = sinf(ang) * proj->velocity.x + cosf(ang) * proj->velocity.y;
+                    double ang = 1.5707963705062866;
+                    float c = (float)cos(ang), s = (float)sin(ang);
+                    float m = ((float)tr_rng_next_double(&sim->main_rand, 39401u) - 0.5f)
+                        * (float)proj->width;
+                    float vx = (c * proj->velocity.x - s * proj->velocity.y) * m;
+                    float vy = (s * proj->velocity.x + c * proj->velocity.y) * m;
+                    float dvx = 0.0f, dvy = 0.0f;
+
                     rc = tr_npc_dust_new(sim,
-                                         proj->position.x + (float)(proj->width / 2) + vx * m
-                                             - 4.0f,
-                                         proj->position.y + (float)(proj->height / 2) + vy * m
-                                             - 4.0f,
+                                         proj->position.x + (float)(proj->width / 2) + vx - 4.0f,
+                                         proj->position.y + (float)(proj->height / 2) + vy - 4.0f,
                                          8, 8, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
                     if (rc == TR_TICK_OK)
                         rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &dvx, &dvy);
+                    if (rc == TR_TICK_OK) {
+                        /* Projectile.cs 39404: 0f - Math.Abs(velocity.Y).
+                         * IEEE 754 0f - (+0f) == +0f (never -0f). */
+                        float ay = fabsf(dvy);
+                        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", dvx,
+                                                  ay == 0.0f ? 0.0f : -ay);
+                    }
                     if (rc != TR_TICK_OK)
                         return rc;
                 }
@@ -2017,12 +2032,13 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             int32_t ds = 6000;
             int rc;
             float num94 = proj->rotation + k_pi_f1 / 2.0f
-                + ((tr_rng_next_max(&sim->main_rand, 2, 39417u) == 1) ? -1.0f : 1.0f)
+                + ((tr_rng_next_max(&sim->main_rand, 2, 39409u) == 1) ? -1.0f : 1.0f)
                       * (k_pi_f1 / 2.0f);
-            float num95 = (float)tr_rng_next_double(&sim->main_rand, 39418u) * 0.25f + 0.25f;
+            float num95 = (float)tr_rng_next_double(&sim->main_rand, 39410u) * 0.25f + 0.25f;
             rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, 0, 0, 229,
-                                 cosf(num94) * num95, sinf(num94) * num95, 0, 0, 0, 0, 0,
-                                 0.0f, &ds);
+                                 (float)cos((double)num94) * num95,
+                                 (float)sin((double)num94) * num95, 0, 0, 0, 0, 0,
+                                 1.0f, &ds);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
@@ -4286,6 +4302,11 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */
+    } else if (proj->type == 639) {
+        /* Luminite Arrow (Moon Lord arrow). Projectile.cs 41084-41087.
+         * MaxUpdates == extraUpdates + 1 (Projectile.cs 467). */
+        if (proj->time_left <= (proj->extra_updates + 1) * 45 - 14)
+            proj->velocity.y += 0.1f;
     } else if (proj->type == 710) {
         /* Projectile.cs 41088-41099. */
         if (proj->ai[0] >= 0.0f) {
@@ -4310,7 +4331,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->velocity.y > 32.0f)
             proj->velocity.y = 32.0f;
     } else if (proj->type == 507 || proj->type == 508 || proj->type == 662
-               || proj->type == 685) {
+               || proj->type == 680 || proj->type == 685) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
             proj->velocity.x *= 0.98f;
@@ -4433,6 +4454,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 41150-41151. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
             + 3.14159265358979323846f / 4.0f;
+    else if (proj->type == 640) {
+        /* Projectile.cs 41217-41220. */
+        if (proj->velocity.x != 0.0f || proj->velocity.y != 0.0f)
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+                + 3.14159265358979323846f / 2.0f;
+    }
     else if (proj->type == 325)
         /* Projectile.cs 41221-41222. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
