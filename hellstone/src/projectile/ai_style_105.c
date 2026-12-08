@@ -48,7 +48,16 @@ int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 25691-25706. Lighting.AddLight (25693) is presentation. */
+    /* Projectile.cs 25691-25706. */
+    {
+        float num849 = 1.0f - (float)proj->alpha / 255.0f;
+        num849 *= proj->scale;
+        rc = tr_light_add_pos(sim, proj->position.x + (float)(proj->width / 2),
+                              proj->position.y + (float)(proj->height / 2),
+                              0.2f * num849, 0.275f * num849, 0.075f * num849);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     proj->local_ai[0] += 1.0f;
     if (proj->local_ai[0] >= 90.0f)
         proj->local_ai[0] *= -1.0f;
@@ -117,7 +126,7 @@ int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             - (owner_player->position.x + (float)(owner_player->width / 2));
         float dy = proj->position.y + (float)(proj->height / 2)
             - (owner_player->position.y + (float)(owner_player->height / 2));
-        float num852 = sqrtf(dx * dx + dy * dy) / 100.0f;
+        float num852 = (float)sqrt((double)(dx * dx + dy * dy)) / 100.0f;
         if (num852 > 4.0f)
             num852 *= 1.1f;
 
@@ -181,20 +190,21 @@ int tr_projectile_ai_style_105(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
 
         if (found) {
-            /* Vector2.Normalize then *4f (FNA Vector2.cs 198-203; zero
-             * becomes NaN, matching XNA). Projectile.cs 25801-25803. */
+            /* Vector2.Normalize then *4f, and FNA Vector2 / 41f multiplies by
+             * 1f / 41f (FNA Vector2.cs). Projectile.cs 25801-25803. */
             float vx = target.x - (proj->position.x + (float)(proj->width / 2));
             float vy = target.y - (proj->position.y + (float)(proj->height / 2));
-            float val = 1.0f / sqrtf(vx * vx + vy * vy);
+            float val = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            float inv41 = 1.0f / 41.0f;
             vx *= val;
             vy *= val;
             vx *= 4.0f;
             vy *= 4.0f;
-            proj->velocity.x = (proj->velocity.x * 40.0f + vx) / 41.0f;
-            proj->velocity.y = (proj->velocity.y * 40.0f + vy) / 41.0f;
+            proj->velocity.x = (proj->velocity.x * 40.0f + vx) * inv41;
+            proj->velocity.y = (proj->velocity.y * 40.0f + vy) * inv41;
         } else {
-            float len = sqrtf(proj->velocity.x * proj->velocity.x
-                              + proj->velocity.y * proj->velocity.y);
+            float len = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                             + proj->velocity.y * proj->velocity.y));
             /* (double)velocity.Length() > 0.2 (Projectile.cs 25805). */
             if ((double)len > 0.2) {
                 proj->velocity.x *= 0.98f;

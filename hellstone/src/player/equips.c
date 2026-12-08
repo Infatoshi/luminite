@@ -2049,7 +2049,9 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->treasure_magnet = 1;
             break;
         case 3245:
-            { /* skipped boneGloveItem = currentItem */ }
+            /* Player.cs 12000-12002. */
+            sim->player_bone_glove_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type;
+            tr_player_set_item_ref(sim, p, "boneGloveItem", item);
             break;
         case 5107:
             p->has_magiluminescence = 1;
@@ -2492,8 +2494,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 3224)
         p->endurance += 0.17f;
-    if (type == 3223)
-        { /* skipped brainOfConfusionItem = currentItem */ }
+    if (type == 3223) {
+        /* Player.cs 12415-12416. */
+        sim->player_brain_of_confusion_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type;
+        tr_player_set_item_ref(sim, p, "brainOfConfusionItem", item);
+    }
     if (type == 950)
         p->ice_skate = 1;
     if (type == 159)

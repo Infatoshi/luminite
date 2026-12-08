@@ -259,13 +259,42 @@ int tr_tick_phase_dust(tr_tick_sim_t *sim, int32_t slot)
 
 int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot)
 {
-    /* CombatText.UpdateCombatText / PopupText.UpdateItemText. netMode 0 so
-     * the calls run; scenario text is inactive so both loops are no-ops. */
+    /* CombatText.UpdateCombatText (Main.cs 15445, CombatText.cs 111-177).
+     * PopupText.UpdateItemText is presentation with no RNG. */
+    int32_t i;
+
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (sim->world.net_mode == 2)
         return TR_TICK_OK;
     (void)slot;
+    for (i = 0; i < 100; i++) {
+        float target_scale;
+
+        if (!sim->combat_text[i].active)
+            continue;
+        target_scale = 1.0f; /* CombatText.TargetScale CombatText.cs 40 */
+        sim->combat_text[i].life_time--;
+        if (sim->combat_text[i].life_time <= 0) {
+            sim->combat_text[i].scale -= 0.1f * target_scale;
+            if ((double)sim->combat_text[i].scale < 0.1)
+                sim->combat_text[i].active = 0;
+            sim->combat_text[i].life_time = 0;
+            if (sim->combat_text[i].crit)
+                sim->combat_text[i].scale += 0.07f * target_scale;
+            continue;
+        }
+        if (sim->combat_text[i].dot) {
+            sim->combat_text[i].scale += 0.5f * target_scale;
+            if ((double)sim->combat_text[i].scale > 0.8 * (double)target_scale)
+                sim->combat_text[i].scale = 0.8f * target_scale;
+            continue;
+        }
+        if (sim->combat_text[i].scale < target_scale)
+            sim->combat_text[i].scale += 0.1f * target_scale;
+        if (sim->combat_text[i].scale > target_scale)
+            sim->combat_text[i].scale = target_scale;
+    }
     return TR_TICK_OK;
 }
 

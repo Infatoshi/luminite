@@ -2846,6 +2846,78 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
     }
+    /* Bone Glove crossbone attack. Player.cs 36349-36354, ApplyRangeCompensation
+     * Player.cs 35540-35550, Entity.DirectionTo Entity.cs 181, Main.MouseWorld
+     * Main.cs 2703-2711, ApplyStatsFromSource Projectile.TML.cs 126-137. */
+    {
+        int32_t bone_item = sim->player_bone_glove_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)];
+        if (bone_item > 0 && p->bone_glove_timer == 0 && p->item_animation > 0 && it->damage > 0) {
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float mwx = (float)sim->world.mouse_x + sim->world.screen_position.x;
+            float mwy = (float)sim->world.mouse_y + sim->world.screen_position.y;
+            float vx;
+            float vy;
+            float nx = 0.0f;
+            float ny = 0.0f;
+            float len;
+            float num;
+            float tx;
+            float ty;
+            float dx;
+            float dy;
+            float inv;
+            int32_t slot = -1;
+            tr_tick_item_t src_it;
+            int32_t src_dmg;
+
+            p->bone_glove_timer = 60;
+            if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+                && sim->players[sim->world.my_player].grav_dir == -1.0f)
+                mwy = sim->world.screen_position.y + (float)sim->world.screen_height
+                    - (float)sim->world.mouse_y;
+            /* ApplyRangeCompensation(0.2f, center, Main.MouseWorld). */
+            vx = mwx - cx;
+            vy = mwy - cy;
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            if (!((vx == 0.0f && vy == 0.0f) || (vx != vx) || (vy != vy))) {
+                inv = 1.0f / len;
+                nx = vx * inv;
+                ny = vy * inv;
+            }
+            ny -= 1.0f;
+            num = (float)pow((double)(len / 700.0f), 2.0) * 700.0f;
+            ty = mwy + ny * num * 0.2f * 1.0f;
+            tx = mwx + (0.0f - nx) * num * 0.2f * 1.0f;
+            /* DirectionTo(target) * 10f. */
+            dx = tx - cx;
+            dy = ty - cy;
+            inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+            dx *= inv;
+            dy *= inv;
+            dx *= 10.0f;
+            dy *= 10.0f;
+            rc = tr_projectile_new(sim, cx, cy, dx, dy, 532, 25, 5.0f, p->who_am_i,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* EntitySource_ItemUse: ApplyStatsFromSource Projectile.TML.cs 126-137. */
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                memset(&src_it, 0, sizeof(src_it));
+                src_it.type = bone_item;
+                src_it.crit = tr_item_defaults_crit((uint32_t)bone_item);
+                sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &src_it);
+                src_it.armor_penetration = tr_item_defaults_armor_penetration((uint32_t)bone_item);
+                sim->projectiles[slot].armor_penetration +=
+                    tr_player_weapon_armor_pen(sim, p, &src_it);
+                src_dmg = tr_item_defaults_damage((uint32_t)bone_item);
+                if (src_dmg >= 0)
+                    sim->projectiles[slot].original_damage = src_dmg;
+                sim->proj_original_crit[slot] += src_it.crit;
+                sim->proj_original_armor_pen[slot] += src_it.armor_penetration;
+            }
+        }
+    }
     if (((it->damage < 0 || it->type <= 0 || it->no_melee)
          && it->type != 1450 && !tr_item_sets_catching_tool(it->type)
          && it->type != 3542 && it->type != 3779)

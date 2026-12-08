@@ -1456,24 +1456,8 @@ static int damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent,
 
 static int combat_text_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int crit)
 {
-    /* CombatText.NewText. CombatText.cs 42-88. netMode 0 so the body runs;
-     * combatText is schema-skipped presentation, but the Next draws stay.
-     * Crit passes dramatic=true and draws Next(-25, 26). CombatText.cs 84. */
-    int32_t w;
-    int32_t h;
-    int32_t xspan;
-    int32_t yspan;
-
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    w = npc->width;
-    h = npc->height;
-    xspan = tr_f64_to_i32((double)w * 0.5);
-    yspan = tr_f64_to_i32((double)h * 0.5);
-    (void)tr_rng_next_range(&sim->main_rand, -xspan, xspan + 1, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, -yspan, yspan + 1, 68u);
-    if (crit)
-        (void)tr_rng_next_range(&sim->main_rand, -25, 26, 84u);
+    /* CombatText.NewText. CombatText.cs 42-98, NPC.cs 65753/65760. */
+    tr_combat_text_new(sim, npc->width, npc->height, crit, 0, 67u, 68u, 84u);
     return TR_TICK_OK;
 }
 
@@ -9222,9 +9206,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
-    if (proj->type == 567 || proj->type == 568) /* Projectile.cs 9510-9511. */
-        return npc_add_buff(sim, npc, 20,
-                            60 * tr_rng_next_range(&sim->main_rand, 5, 11, 9511u));
+    if (proj->type == 567 || proj->type == 568) /* Already handled above at Projectile.cs 9510-9511. */
+        return TR_TICK_OK;
     if (proj->type == 611) /* Projectile.cs 9525-9526. */
         return npc_add_buff(sim, npc, 189, 300);
     if (proj->type == 612 || proj->type == 953) /* Projectile.cs 9528-9535. */

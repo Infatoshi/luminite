@@ -62,23 +62,8 @@ static int32_t cs_math_round(double x)
 
 static int combat_text_life_regen(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    int32_t w;
-    int32_t h;
-
-    /* CombatText.NewText CombatText.cs:42. netMode 2 returns before RNG.
-     * Main.combatText is schema-skipped (presentation). Dummy fonts make
-     * MeasureString return zero; only the two Next draws are live. */
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    w = p->width;
-    h = p->height;
-    (void)tr_rng_next_range(&sim->main_rand,
-                            -(int32_t)((double)w * 0.5),
-                            (int32_t)((double)w * 0.5) + 1, 67u);
-    (void)tr_rng_next_range(&sim->main_rand,
-                            -(int32_t)((double)h * 0.5),
-                            (int32_t)((double)h * 0.5) + 1, 68u);
-    (void)p->grav_dir;
+    /* CombatText.NewText CombatText.cs 42-98, Player.cs 16402-16453 (dot=true). */
+    tr_combat_text_new(sim, p->width, p->height, 0, 1, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 

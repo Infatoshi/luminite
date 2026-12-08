@@ -184,21 +184,10 @@ int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t s
 
 static int combat_text_rand(tr_tick_sim_t *sim, int32_t width, int32_t height)
 {
-    /* CombatText.NewText CombatText.cs:42-98. netMode 0 still draws.
-     * combatText is schema-skipped presentation. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    xmin = -tr_f64_to_i32((double)width * 0.5);
-    xmax = tr_f64_to_i32((double)width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)height * 0.5);
-    ymax = tr_f64_to_i32((double)height * 0.5) + 1;
-    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
-        (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_HURT_COMBAT_X_SITE);
-        (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_HURT_COMBAT_Y_SITE);
-    }
+    /* CombatText.NewText CombatText.cs:42-98, Player.cs:31797. */
+    tr_combat_text_new(sim, width, height, 0, 0,
+                       TR_PLAYER_HURT_COMBAT_X_SITE,
+                       TR_PLAYER_HURT_COMBAT_Y_SITE, 0u);
     return TR_TICK_OK;
 }
 
@@ -1161,6 +1150,35 @@ static void stop_vanity_actions(tr_tick_player_t *p)
     tr_player_stop_vanity_actions(p);
 }
 
+static int find_buff_index_hurt(const tr_tick_player_t *p, int32_t type)
+{
+    /* Player.FindBuffIndex Player.cs:3690-3701. */
+    int32_t i;
+
+    if (type >= 0 && type < 355 && p->buff_immune[type])
+        return -1;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_time[i] >= 1 && p->buff_type[i] == type)
+            return i;
+    }
+    return -1;
+}
+
+static int brain_of_confusion_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.BrainOfConfusionDodge Player.cs:31331-31339. */
+    int32_t time = p->long_invince ? 120 : 80;
+
+    set_immune_time_for_all_types(p, time);
+    p->brain_of_confusion_dodge_animation_counter = 300;
+    if (p->who_am_i == sim->world.my_player) {
+        int rc = add_buff_loud(sim, p, 321, 240);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int shadow_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.ShadowDodge Player.cs:31304. */
@@ -1198,9 +1216,26 @@ static int consume_solar_flare(tr_tick_sim_t *sim, tr_tick_player_t *p)
             return rc;
     }
     p->solar_counter = 0;
-    if (p->who_am_i == sim->world.my_player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt setSolar NewProjectile 608 Player.cs:31625");
+    if (p->who_am_i == sim->world.my_player) {
+        /* Player.cs:31623-31630. Projectile 608 has DamageClass.Default (0),
+         * so EntitySource_OnHurt ApplyStatsFromSource adds 0 crit / 0 pen. */
+        int32_t slot = -1;
+        int32_t dmg = tr_f32_to_i32(tr_player_total_damage_apply(sim, p, 2, 150.0f));
+        float cx = p->position.x + (float)(p->width / 2);
+        float cy = p->position.y + (float)(p->height / 2);
+
+        rc = tr_projectile_new(sim, cx, cy, 0.0f, 0.0f, 608, dmg, 15.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "solar hurt proj 608 Player.cs:31627");
+        sim->projectiles[slot].net_update = 1;
+        rc = tr_projectile_kill(sim, &sim->projectiles[slot]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -1470,6 +1505,18 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                 return TR_TICK_OK;
             }
         }
+        if (p->who_am_i == sim->world.my_player
+            && sim->player_brain_of_confusion_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] > 0
+            && tr_rng_next_max(&sim->main_rand, 6, 31503u) == 0
+            && find_buff_index_hurt(p, 321) == -1) {
+            /* Player.cs:31503-31506. Note Next(6) runs before FindBuffIndex(321). */
+            rc = brain_of_confusion_dodge(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (damage_out)
+                *damage_out = 0.0;
+            return TR_TICK_OK;
+        }
         if (p->who_am_i == sim->world.my_player && p->shadow_dodge) {
             rc = shadow_dodge(sim, p);
             if (rc != TR_TICK_OK)
@@ -1478,8 +1525,6 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                 *damage_out = 0.0;
             return TR_TICK_OK;
         }
-        /* brainOfConfusionItem is an unbound entity reference and restores
-         * null. Player.cs:31496. */
     }
 
     /* OnHurt_Part1 Player.cs:31517. */
@@ -1568,7 +1613,58 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
             return rc;
     }
 
-    /* OnHurt_Part3 Player.cs:31724. brainOfConfusionItem restores null. */
+    /* OnHurt_Part3 Player.cs:31731-31766. */
+    {
+        int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+        int32_t boc_item = sim->player_brain_of_confusion_item[w];
+        if (boc_item > 0 && sim->world.my_player == p->who_am_i) {
+            int32_t num2_i = info_damage;
+            float pcx = p->position.x + (float)(p->width / 2);
+            float pcy = p->position.y + (float)(p->height / 2);
+            int32_t num9;
+            int32_t slot = -1;
+            float px;
+            float py;
+
+            for (num9 = 0; num9 < TR_PLAYER_NPC_LOOP && num9 < TR_TICK_SIM_NPC_CAP; num9++) {
+                tr_tick_npc_t *n = &sim->npcs[num9];
+                int32_t num10;
+
+                if (!n->active || n->friendly)
+                    continue;
+                num10 = 300 + num2_i * 2;
+                if (tr_rng_next_max(&sim->main_rand, 500, 31743u) < num10) {
+                    float dx = (n->position.x + (float)(n->width / 2)) - pcx;
+                    float dy = (n->position.y + (float)(n->height / 2)) - pcy;
+                    float num11 = (float)sqrt((double)(dx * dx + dy * dy));
+                    float num12 = (float)tr_rng_next_range(&sim->main_rand,
+                                                           200 + num2_i / 2,
+                                                           301 + num2_i * 2, 31745u);
+                    if (num12 > 500.0f)
+                        num12 = 500.0f + (num12 - 500.0f) * 0.75f;
+                    if (num12 > 700.0f)
+                        num12 = 700.0f + (num12 - 700.0f) * 0.5f;
+                    if (num12 > 900.0f)
+                        num12 = 900.0f + (num12 - 900.0f) * 0.25f;
+                    if (num11 < num12) {
+                        float num13 = (float)tr_rng_next_range(&sim->main_rand,
+                                                               90 + num2_i / 3,
+                                                               300 + num2_i / 2, 31756u);
+                        rc = tr_npc_add_buff(sim, n, 31, (int32_t)num13, 0);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+            }
+            px = pcx + (float)tr_rng_next_range(&sim->main_rand, -40, 40, 31762u);
+            py = pcy - (float)tr_rng_next_range(&sim->main_rand, 20, 60, 31762u);
+            rc = tr_projectile_new(sim, px, py, p->velocity.x * 0.3f, p->velocity.y * 0.3f,
+                                   565, 0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            apply_item_source_stats(sim, p, slot, boc_item);
+        }
+    }
 
     rc = combat_text_rand(sim, p->width, p->height);
     if (rc != TR_TICK_OK)

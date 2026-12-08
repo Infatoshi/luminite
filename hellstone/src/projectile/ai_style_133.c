@@ -37,17 +37,8 @@ static float lerp_value_clamped(float from, float to, float t)
 
 static void heal_text(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
 {
-    /* NPC.HealEffect NPC.cs 58731-58746 -> CombatText.NewText. */
-    int32_t xmin, xmax, ymin, ymax;
-
-    if (tr_tick_cosmetic_server(sim))
-        return;
-    xmin = -tr_f64_to_i32((double)n->width * 0.5);
-    xmax = tr_f64_to_i32((double)n->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)n->height * 0.5);
-    ymax = tr_f64_to_i32((double)n->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    /* NPC.HealEffect NPC.cs 58731-58746 -> CombatText.NewText CombatText.cs 42-98. */
+    tr_combat_text_new(sim, n->width, n->height, 0, 0, 67u, 68u, 0u);
 }
 
 int tr_projectile_ai_style_133(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

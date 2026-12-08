@@ -405,11 +405,14 @@ typedef struct tr_tick_sim {
         float flat;
         float base;
     } player_knockback[TR_TICK_SIM_PLAYER_CAP][10];
-    /* Player.honeyCombItem / starCloakItem (unbound Item references): the
-     * equipped item type, 0 for null. ResetEffects clears both
-     * (Player.cs 15614, 15914). */
+    /* Player.honeyCombItem / starCloakItem / boneGloveItem /
+     * brainOfConfusionItem (unbound Item references): the equipped item
+     * type, 0 for null. ResetEffects clears all four (Player.cs 15614,
+     * 15825, 15914, 15957). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    int32_t player_bone_glove_item[TR_TICK_SIM_PLAYER_CAP];
+    int32_t player_brain_of_confusion_item[TR_TICK_SIM_PLAYER_CAP];
     /* Player.ItemUsesThisAnimation (TML Player.TML.cs 609): the TML
      * auto-property backing field is not in the checkpoint schema, so the
      * counter lives here and restores 0 (Player.cs 3088, 3147). */
@@ -626,6 +629,20 @@ typedef struct tr_tick_sim {
      * consumeAmmoOnFirstShotOnly / consumeAmmoOnLastShotOnly properties
      * (src/item/item_new.c tr_item_ammo_prop_fresh); zero at load. */
     uint8_t ammo_prop_fresh[TR_ITEM_DEFAULTS_COUNT];
+    /* Item types SetDefaults'd during the run that carry the TML
+     * attackSpeedOnlyAffectsWeaponAnimation property (Item.TML.cs 81, 307;
+     * skipped by checkpoint schema); zero at load. */
+    uint8_t attack_speed_anim_prop_fresh[TR_ITEM_DEFAULTS_COUNT];
+    /* Main.combatText[100] (CombatText.cs 42-177): presentation-skipped, so
+     * every slot restores inactive. Tracking slot lifetime matches the 100-cap
+     * early return before Main.rand draws when all 100 slots are active. */
+    struct {
+        uint8_t active;
+        uint8_t crit;
+        uint8_t dot;
+        int32_t life_time;
+        float scale;
+    } combat_text[100];
     /* Per-sim buffers (tr_tick_sim_pool). */
     void *pool_ptr[64];
     size_t pool_size[64];
@@ -661,6 +678,41 @@ int32_t *tr_tick_proj_identity(tr_tick_sim_t *sim, int32_t owner, int32_t identi
 static inline int tr_tick_cosmetic_server(const tr_tick_sim_t *sim)
 {
     return sim->world.net_mode == 2 || sim->server_cosmetics;
+}
+
+/* CombatText.NewText (CombatText.cs 42-98): allocates the first inactive slot
+ * in sim->combat_text[0..99] and runs the Main.rand draws; returns without
+ * drawing if netMode == 2 (or server_cosmetics) or all 100 slots are active. */
+static inline void tr_combat_text_new(tr_tick_sim_t *sim, int32_t width, int32_t height,
+                                      int dramatic, int dot, uint32_t site_x,
+                                      uint32_t site_y, uint32_t site_crit)
+{
+    int32_t i;
+    int32_t xspan;
+    int32_t yspan;
+
+    if (!sim || tr_tick_cosmetic_server(sim))
+        return;
+    for (i = 0; i < 100; i++) {
+        if (sim->combat_text[i].active)
+            continue;
+        sim->combat_text[i].active = 1;
+        sim->combat_text[i].scale = 0.0f;
+        sim->combat_text[i].life_time = 60;
+        sim->combat_text[i].crit = dramatic ? 1u : 0u;
+        sim->combat_text[i].dot = dot ? 1u : 0u;
+        xspan = (int32_t)((double)width * 0.5);
+        yspan = (int32_t)((double)height * 0.5);
+        (void)tr_rng_next_range(&sim->main_rand, -xspan, xspan + 1, site_x);
+        (void)tr_rng_next_range(&sim->main_rand, -yspan, yspan + 1, site_y);
+        if (dramatic) {
+            sim->combat_text[i].life_time *= 2;
+            (void)tr_rng_next_range(&sim->main_rand, -25, 26, site_crit);
+        }
+        if (dot)
+            sim->combat_text[i].life_time = 40;
+        return;
+    }
 }
 
 /* ParticleOrchestrator.SpawnParticlesDirect's netMode != 2 gate, which abort

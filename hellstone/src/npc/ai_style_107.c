@@ -1718,17 +1718,9 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (num51 > npc->life_max - npc->life)
                 num51 = npc->life_max - npc->life;
             if (num51 > 0) {
-                int32_t xmin = -tr_f64_to_i32((double)npc->width * 0.5);
-                int32_t xmax = tr_f64_to_i32((double)npc->width * 0.5) + 1;
-                int32_t ymin = -tr_f64_to_i32((double)npc->height * 0.5);
-                int32_t ymax = tr_f64_to_i32((double)npc->height * 0.5) + 1;
-
                 npc->life += num51;
-                /* HealEffect -> CombatText.NewText: two Next draws. */
-                if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
-                    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-                    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
-                }
+                /* HealEffect -> CombatText.NewText CombatText.cs 42-98. */
+                tr_combat_text_new(sim, npc->width, npc->height, 0, 0, 67u, 68u, 0u);
                 npc->net_update = 1;
             }
         }

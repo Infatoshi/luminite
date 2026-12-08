@@ -507,12 +507,17 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     tr_player_attack_speed_reset(sim, p);
     /* statDefense = DefenseStat.Default; DefenseEffectiveness Player.cs:15552. */
     tr_player_defense_reset(sim, p);
-    /* honeyCombItem = null; starCloakItem = null Player.cs:15614, 15914. */
+    /* honeyCombItem / starCloakItem / brainOfConfusionItem / boneGloveItem
+     * = null (Player.cs:15614, 15825, 15914, 15957). */
     sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_bone_glove_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_brain_of_confusion_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* 15902 */
     tr_player_set_item_ref(sim, p, "honeyCombItem", NULL);
     tr_player_set_item_ref(sim, p, "starCloakItem", NULL);
+    tr_player_set_item_ref(sim, p, "boneGloveItem", NULL);
+    tr_player_set_item_ref(sim, p, "brainOfConfusionItem", NULL);
     {
         int32_t o;
         for (o = 0; o < 3; o++)

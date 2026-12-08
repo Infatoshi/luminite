@@ -17,15 +17,8 @@ int tr_projectile_style110_supported_type(int32_t type)
 
 static int heal_effect(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
 {
-    /* NPC.HealEffect -> CombatText.NewText (NPC.cs 58731-58745, CombatText.cs
-     * 42): netMode 2 returns before RNG; otherwise only the two Next draws of
-     * the text position are live (Main.combatText is presentation). */
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    (void)tr_rng_next_range(&sim->main_rand, -(int32_t)((double)n->width * 0.5),
-                            (int32_t)((double)n->width * 0.5) + 1, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, -(int32_t)((double)n->height * 0.5),
-                            (int32_t)((double)n->height * 0.5) + 1, 68u);
+    /* NPC.HealEffect -> CombatText.NewText (NPC.cs 58731-58745, CombatText.cs 42-98). */
+    tr_combat_text_new(sim, n->width, n->height, 0, 0, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 

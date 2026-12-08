@@ -722,21 +722,8 @@ static int chase_results(tr_tick_vec2_t chaser, float speed, tr_tick_vec2_t runn
 
 static int heal_effect_rng(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    /* Player.HealEffect Player.cs 3173 then CombatText.NewText CombatText.cs
-     * 42-68. combatText is schema-skipped; the two Next draws still run. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    xmin = -tr_f64_to_i32((double)p->width * 0.5);
-    xmax = tr_f64_to_i32((double)p->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)p->height * 0.5);
-    ymax = tr_f64_to_i32((double)p->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    /* Player.HealEffect Player.cs 3173 then CombatText.NewText CombatText.cs 42-98. */
+    tr_combat_text_new(sim, p->width, p->height, 0, 0, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 

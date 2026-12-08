@@ -1798,6 +1798,8 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     double t0 = tpon ? sim_wall_now() : 0.0, t1, t2, t3, t4, t5, t6;
     tr_item_ammo_prop_fresh_reset(sim);
     tr_player_sim_reset(sim);
+    if (sim)
+        memset(sim->combat_text, 0, sizeof(sim->combat_text));
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (!checkpoint->has_rng) {

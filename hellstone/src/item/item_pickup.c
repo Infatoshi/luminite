@@ -216,26 +216,8 @@ static int can_void_vault_accept(const tr_tick_item_t *item)
 
 static int combat_text_new(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    int32_t w;
-    int32_t h;
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    /* CombatText.NewText CombatText.cs 42-68. netMode 2 returns 100 with
-     * no draws. The dedicated-server identity is netMode 0, so the two
-     * Next draws still run. combatText is schema-skipped presentation. */
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    w = p->width;
-    h = p->height;
-    xmin = -(int32_t)((double)w * 0.5);
-    xmax = (int32_t)((double)w * 0.5) + 1;
-    ymin = -(int32_t)((double)h * 0.5);
-    ymax = (int32_t)((double)h * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    /* CombatText.NewText CombatText.cs 42-98, Player.cs 3175/3182. */
+    tr_combat_text_new(sim, p->width, p->height, 0, 0, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 

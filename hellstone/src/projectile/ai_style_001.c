@@ -3782,6 +3782,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 5.0f;
             proj->velocity.y += 0.15f;
         }
+    } else if (proj->type == 937) {
+        /* Volatile Gelatin Ball. Projectile.cs 40589-40594. */
+        if (proj->ai[0] >= 5.0f) {
+            proj->ai[0] = 5.0f;
+            proj->velocity.y += 0.07f;
+        }
     } else if (proj->type == 962) {
         /* Deerclops rubble. Projectile.cs 40595-40616 (critters lane). */
         proj->frame = tr_f32_to_i32(proj->ai[1]);
@@ -4322,7 +4328,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 41111-41227. Default rotation (498 sets its own,
      * Projectile.cs 41224). */
-    if (proj->type == 921 || proj->type == 926)
+    if (proj->type == 921 || proj->type == 926 || proj->type == 937)
         proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
     else if (proj->type == 248) {
         /* Projectile.cs 41114-41119. */
@@ -4361,6 +4367,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->rotation += 3.14159265358979323846f;
         if (proj->direction == -1)
             proj->rotation += 3.14159265358979323846f;
+    } else if (proj->type == 532) {
+        /* Bone Glove skull. Projectile.cs 41184-41186. */
+        proj->rotation += 0.2f + fabsf(proj->velocity.x) * 0.1f;
     } else if (proj->type == 772) {
         /* Geode. Projectile.cs 41190-41192. */
         float sg = proj->velocity.x > 0.0f ? 1.0f : (proj->velocity.x < 0.0f ? -1.0f : 0.0f);

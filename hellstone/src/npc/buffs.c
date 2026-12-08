@@ -563,21 +563,8 @@ static int expert_mode(const tr_tick_sim_t *sim)
 
 static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    /* CombatText.NewText CombatText.cs 42-98. netMode 2 returns 100 with no
-     * RNG. netMode 0 runs the two Next draws; combatText is schema-skipped. */
-    if (tr_tick_cosmetic_server(sim))
-        return TR_TICK_OK;
-    xmin = -tr_f64_to_i32((double)npc->width * 0.5);
-    xmax = tr_f64_to_i32((double)npc->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)npc->height * 0.5);
-    ymax = tr_f64_to_i32((double)npc->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    /* CombatText.NewText CombatText.cs 42-98, NPC.cs 74940/74964 (dot=true). */
+    tr_combat_text_new(sim, npc->width, npc->height, 0, 1, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 

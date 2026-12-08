@@ -973,18 +973,19 @@ static int try_cancel_channel(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+static int hit_tiles_vel(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                         tr_tick_vec2_t vel)
 {
-    /* Collision.HitTiles. Collision.cs 2100-2136. effectOnly KillTile is
-     * dust; Dust.NewDust is culled off-screen before RNG. Special KillTile
-     * furniture branches before effectOnly fail closed. */
+    /* Collision.HitTiles(position, vel, width, height). Collision.cs 2100-2136.
+     * effectOnly KillTile is dust; Dust.NewDust is culled off-screen before RNG.
+     * Special KillTile furniture branches before effectOnly fail closed. */
     const tr_world_t *w;
     int32_t num, num2, num3, num4, i, j;
     tr_tick_vec2_t vector;
 
     w = &sim->ck->world;
-    vector.x = proj->position.x + proj->velocity.x;
-    vector.y = proj->position.y + proj->velocity.y;
+    vector.x = proj->position.x + vel.x;
+    vector.y = proj->position.y + vel.y;
     num = tr_f32_to_i32(proj->position.x / 16.0f) - 1;
     num2 = tr_f32_to_i32((proj->position.x + (float)proj->width) / 16.0f) + 2;
     num3 = tr_f32_to_i32(proj->position.y / 16.0f) - 1;
@@ -1040,6 +1041,11 @@ int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     return TR_TICK_OK;
+}
+
+int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    return hit_tiles_vel(sim, proj, proj->velocity);
 }
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
@@ -11749,16 +11755,19 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     flag8 = 1;
                 }
                 if (flag8) {
-                    float num18 = sqrtf(last_velocity.x * last_velocity.x
-                                        + last_velocity.y * last_velocity.y)
-                        / (sqrtf(proj->velocity.x * proj->velocity.x
-                                 + proj->velocity.y * proj->velocity.y));
+                    /* FNA Vector2.Length + Vector2 / float. Projectile.cs 14270-14277. */
+                    float num18 = (float)sqrt((double)(last_velocity.x * last_velocity.x
+                                                       + last_velocity.y * last_velocity.y))
+                        / (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                               + proj->velocity.y * proj->velocity.y));
+                    float inv18;
                     if (num18 == 0.0f)
                         num18 = 1.0f;
-                    proj->velocity.x /= num18;
-                    proj->velocity.y /= num18;
+                    inv18 = 1.0f / num18;
+                    proj->velocity.x *= inv18;
+                    proj->velocity.y *= inv18;
                     proj->penetrate--;
-                    rc = tr_projectile_hit_tiles(sim, proj);
+                    rc = hit_tiles_vel(sim, proj, last_velocity);
                     if (rc != TR_TICK_OK)
                         return rc;
                 }

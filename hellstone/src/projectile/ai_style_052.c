@@ -96,22 +96,8 @@ static int style52_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int style52_heal_effect(tr_tick_sim_t *sim, const tr_tick_player_t *pl)
 {
-    /* Player.HealEffect. Player.cs 3173-3178 then CombatText.NewText
-     * CombatText.cs 42-98. combatText is schema-skipped presentation; the
-     * two Main.rand.Next draws still run because netMode is 0. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    xmin = -tr_f64_to_i32((double)pl->width * 0.5);
-    xmax = tr_f64_to_i32((double)pl->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)pl->height * 0.5);
-    ymax = tr_f64_to_i32((double)pl->height * 0.5) + 1;
-    if (!tr_tick_cosmetic_server(sim)) { /* CombatText.cs 44; oracle 0123 */
-        (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-        (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
-    }
+    /* Player.HealEffect. Player.cs 3173-3178 then CombatText.NewText CombatText.cs 42-98. */
+    tr_combat_text_new(sim, pl->width, pl->height, 0, 0, 67u, 68u, 0u);
     return TR_TICK_OK;
 }
 
