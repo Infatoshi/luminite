@@ -115,14 +115,14 @@ int tr_item_set_defaults_in_place(tr_tick_sim_t *sim, tr_tick_item_t *it, uint32
     return TR_TICK_OK;
 }
 
-/* Item types SetDefaults'd during the run that carry the TML
- * consumeAmmoOnFirstShotOnly / consumeAmmoOnLastShotOnly auto-properties.
- * The checkpoint does not save those properties (a restored item has them
- * false), so the port cannot tell such a fresh item from a restored one;
- * Player.IsAmmoFreeThisShot fails closed for these types instead. The table
- * lives in the sim (tr_tick_sim_t.ammo_prop_fresh), not in a process global,
- * because it is per world: sims stepped on one thread or many must not share
- * it. Reset by tr_tick_sim_load. */
+/* Item types SetDefaults'd during the run that carry TML auto-properties
+ * skipped by the checkpoint schema (consumeAmmoOn{First,Last}ShotOnly: bit 0;
+ * attackSpeedOnlyAffectsWeaponAnimation, Item.TML.cs 81 / 300-309: bit 1).
+ * A restored item has those auto-properties false (LuminiteTickStep.cs 295-309
+ * only repairs DamageType); only items freshly SetDefaults'd during the run
+ * carry them. The table lives in the sim (tr_tick_sim_t.ammo_prop_fresh), not
+ * in a process global, because it is per world: sims stepped on one thread or
+ * many must not share it. Reset by tr_tick_sim_load. */
 void tr_item_ammo_prop_fresh_reset(tr_tick_sim_t *sim)
 {
     if (sim)
@@ -133,7 +133,14 @@ int tr_item_ammo_prop_fresh(const tr_tick_sim_t *sim, int32_t type)
 {
     if (!sim || type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
         return 0;
-    return sim->ammo_prop_fresh[type];
+    return (sim->ammo_prop_fresh[type] & 1u) != 0;
+}
+
+int tr_item_attack_speed_only_fresh(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (!sim || type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
+        return 0;
+    return (sim->ammo_prop_fresh[type] & 2u) != 0;
 }
 
 static int32_t item_hair_dye(uint32_t id)
@@ -156,10 +163,13 @@ static int32_t item_hair_dye(uint32_t id)
 
 int tr_item_apply_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, uint32_t id)
 {
-    if (sim && id < TR_ITEM_DEFAULTS_COUNT
-        && (tr_item_defaults_consume_ammo_on_first_shot_only(id)
-            || tr_item_defaults_consume_ammo_on_last_shot_only(id)))
-        sim->ammo_prop_fresh[id] = 1;
+    if (sim && id < TR_ITEM_DEFAULTS_COUNT) {
+        if (tr_item_defaults_consume_ammo_on_first_shot_only(id)
+            || tr_item_defaults_consume_ammo_on_last_shot_only(id))
+            sim->ammo_prop_fresh[id] |= 1u;
+        if (tr_item_defaults_attack_speed_only_affects_weapon_animation(id))
+            sim->ammo_prop_fresh[id] |= 2u;
+    }
     /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */
     memset(it, 0, sizeof(*it));
     it->active = tr_item_defaults_active(id) ? 1 : 0;
@@ -269,8 +279,12 @@ int tr_item_apply_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, uint32_t id)
     it->paint_coating = (uint8_t)tr_item_defaults_paint_coating(id);
     it->pick = tr_item_defaults_pick(id);
     it->place_style = tr_item_defaults_place_style(id);
-    it->player_index_the_item_is_reserved_for =
-        tr_item_defaults_player_index_the_item_is_reserved_for(id);
+    /* Item.cs 48332-48335: netMode 1/2 reserves for 255, else Main.myPlayer. */
+    if (sim && sim->world.net_mode != 1 && sim->world.net_mode != 2)
+        it->player_index_the_item_is_reserved_for = sim->world.my_player;
+    else
+        it->player_index_the_item_is_reserved_for =
+            tr_item_defaults_player_index_the_item_is_reserved_for(id);
     it->potion = tr_item_defaults_potion(id) ? 1 : 0;
     it->prefix = tr_item_defaults_prefix(id);
     it->queen_bee_price = (int32_t)tr_item_defaults_queen_bee_price(id);

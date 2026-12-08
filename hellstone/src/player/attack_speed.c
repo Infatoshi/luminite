@@ -8,6 +8,7 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/item/item.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
@@ -375,11 +376,17 @@ float tr_player_total_use_speed_multiplier(tr_tick_sim_t *sim, const tr_tick_pla
 int32_t tr_player_total_use_time(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                  float use_time, const tr_tick_item_t *it)
 {
-    /* CombinedHooks.TotalUseTime / TotalUseTimeMultiplier CombinedHooks.cs 230-244. */
+    /* CombinedHooks.TotalUseTime / TotalUseTimeMultiplier CombinedHooks.cs 230-244.
+     * Item.attackSpeedOnlyAffectsWeaponAnimation (Item.TML.cs 81, 300-309) is a
+     * TML auto-property skipped by the checkpoint schema (skipped.json), so an
+     * item restored from a checkpoint has it false (LuminiteTickStep.cs 295-309
+     * only repairs DamageType); only items freshly SetDefaults'd during the run
+     * carry it (tr_item_attack_speed_only_fresh). */
     float mult = 1.0f * 1.0f;
     int32_t r;
 
     if (it->type <= 0
+        || !tr_item_attack_speed_only_fresh(sim, it->type)
         || !tr_item_defaults_attack_speed_only_affects_weapon_animation((uint32_t)it->type))
         mult /= tr_player_total_use_speed_multiplier(sim, p, it);
     r = tr_f32_to_i32(use_time * mult);

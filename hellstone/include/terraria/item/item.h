@@ -45,6 +45,8 @@ int tr_item_set_defaults(tr_tick_sim_t *sim, tr_tick_item_t *it, int32_t type);
 
 /* A consumeAmmoOn{First,Last}ShotOnly item type was SetDefaults'd this run. */
 int tr_item_ammo_prop_fresh(const tr_tick_sim_t *sim, int32_t type);
+/* An attackSpeedOnlyAffectsWeaponAnimation item type was SetDefaults'd this run. */
+int tr_item_attack_speed_only_fresh(const tr_tick_sim_t *sim, int32_t type);
 void tr_item_ammo_prop_fresh_reset(tr_tick_sim_t *sim);
 
 /* Item.netDefaults Item.cs 1686-1839 on a new Item(): netIDs -1..-48 are

@@ -150,7 +150,7 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
     *handled = 1;
     switch (t) {
     case 68: case 172: case 380: case 595: case 596: case 597: case 598: case 599:
-    case 600: case 664: case 287:
+    case 600: case 664:
         /* No VanillaHitEffect arm (NPC.cs 66064-73293). */
         return TR_TICK_OK;
     case 81: case 121: {
@@ -524,8 +524,8 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
                  0.5f);
         }
         return h->rc;
-    case 291: case 292: case 293: case 449: case 450: case 451: case 452:
-        /* Skeleton arm. NPC.cs 72035-72143. */
+    case 287: case 291: case 292: case 293: case 449: case 450: case 451: case 452:
+        /* Skeleton arm. NPC.cs 72045-72154 (Bone Lee 287 uses default gores 42/43/44). */
         for (i = 0; alive ? live(h, i, dmg, 50.0) : i < 20; i++)
             d0(h, 26, alive ? (float)hd : 2.5f * (float)hd, alive ? -1.0f : -2.5f);
         if (alive)
