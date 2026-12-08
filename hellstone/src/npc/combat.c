@@ -78,22 +78,25 @@ static int can_hit_with_melee_weapon(tr_tick_sim_t *sim,
                                      const tr_tick_projectile_t *proj,
                                      const tr_tick_npc_t *npc)
 {
-    /* Projectile.CanHitWithMeleeWeapon Projectile.cs 10146. */
+    /* Projectile.CanHitWithMeleeWeapon Projectile.cs L10146-L10155;
+     * Entity.Distance(ent.Center) uses this.Center (projectile), Entity.cs L75-L78, L179. */
     tr_tick_player_t *p;
     tr_collision_query_t cq;
-    float pcx, pcy, ncx, ncy, ox, oy, dx, dy, dist;
+    float pcx, pcy, proj_cx, proj_cy, ncx, ncy, ox, oy, dx, dy, dist;
     int32_t owner;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
         return 0;
     p = &sim->players[owner];
+    proj_cx = proj->position.x + (float)(proj->width / 2);
+    proj_cy = proj->position.y + (float)(proj->height / 2);
     pcx = p->position.x + (float)(p->width / 2);
     pcy = p->position.y + (float)(p->height / 2);
     ncx = npc->position.x + (float)(npc->width / 2);
     ncy = npc->position.y + (float)(npc->height / 2);
-    dx = pcx - ncx;
-    dy = pcy - ncy;
+    dx = proj_cx - ncx;
+    dy = proj_cy - ncy;
     dist = (float)sqrt((double)(dx * dx + dy * dy));
     if (dist > proj->owner_hit_check_distance)
         return 0;
