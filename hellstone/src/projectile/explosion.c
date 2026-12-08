@@ -216,18 +216,14 @@ static int explode_tiles(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
             float num = fabsf((float)i - cx / 16.0f);
             float num2 = fabsf((float)j - cy / 16.0f);
             int flag = 1;
-            uint16_t t;
             if (sqrt((double)(num * num + num2 * num2)) >= (double)radius)
                 continue;
             if (tile_in_world(w, i, j) && tile_active_at(w, i, j)) {
                 flag = tr_projectile_can_explode_tile(sim, i, j);
                 if (flag) {
-                    t = tile_type_at(w, i, j);
-                    if (tr_tile_sets_falling((int32_t)t)) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "unimplemented ExplodeTiles Falling type=%d Projectile.cs 57580",
-                                                (int)t);
-                    }
+                    /* Projectile.cs 57579-57580: WorldGen.KillTile(i, j), including
+                     * TileID.Sets.Falling tiles (handled via SquareTileFrame ->
+                     * SpawnFallingBlockProjectile). */
                     rc = tr_tick_kill_tile(sim, i, j);
                     if (rc != TR_TICK_OK)
                         return rc;

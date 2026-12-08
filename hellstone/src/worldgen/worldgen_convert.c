@@ -646,6 +646,139 @@ skip_wall:
     return TR_WG_OK;
 }
 
+/* WallLoader.InitializeConversionFallbacks / TryGetConversionFallback.
+ * WallLoader.cs 340-436, 474-478. */
+static int32_t wall_conversion_fallback(int32_t wall_type, int32_t ct)
+{
+    if (ct < 0 || ct >= TR_BIOME_CONVERSION_COUNT)
+        return -1;
+    switch (wall_type) {
+    /* GrassUnsafe (63) */
+    case 64: case 65: case 66: case 67: case 68:
+        return ct == 0 ? -1 : 63;
+    case 69: case 264:
+        return ct == 1 ? -1 : 63;
+    case 70: case 265:
+        return ct == 2 ? -1 : 63;
+    case 81: case 268:
+        return ct == 4 ? -1 : 63;
+    /* Stone (1) */
+    case 61: case 185: case 262: case 274:
+        return ct == 0 ? -1 : 1;
+    case 3: case 246:
+        return ct == 1 ? -1 : 1;
+    case 28: case 248:
+        return ct == 2 ? -1 : 1;
+    case 83: case 269:
+        return ct == 4 ? -1 : 1;
+    /* DirtUnsafe (2), SnowWallUnsafe (40), IceUnsafe (71) */
+    case 16:
+        return ct == 0 ? -1 : 2;
+    case 249:
+        return ct == 0 ? -1 : 40;
+    case 266:
+        return ct == 0 ? -1 : 71;
+    /* Sandstone (187) */
+    case 275:
+        return ct == 0 ? -1 : 187;
+    case 220: case 308:
+        return ct == 1 ? -1 : 187;
+    case 222: case 310:
+        return ct == 2 ? -1 : 187;
+    case 221: case 309:
+        return ct == 4 ? -1 : 187;
+    /* HardenedSand (216) */
+    case 304:
+        return ct == 0 ? -1 : 216;
+    case 217: case 305:
+        return ct == 1 ? -1 : 216;
+    case 219: case 307:
+        return ct == 2 ? -1 : 216;
+    case 218: case 306:
+        return ct == 4 ? -1 : 216;
+    /* RocksUnsafe1 (212) */
+    case 204: case 292: case 300:
+        return ct == 0 ? -1 : 212;
+    case 188: case 276:
+        return ct == 1 ? -1 : 212;
+    case 200: case 288:
+        return ct == 2 ? -1 : 212;
+    case 192: case 280:
+        return ct == 4 ? -1 : 212;
+    /* RocksUnsafe2 (213) */
+    case 205: case 293: case 301:
+        return ct == 0 ? -1 : 213;
+    case 189: case 277:
+        return ct == 1 ? -1 : 213;
+    case 201: case 289:
+        return ct == 2 ? -1 : 213;
+    case 193: case 281:
+        return ct == 4 ? -1 : 213;
+    /* RocksUnsafe3 (214) */
+    case 206: case 294: case 302:
+        return ct == 0 ? -1 : 214;
+    case 190: case 278:
+        return ct == 1 ? -1 : 214;
+    case 202: case 290:
+        return ct == 2 ? -1 : 214;
+    case 194: case 282:
+        return ct == 4 ? -1 : 214;
+    /* RocksUnsafe4 (215) */
+    case 207: case 295: case 303:
+        return ct == 0 ? -1 : 215;
+    case 191: case 279:
+        return ct == 1 ? -1 : 215;
+    case 203: case 291:
+        return ct == 2 ? -1 : 215;
+    case 195: case 283:
+        return ct == 4 ? -1 : 215;
+    default:
+        return -1;
+    }
+}
+
+/* TileLoader.InitializeConversionFallbacks / TryGetConversionFallback.
+ * TileLoader.cs 776-807, 852-859. */
+static int32_t tile_conversion_fallback(int32_t tile_type, int32_t ct)
+{
+    if (ct < 0 || ct >= TR_BIOME_CONVERSION_COUNT)
+        return -1;
+    switch (tile_type) {
+    /* Stone (1) */
+    case 25:  return ct == 1 ? -1 : 1;
+    case 203: return ct == 4 ? -1 : 1;
+    case 117: return ct == 2 ? -1 : 1;
+    /* Grass (2) */
+    case 23:  return ct == 1 ? -1 : 2;
+    case 199: return ct == 4 ? -1 : 2;
+    case 109: return ct == 2 ? -1 : 2;
+    /* GolfGrass (477) -> Grass (2) */
+    case 492: return ct == 2 ? -1 : 477;
+    case 477: return (ct == 0 || ct == 8 || ct == 7) ? -1 : 2;
+    /* JungleGrass (60) */
+    case 661: return (ct == 1 || ct == 3) ? -1 : 60;
+    case 662: return (ct == 4 || ct == 3) ? -1 : 60;
+    /* IceBlock (161) */
+    case 163: return ct == 1 ? -1 : 161;
+    case 200: return ct == 4 ? -1 : 161;
+    case 164: return ct == 2 ? -1 : 161;
+    /* Sand (53) */
+    case 112: return ct == 1 ? -1 : 53;
+    case 234: return ct == 4 ? -1 : 53;
+    case 116: return ct == 2 ? -1 : 53;
+    /* HardenedSand (397) */
+    case 398: return ct == 1 ? -1 : 397;
+    case 399: return ct == 4 ? -1 : 397;
+    case 402: return ct == 2 ? -1 : 397;
+    /* Sandstone (396) */
+    case 400: return ct == 1 ? -1 : 396;
+    case 401: return ct == 4 ? -1 : 396;
+    case 403: return ct == 2 ? -1 : 396;
+    default:
+        return -1;
+    }
+}
+
 int tr_worldgen_convert(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                         int32_t conversion_type, int32_t size, int tiles,
                         int walls)
@@ -681,8 +814,37 @@ int tr_worldgen_convert(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 return rc;
             type = (int32_t)w->tile_type[id];
             wall = (int32_t)w->wall_type[id];
+            /* WorldGen.cs 39928-39929: WallLoader.Convert / TileLoader.Convert
+             * run conversion fallbacks before the vanilla switch while local
+             * type/wall remain the pre-fallback values. */
             convert_wall = (walls && wall > 0);
+            if (convert_wall) {
+                /* WallLoader.Convert WallLoader.cs 480-504. */
+                int32_t cur_wall = (int32_t)w->wall_type[id];
+                int32_t fb = wall_conversion_fallback(cur_wall, conversion_type);
+                if (fb >= 0) {
+                    w->wall_type[id] = (uint16_t)fb;
+                    rc = tr_worldgen_convert(sim, k, l, conversion_type, 0, 0, 1);
+                    if (rc != TR_WG_OK)
+                        return rc;
+                    if ((int32_t)w->wall_type[id] == fb)
+                        w->wall_type[id] = (uint16_t)cur_wall;
+                }
+            }
             convert_tile = (tiles && active_at(w, id));
+            if (convert_tile) {
+                /* TileLoader.Convert TileLoader.cs 861-885. */
+                int32_t cur_type = (int32_t)w->tile_type[id];
+                int32_t fb = tile_conversion_fallback(cur_type, conversion_type);
+                if (fb >= 0) {
+                    w->tile_type[id] = (uint16_t)fb;
+                    rc = tr_worldgen_convert(sim, k, l, conversion_type, 0, 1, 0);
+                    if (rc != TR_WG_OK)
+                        return rc;
+                    if ((int32_t)w->tile_type[id] == fb)
+                        w->tile_type[id] = (uint16_t)cur_type;
+                }
+            }
             if (conversion_type >= TR_BIOME_CONVERSION_COUNT)
                 continue;
             switch (conversion_type) {
