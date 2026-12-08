@@ -1307,6 +1307,279 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
     return tr_ck_section_field_fast(sec, name);
 }
 
+/* TreeTopsInfo.RandomizeTreeStyleBasedOnWorldPosition / RandomizeTreeStyle.
+ * TreeTopsInfo.cs 69-155, called from Projectile.Kill type 868 (Projectile.cs 53423-53425). */
+static int kill_868_randomize_tree_tops(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    static const int32_t k_snow_tree_styles[14] = {
+        0, 1, 2, 21, 22, 3, 31, 32, 4, 41, 42, 5, 6, 7
+    };
+    const tr_world_t *w;
+    int32_t pt_x, pt_y, area_id = -1;
+    uint16_t tile_type;
+    tr_ck_field_t *f;
+    tr_ck_value_t *vars;
+    int32_t old_val, cur_val;
+
+    if (!sim->ck)
+        return TR_TICK_OK;
+    w = &sim->ck->world;
+    pt_x = tr_f32_to_i32((proj->position.x + (float)(proj->width / 2)) / 16.0f);
+    pt_y = tr_f32_to_i32((proj->position.y + (float)(proj->height / 2)) / 16.0f) + 1;
+    if (!tile_active_at(w, pt_x, pt_y))
+        return TR_TICK_OK;
+    tile_type = tile_type_at(w, pt_x, pt_y);
+    if (tile_type == 70)
+        area_id = 11;
+    else if (tile_type == 53 && tr_tick_ocean_depths(sim, pt_x, pt_y))
+        area_id = 10;
+    else if (tile_type == 23)
+        area_id = 4;
+    else if (tile_type == 199)
+        area_id = 8;
+    else if (tile_type == 109 || tile_type == 492)
+        area_id = 7;
+    else if (tile_type == 53)
+        area_id = 9;
+    else if (tile_type == 147)
+        area_id = 6;
+    else if (tile_type == 60)
+        area_id = 5;
+    else if (tile_type == 633)
+        area_id = 12;
+    else if (tile_type == 2 || tile_type == 477) {
+        if (pt_x < sim->world.tree_x[0])
+            area_id = 0;
+        else if (pt_x < sim->world.tree_x[1])
+            area_id = 1;
+        else if (pt_x < sim->world.tree_x[2])
+            area_id = 2;
+        else
+            area_id = 3;
+    }
+    if (area_id < 0)
+        return TR_TICK_OK;
+
+    /* TreeTopsInfo.RandomizeTreeStyle. TreeTopsInfo.cs 101-155. */
+    f = ck_find_field(&sim->ck->bin_section[0], "WorldGen.TreeTops");
+    if (!f || f->value.kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "missing WorldGen.TreeTops TreeTopsInfo.cs 101");
+    vars = ck_obj_field(&f->value, "_variations");
+    if (!vars || vars->kind != TR_CK_KIND_ARRAY || vars->n != 13
+        || vars->u.seq.items[area_id].kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "bad WorldGen.TreeTops._variations TreeTopsInfo.cs 103");
+    old_val = vars->u.seq.items[area_id].u.i32;
+    cur_val = old_val;
+    while (cur_val == old_val) {
+        switch (area_id) {
+        case 0: case 1: case 2: case 3:
+            cur_val = tr_rng_next_max(&sim->main_rand, 6, 111u);
+            break;
+        case 4:
+            cur_val = tr_rng_next_max(&sim->main_rand, 5, 114u);
+            break;
+        case 5:
+            cur_val = tr_rng_next_max(&sim->main_rand, 6, 117u);
+            break;
+        case 6:
+            cur_val = k_snow_tree_styles[tr_rng_next_max(&sim->main_rand, 14, 120u)];
+            break;
+        case 7:
+            cur_val = tr_rng_next_max(&sim->main_rand, 5, 123u);
+            break;
+        case 8:
+            cur_val = tr_rng_next_max(&sim->main_rand, 6, 126u);
+            break;
+        case 9:
+            cur_val = tr_rng_next_max(&sim->main_rand, 5, 129u);
+            break;
+        case 10:
+            cur_val = tr_rng_next_max(&sim->main_rand, 6, 132u);
+            break;
+        case 11:
+            cur_val = tr_rng_next_max(&sim->main_rand, 4, 135u);
+            break;
+        case 12:
+            cur_val = tr_rng_next_max(&sim->main_rand, 6, 138u);
+            break;
+        default:
+            return TR_TICK_OK;
+        }
+    }
+    vars->u.seq.items[area_id].u.i32 = cur_val;
+    return TR_TICK_OK;
+}
+
+/* WorldGen.RollRandomForestBGStyle. WorldGen.cs 3876-3895. */
+static int32_t worldgen_roll_forest_bg(tr_tick_sim_t *sim)
+{
+    int32_t num = tr_rng_next_max(&sim->main_rand, 11, 3878u);
+
+    if ((num == 1 || num == 2) && tr_rng_next_max(&sim->main_rand, 2, 3879u) == 0)
+        num = tr_rng_next_max(&sim->main_rand, 11, 3880u);
+    if (num == 0)
+        num = tr_rng_next_max(&sim->main_rand, 11, 3883u);
+    if (num == 3 && tr_rng_next_max(&sim->main_rand, 3, 3885u) == 0)
+        num = 31;
+    if (num == 5 && tr_rng_next_max(&sim->main_rand, 2, 3888u) == 0)
+        num = 51;
+    if (num == 7 && tr_rng_next_max(&sim->main_rand, 4, 3891u) == 0)
+        num = tr_rng_next_range(&sim->main_rand, 71, 74, 3892u);
+    return num;
+}
+
+/* WorldGen.IsBackgroundConsideredTheSame. WorldGen.cs 3897-3924. */
+static int worldgen_bg_same(int32_t old_bg, int32_t new_bg)
+{
+    switch (old_bg) {
+    case 3:
+    case 31:
+        return new_bg == 3 || new_bg == 31;
+    case 5:
+    case 51:
+        return new_bg == 5 || new_bg == 51;
+    case 7:
+    case 71:
+    case 72:
+    case 73:
+        return new_bg == 7 || (new_bg >= 71 && new_bg <= 73);
+    default:
+        return old_bg == new_bg;
+    }
+}
+
+/* WorldGen.RandomizeBackgroundBasedOnPlayer + BackgroundsCache.UpdateCache.
+ * WorldGen.cs 3706-3821, BackgroundChangeFlashInfo.cs 11-39, Projectile.cs 53426-53428. */
+static int kill_869_randomize_bg(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    const tr_tick_player_t *pl;
+    int32_t old_val, i;
+    int32_t vals[13];
+
+    if (proj->owner < 0 || proj->owner >= sim->player_count
+        || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "bad owner %d RandomizeBackgroundBasedOnPlayer Projectile.cs 53427",
+                                (int)proj->owner);
+    pl = &sim->players[proj->owner];
+    if ((pl->zone2.value & (1u << 6)) != 0) {
+        /* ZoneGlowshroom. WorldGen.cs 3708-3713. */
+        old_val = sim->world.world_gen_mushroom_bg;
+        while (old_val == sim->world.world_gen_mushroom_bg)
+            sim->world.world_gen_mushroom_bg = tr_rng_next_max(&sim->main_rand, 4, 3711u);
+    } else if ((pl->zone3.value & (1u << 4)) != 0) {
+        /* ZoneUnderworldHeight. WorldGen.cs 3714-3719. */
+        old_val = sim->world.world_gen_underworld_bg;
+        while (old_val == sim->world.world_gen_underworld_bg)
+            sim->world.world_gen_underworld_bg = tr_rng_next_max(&sim->main_rand, 3, 3717u);
+    } else if ((pl->zone2.value & (1u << 5)) != 0) {
+        /* ZoneDesert. WorldGen.cs 3720-3725. */
+        old_val = sim->world.world_gen_desert_bg;
+        while (old_val == sim->world.world_gen_desert_bg)
+            sim->world.world_gen_desert_bg = tr_rng_next_max(&sim->main_rand, 5, 3723u);
+    } else if ((pl->zone1.value & (1u << 2)) != 0) {
+        /* ZoneHallow. WorldGen.cs 3726-3731. */
+        old_val = sim->world.world_gen_hallow_bg;
+        while (old_val == sim->world.world_gen_hallow_bg)
+            sim->world.world_gen_hallow_bg = tr_rng_next_max(&sim->main_rand, 5, 3729u);
+    } else if ((pl->zone1.value & (1u << 1)) != 0) {
+        /* ZoneCorrupt. WorldGen.cs 3732-3737. */
+        old_val = sim->world.world_gen_corrupt_bg;
+        while (old_val == sim->world.world_gen_corrupt_bg)
+            sim->world.world_gen_corrupt_bg = tr_rng_next_max(&sim->main_rand, 5, 3735u);
+    } else if ((pl->zone1.value & (1u << 6)) != 0) {
+        /* ZoneCrimson. WorldGen.cs 3738-3743. */
+        old_val = sim->world.world_gen_crimson_bg;
+        while (old_val == sim->world.world_gen_crimson_bg)
+            sim->world.world_gen_crimson_bg = tr_rng_next_max(&sim->main_rand, 6, 3741u);
+    } else if ((pl->zone1.value & (1u << 4)) != 0) {
+        /* ZoneJungle. WorldGen.cs 3744-3749. */
+        old_val = sim->world.world_gen_jungle_bg;
+        while (old_val == sim->world.world_gen_jungle_bg)
+            sim->world.world_gen_jungle_bg = tr_rng_next_max(&sim->main_rand, 6, 3747u);
+    } else if ((pl->zone1.value & (1u << 5)) != 0) {
+        /* ZoneSnow. WorldGen.cs 3750-3777. */
+        old_val = sim->world.world_gen_snow_bg;
+        while (old_val == sim->world.world_gen_snow_bg) {
+            int32_t s = tr_rng_next_max(&sim->main_rand, 8, 3753u);
+
+            if (s == 2 && tr_rng_next_max(&sim->main_rand, 2, 3754u) == 0)
+                s = tr_rng_next_max(&sim->main_rand, 2, 3755u) == 0 ? 21 : 22;
+            if (s == 3 && tr_rng_next_max(&sim->main_rand, 2, 3761u) == 0)
+                s = tr_rng_next_max(&sim->main_rand, 2, 3762u) == 0 ? 31 : 32;
+            if (s == 4 && tr_rng_next_max(&sim->main_rand, 2, 3768u) == 0)
+                s = tr_rng_next_max(&sim->main_rand, 2, 3769u) == 0 ? 41 : 42;
+            sim->world.world_gen_snow_bg = s;
+        }
+    } else if ((pl->zone3.value & (1u << 5)) != 0) {
+        /* ZoneBeach. WorldGen.cs 3778-3783. */
+        old_val = sim->world.world_gen_ocean_bg;
+        while (old_val == sim->world.world_gen_ocean_bg)
+            sim->world.world_gen_ocean_bg = tr_rng_next_max(&sim->main_rand, 6, 3781u);
+    } else {
+        /* Forest. WorldGen.cs 3784-3818. */
+        int32_t tx = tr_f32_to_i32((pl->position.x + (float)(pl->width / 2)) / 16.0f);
+
+        if (tx < sim->world.tree_x[0]) {
+            old_val = sim->world.world_gen_tree_bg1;
+            while (worldgen_bg_same(old_val, sim->world.world_gen_tree_bg1))
+                sim->world.world_gen_tree_bg1 = worldgen_roll_forest_bg(sim);
+        } else if (tx < sim->world.tree_x[1]) {
+            old_val = sim->world.world_gen_tree_bg2;
+            while (worldgen_bg_same(old_val, sim->world.world_gen_tree_bg2))
+                sim->world.world_gen_tree_bg2 = worldgen_roll_forest_bg(sim);
+        } else if (tx < sim->world.tree_x[2]) {
+            old_val = sim->world.world_gen_tree_bg3;
+            while (worldgen_bg_same(old_val, sim->world.world_gen_tree_bg3))
+                sim->world.world_gen_tree_bg3 = worldgen_roll_forest_bg(sim);
+        } else {
+            old_val = sim->world.world_gen_tree_bg4;
+            while (worldgen_bg_same(old_val, sim->world.world_gen_tree_bg4))
+                sim->world.world_gen_tree_bg4 = worldgen_roll_forest_bg(sim);
+        }
+    }
+
+    /* WorldGen.BackgroundsCache.UpdateCache(). BackgroundChangeFlashInfo.cs 11-39. */
+    if (!sim->ck)
+        return TR_TICK_OK;
+    {
+        tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[0], "WorldGen.BackgroundsCache");
+        tr_ck_value_t *vars, *flash;
+
+        if (!f || f->value.kind != TR_CK_KIND_OBJECT)
+            return TR_TICK_OK;
+        vars = ck_obj_field(&f->value, "_variations");
+        flash = ck_obj_field(&f->value, "_flashPower");
+        if (!vars || vars->kind != TR_CK_KIND_ARRAY || vars->n != 13
+            || !flash || flash->kind != TR_CK_KIND_ARRAY || flash->n != 13)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "bad WorldGen.BackgroundsCache BackgroundChangeFlashInfo.cs 11");
+        vals[0] = sim->world.world_gen_tree_bg1;
+        vals[1] = sim->world.world_gen_tree_bg2;
+        vals[2] = sim->world.world_gen_tree_bg3;
+        vals[3] = sim->world.world_gen_tree_bg4;
+        vals[4] = sim->world.world_gen_corrupt_bg;
+        vals[5] = sim->world.world_gen_jungle_bg;
+        vals[6] = sim->world.world_gen_snow_bg;
+        vals[7] = sim->world.world_gen_hallow_bg;
+        vals[8] = sim->world.world_gen_crimson_bg;
+        vals[9] = sim->world.world_gen_desert_bg;
+        vals[10] = sim->world.world_gen_ocean_bg;
+        vals[11] = sim->world.world_gen_mushroom_bg;
+        vals[12] = sim->world.world_gen_underworld_bg;
+        for (i = 0; i < 13; i++) {
+            int32_t prev = vars->u.seq.items[i].u.i32;
+
+            vars->u.seq.items[i].u.i32 = vals[i];
+            if (prev != vals[i] && !sim->world.game_menu)
+                flash->u.seq.items[i].u.f32 = 1.0f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* Per-call scratch, not sim state: written before every read in the same call
  * (docs/mutable-statics.tsv review, npc-combat lane). */
 static _Thread_local int s_trail_pos_only;
@@ -7483,14 +7756,17 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     sim->world.moon_type = tr_rng_next_max(&sim->main_rand, 9, 3693u);
                 } while (old == sim->world.moon_type);
             } else if (proj->type == 868) {
-                /* WorldGen.TreeTops is a class the checkpoint does not flatten,
-                 * so its _variations (which RandomizeTreeStyle rerolls against)
-                 * are unknown. TreeTopsInfo.cs 69-100. */
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented TreeTops.RandomizeTreeStyleBasedOnWorldPosition Projectile.cs 53423");
+                /* WorldGen.TreeTops.RandomizeTreeStyleBasedOnWorldPosition.
+                 * Projectile.cs 53423-53425, TreeTopsInfo.cs 69-155. */
+                rc = kill_868_randomize_tree_tops(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented RandomizeBackgroundBasedOnPlayer Projectile.cs 53426");
+                /* WorldGen.RandomizeBackgroundBasedOnPlayer.
+                 * Projectile.cs 53426-53428, WorldGen.cs 3706-3821. */
+                rc = kill_869_randomize_bg(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     } else if (proj->type == 510) {

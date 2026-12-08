@@ -160,12 +160,20 @@ int tr_npc_ai_style_082(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=82 NPC.cs 28261",
                                 (int)npc->type);
 
-    /* NPC.cs 28262-28265. (int)Math.Abs(ai[0]) - 1. */
+    /* NPC.cs 28262-28270. (int)Math.Abs(ai[0]) - 1. When ai[0] == 0 (standalone
+     * unlinked clot, so num1309 == -1), Main.npc[-1] throws IndexOutOfRangeException
+     * in C# (caught by Main.ignoreErrors at Main.cs 15338-15346); treat an
+     * out-of-range parent index as missing/inactive, matching ai_style_081.c. */
     num1309 = tr_f32_to_i32(fabsf(npc->ai[0])) - 1;
     num1310 = tr_f32_to_i32(npc->ai[1]);
-    if (num1309 < 0 || num1309 >= TR_TICK_SIM_NPC_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_082 parent index NPC.cs 28266");
+    if (num1309 < 0 || num1309 >= TR_TICK_SIM_NPC_CAP || num1309 >= sim->npc_count) {
+        npc->life = 0;
+        rc = hit_effect_type401(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+        return TR_TICK_OK;
+    }
     parent = &sim->npcs[num1309];
     /* NPC.cs 28266-28270. */
     if (!parent->active || parent->type != 396) {
