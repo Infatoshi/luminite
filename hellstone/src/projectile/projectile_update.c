@@ -9598,7 +9598,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 434 && proj->type != 565 && proj->type != 607
                    /* AI_174 pets 881-893 etc.: Main.projPet, no Kill arm
                     * (Projectile.cs 54307 skips pets). */
-                   && !tr_projectile_style174_supported_type(proj->type)) {
+                   && !tr_projectile_style174_supported_type(proj->type)
+                   /* AI_120 Stardust Guardian (623): Main.projPet[623] = true
+                    * (Main.cs 8014), no Kill arm (Projectile.cs 50708-57405;
+                    * 54307 skips pets). */
+                   && !tr_projectile_style120_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -9874,6 +9878,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style164_supported_type(proj->type)
                    && !tr_projectile_style168_supported_type(proj->type)
                    && !tr_projectile_style174_supported_type(proj->type)
+                   && !tr_projectile_style120_supported_type(proj->type)
                    && !tr_projectile_style183_supported_type(proj->type)
                    && !tr_projectile_style187_supported_type(proj->type)
                    && !tr_projectile_style190_supported_type(proj->type)
