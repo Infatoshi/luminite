@@ -769,8 +769,9 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                        int32_t hit_direction, int32_t cooldown_counter)
 {
-    /* Player.Hurt. Owner is hurt.c. Tile damage is not dodgeable. */
-    return tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, 0, NULL);
+    /* Player.ApplyTouchDamage Player.cs L23665 calls Hurt(..., cooldownCounter: 0)
+     * with default dodgeable = true (Player.cs L31425-L31438). Owner is hurt.c. */
+    return tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, 1, NULL);
 }
 
 static int apply_touch_damage(tr_tick_sim_t *sim, tr_tick_player_t *p,
