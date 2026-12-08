@@ -659,6 +659,18 @@ int tr_npc_hit_effect_more(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hd, d
         gmul(h, gn(h, cx, cy, (float)hd, 0.0f, 63, s), 0.3f);
         return h->rc;
     }
+    case 477:
+        /* Mothron. NPC.cs L68077-L68094. */
+        for (i = 0; alive ? live(h, i, dmg, 100.0) : i < 50; i++)
+            d0(h, 237, alive ? (float)hd : 2.5f * (float)hd, alive ? -1.0f : -2.5f);
+        if (alive)
+            return h->rc;
+        gv(h, 0, 0, 687, s);
+        gv(h, 0, 0, 688, s);
+        gv(h, 0, 0, 689, s);
+        gv(h, 0, 0, 690, s);
+        gv(h, 0, 0, 691, s);
+        return h->rc;
     case 478:
         /* Vampire Miner? NPC.cs 68101-68117. */
         if (alive) {
