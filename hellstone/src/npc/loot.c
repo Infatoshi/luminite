@@ -2444,7 +2444,7 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             tr_f32_to_i32(npc->position.y
                                           + (float)npc->height),
                             -12, 0, 0.0f, 0.0f, 0.0f, 0.0f,
-                            sim->world.my_player, &nslot);
+                            255, &nslot);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -2477,7 +2477,7 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     if (!loot_solid_tile(sim, num5, k)) {
                         rc = tr_npc_new(sim, num5 * 16 + 8, k * 16, 32, 0,
                                         0.0f, 0.0f, 0.0f, 0.0f,
-                                        sim->world.my_player, &nslot);
+                                        255, &nslot);
                         if (rc != TR_TICK_OK)
                             return rc;
                         break;

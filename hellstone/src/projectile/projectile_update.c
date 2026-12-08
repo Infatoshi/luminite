@@ -9248,20 +9248,23 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc2;
         }
     } else if (proj->type == 937) {
-        /* Volatile Gelatin Ball. Projectile.cs 51297-51304. */
+        /* Volatile Gelatin Ball. Projectile.cs L51297-L51303;
+         * NPC.AI_121_QueenSlime_GetDustColor (NPC.cs L33304-L33309) returns A=255. */
         int num63;
         for (num63 = 0; num63 < 12; num63++) {
             int32_t ds = 6000;
             float th = (float)num63 * 6.2831854820251465f
                 + (float)tr_rng_next_double(&sim->main_rand, 51298u) * 3.1415927410125732f;
             float m = 3.0f + (float)tr_rng_next_double(&sim->main_rand, 51298u) * 0.5f;
+            float sn = (float)sin((double)th);
+            float cs = (float)cos((double)th);
             uint8_t cr, cg, cb;
             int rc937;
 
             tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
             rc937 = tr_npc_dust_new(sim, proj->position.x - 8.0f, proj->position.y - 8.0f,
-                                 proj->width + 16, proj->height + 16, 31, -sinf(th) * m,
-                                 cosf(th) * m, 40, cr, cg, cb, 150, 1.5f, &ds);
+                                 proj->width + 16, proj->height + 16, 31, -sn * m,
+                                 cs * m, 40, cr, cg, cb, 255, 1.5f, &ds);
             if (rc937 == TR_TICK_OK)
                 rc937 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc937 != TR_TICK_OK)

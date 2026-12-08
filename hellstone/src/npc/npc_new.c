@@ -919,8 +919,22 @@ static int multiplayer_stats(tr_tick_sim_t *sim, scale_fields_t *f, int32_t num_
     default:
         break;
     }
+    if (sim->world.get_good_world) {
+        /* NPC.cs L12107-L12122. */
+        if (t == 6 && scale_any_npcs(sim, 13)) {
+            f->life_max = (int32_t)((double)f->life_max * 1.5 * (double)ba);
+            f->defense += 2;
+        }
+        if (t == 32 && scale_any_npcs(sim, 35)) {
+            f->life_max = (int32_t)((double)f->life_max * 1.5 * (double)ba);
+            f->defense += 6;
+        }
+        if (t == 24 && scale_any_npcs(sim, 113)) {
+            f->life_max = (int32_t)((double)f->life_max * 1.5 * (double)ba);
+            f->defense += 10;
+        }
+    }
     /* NPCLoader.ApplyDifficultyAndPlayerScaling is a no-op without mods. */
-    (void)sim;
     return TR_TICK_OK;
 }
 
