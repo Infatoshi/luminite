@@ -2674,12 +2674,16 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     if (sim->world.collision_up && p->grav_dir == 1.0f)
         p->jump = 0;
     if (p->water_walk || p->water_walk2) {
-        /* Player.cs:19680-19685; the fallStart test compares velocity with
-         * itself before the assignment, so it never fires. */
+        /* Player.DryCollision Player.cs:19685-19690: save velocity in
+         * vector6, replace velocity with WaterCollision, and reset fallStart
+         * when vector6 != velocity. */
+        tr_vec2_t v6 = vel;
         vel = water_collision(sim, v2(p->position.x, p->position.y), vel, p->width, p->height,
                               fall_through, p->water_walk);
         p->velocity.x = vel.x;
         p->velocity.y = vel.y;
+        if (v6.x != p->velocity.x || v6.y != p->velocity.y)
+            p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
     }
     p->position.x += p->velocity.x;
     p->position.y += p->velocity.y;

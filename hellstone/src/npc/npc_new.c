@@ -1068,8 +1068,12 @@ static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))
         return TR_TICK_OK;
-    if (mode < 0 || mode > 3
-        || (mode == 0 && sim->world.override_for_expert_mode))
+    /* ScaleStats receives Main.GameModeInfo (Main.cs 2617, NPC.cs 2582,
+     * 2652-2653, 11454) and uses NPCStrengthHelper(gameModeData, strength,
+     * Main.getGoodWorld) (NPC.cs 11690-11736, NPCStrengthHelper.cs 36-49).
+     * Main._overrideForExpertMode only affects Main.expertMode (Main.cs
+     * 2661-2674), never Main.GameModeInfo or ScaleStats. */
+    if (mode < 0 || mode > 3)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented ScaleStats mode=%d NPC.cs 11706",
                                 mode);

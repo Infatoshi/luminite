@@ -68,6 +68,7 @@ static int item_type_ok(int32_t type)
         rc = tr_light_add(sim, (int32_t)LV_CX / 16, (int32_t)LV_CY / 16, lr_, lg_, lb_); if (rc != TR_TICK_OK) return rc; } while (0)
 #define LV_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
 static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
+static int boss_bag_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
 static int pixie_dust_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
 #include "item_visual.inc"
 
@@ -397,6 +398,38 @@ static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
         if ((rc = tr_npc_dust_set_f32(sim, dslot, "fadeIn", 1.1f)) != TR_TICK_OK) return rc;
         if ((rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1)) != TR_TICK_OK) return rc;
         return tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+    }
+}
+
+/* Boss Bag dropped-item sparkle dust. Item.cs 50385-50392. */
+static int boss_bag_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    float nf, ang, ex, ey, k, px, py, vy;
+
+    if (it->time_since_item_spawned % 12 != 0)
+        return TR_TICK_OK;
+    nf = (float)tr_rng_next_double(&sim->main_rand, 50386u);
+    ang = 0.0f + 6.28318548f * nf; /* NextVector2Unit, Utils.cs 762 */
+    ex = (float)cos((double)ang) * ((float)it->width * 0.6f);
+    ey = (float)sin((double)ang) * ((float)it->height * 0.6f);
+    k = 0.3f + (float)tr_rng_next_double(&sim->main_rand, 50386u) * 0.5f;
+    px = (it->position.x + (float)(it->width / 2)) + ex * k;
+    py = ((it->position.y + (float)(it->height / 2)) + (float)it->height * -0.1f) + ey * k;
+    vy = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 50386u)) * 0.3f - 1.5f;
+    /* Dust.NewDustPerfect(pos, 279, vel, 127) Dust.cs 98-105; then scale,
+     * fadeIn, noGravity, noLight, alpha (Item.cs 50387-50391). */
+    {
+        int32_t dslot = 6000;
+        int rc = tr_npc_dust_new(sim, px, py, 0, 0, 279, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                 &dslot);
+        if (rc != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "position", px, py)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "scale", 0.5f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "fadeIn", 1.1f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1)) != TR_TICK_OK) return rc;
+        return tr_npc_dust_set_i32(sim, dslot, "alpha", 0);
     }
 }
 
@@ -1790,9 +1823,20 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
         if (it->lava_wet) {
+            int voodoo_burn = (it->type == 267 && sim->world.net_mode != 1);
+
             rc = tr_item_check_lava_death(sim, i);
             if (rc != TR_TICK_OK)
                 return rc;
+            /* C# Item.UpdateItem runs on the old Item reference `this` after
+             * CheckLavaDeath sets `this.active = false; this.type = 0`
+             * (Item.cs 49559-49561). If a Guide/town-NPC kill spawned a new
+             * Item into Main.item[i] (Item.cs 49569-49604), `this` is detached
+             * from Main.item[i] with type=0, so the rest of UpdateItem
+             * (Item.cs 49443-49473) neither mutates the new Main.item[i] nor
+             * produces any side effects. */
+            if (voodoo_burn && it->active)
+                return TR_TICK_OK;
         }
         rc = despawn_if(sim, i);
         if (rc != TR_TICK_OK)

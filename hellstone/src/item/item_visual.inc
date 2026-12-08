@@ -335,9 +335,10 @@ static int item_visual_effects(tr_tick_sim_t *sim, tr_tick_item_t *it)
         }
         else if (tr_item_sets_boss_bag(it->type)) {
             LV_ADD(LV_I_WIDTH, LV_J_HALF, 0.4f, 0.4f, 0.4f);
-            if (it->time_since_item_spawned % 12 == 0) {
-                LV_UNIMP("item visual dust Item.cs:50386");
-            }
+            /* Item.cs 50385-50392: boss bag sparkle dust. */
+            rc = boss_bag_visual(sim, it);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     return rc;
 }
