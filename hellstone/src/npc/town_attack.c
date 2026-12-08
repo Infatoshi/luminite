@@ -1776,6 +1776,7 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
             int32_t hy;
             float defense;
             float damage;
+            float kb;
             tr_npc_hit_info_t hit;
             int32_t dealt = 0;
             if (!nPC2->active)
@@ -1794,24 +1795,49 @@ static int attack_state_15(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num2,
                 continue;
             if (!nPC2->no_tile_collide && !can_hit_rects(sim, npc, nPC2))
                 continue;
-            /* StrikeNPCNoInteraction. NPC.cs 41735 / 65569.
-             * GetIncomingStrikeModifiers ignoreArmorDebuffs, no variation. */
-            defense = (float)nPC2->defense;
-            if (defense < 0.0f)
-                defense = 0.0f;
-            damage = (float)num75 - defense * 0.5f;
-            if (damage < 1.0f)
-                damage = 1.0f;
-            damage *= nPC2->taken_damage_multiplier;
+            /* StrikeNPCNoInteraction -> CalculateStrikeFromLegacyValues ->
+             * GetIncomingStrikeModifiers(ignoreArmorDebuffs: true) -> ToHitInfo.
+             * NPC.cs 41735, 65579-65652; NPC.TML.Hit.cs 202-252;
+             * ModLoader/StatModifier.cs 121-122. */
             memset(&hit, 0, sizeof(hit));
-            hit.source_damage = num75;
-            hit.damage = tr_f32_to_i32(damage);
-            if (hit.damage < 1)
-                hit.damage = 1;
-            hit.crit = 0;
-            hit.knockback = num76;
-            hit.hit_direction = npc->sprite_direction;
-            hit.instant_kill = 0;
+            if (num75 == 9999) {
+                hit.crit = 0;
+                hit.knockback = num76;
+                hit.hit_direction = npc->sprite_direction;
+                hit.instant_kill = 1;
+            } else {
+                hit.source_damage = num75 < 1 ? 1 : num75;
+                if (nPC2->defense >= 9999) {
+                    /* NPC.SuperArmor (NPC.TML.cs 56, NPC.TML.Hit.cs 205-211). */
+                    hit.damage = 1;
+                } else {
+                    damage = (float)num75;
+                    defense = 0.0f;
+                    if (nPC2->defense >= 0)
+                        defense = (float)nPC2->defense;
+                    else
+                        damage += (float)(-nPC2->defense);
+                    damage -= defense * 0.5f;
+                    if (damage < 1.0f)
+                        damage = 1.0f;
+                    damage *= nPC2->taken_damage_multiplier;
+                    hit.damage = tr_f32_to_i32(damage);
+                    if (hit.damage < 1)
+                        hit.damage = 1;
+                }
+                if (nPC2->knock_back_resist == 0.0f) {
+                    kb = 0.0f;
+                } else {
+                    kb = num76 * (1.0f + (nPC2->on_fire2 ? 0.1f : 0.0f))
+                        * nPC2->knock_back_resist;
+                    if (kb != kb || kb < 0.0f)
+                        kb = 0.0f;
+                }
+                hit.crit = 0;
+                hit.knockback = kb;
+                hit.hit_direction = npc->sprite_direction;
+                hit.instant_kill = 0;
+            }
             rc = tr_npc_strike_npc_hit(sim, num79, &hit, 0, 1, &dealt);
             if (rc != TR_TICK_OK)
                 return rc;
