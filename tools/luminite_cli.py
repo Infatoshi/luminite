@@ -201,16 +201,15 @@ def cmd_setup(args):
         if rc != 0:
             return rc
 
-    # Build optional profiler / interactive player binaries when present
-    for target in ("luminite_profile", "luminite_play"):
-        if _make_target_exists(hs_dir, target):
-            rc = _run(["make", jobs, "-C", hs_dir, *town_args, target])
-            if rc != 0:
-                return rc
-        elif _make_target_exists(hs_dir, f"../out/hellstone/{target}"):
-            rc = _run(["make", jobs, "-C", hs_dir, *town_args, f"../out/hellstone/{target}"])
-            if rc != 0:
-                return rc
+    # Build profiler and interactive player binaries when present
+    prof_play_sh = os.path.join(REPO_ROOT, "scripts", "build_profiler_play.sh")
+    if os.path.isfile(prof_play_sh):
+        env_pp = os.environ.copy()
+        if os.path.isfile(out_town):
+            env_pp["TOWN_NAMES_JSON"] = out_town
+        rc = _run(["bash", prof_play_sh], env=env_pp)
+        if rc != 0:
+            return rc
 
     # Build native C/CUDA trainer inside train/
     trainer_sh = os.path.join(REPO_ROOT, "train", "build_trainer.sh")
@@ -232,9 +231,22 @@ def cmd_gate(args):
         mode = "custom"
 
     if mode in ("quick", "all"):
-        rc = _run(["make", jobs, *town_args, "test"])
-        if rc != 0:
-            return rc
+        tick_dir = os.path.join(REPO_ROOT, "out", "cs", "tick")
+        if os.path.islink(tick_dir):
+            # When out/cs/tick is symlinked to a read-only archive mount, run native tests
+            # + golden replay directly without testdata.sh rewriting the mounted store.
+            rc = _run(["make", jobs, "-C", os.path.join(REPO_ROOT, "hellstone"), *town_args, "test"])
+            if rc != 0:
+                return rc
+            golden_sh = os.path.join(REPO_ROOT, "verify", "test-golden.sh")
+            if os.path.isfile(golden_sh):
+                rc = _run(["bash", golden_sh])
+                if rc != 0:
+                    return rc
+        else:
+            rc = _run(["make", jobs, *town_args, "test"])
+            if rc != 0:
+                return rc
         if mode == "quick":
             return 0
 
@@ -260,30 +272,46 @@ def cmd_gate(args):
     return _run(["bash", sweep_sh, REPO_ROOT, out_table], env=env)
 
 
+def _default_scenario():
+    for cand in (
+        os.path.join(REPO_ROOT, "out", "golden", "golden", "scen", "base-v2", "scenario"),
+        resolve_data_path("out/golden/golden/scen/base-v2/scenario", repo_root=REPO_ROOT),
+    ):
+        if cand and os.path.exists(cand):
+            return cand
+    return ""
+
+
 def cmd_profile(args, extra):
     bin_path = os.path.join(REPO_ROOT, "out", "hellstone", "luminite_profile")
     if not os.access(bin_path, os.X_OK):
-        hs_dir = os.path.join(REPO_ROOT, "hellstone")
-        town_args = _make_town_args()
-        for tgt in ("luminite_profile", "../out/hellstone/luminite_profile"):
-            if _make_target_exists(hs_dir, tgt):
-                rc = _run(["make", f"-j{_nproc()}", "-C", hs_dir, *town_args, tgt])
-                if rc != 0:
-                    return rc
-                break
+        prof_sh = os.path.join(REPO_ROOT, "scripts", "build_profiler_play.sh")
+        if os.path.isfile(prof_sh):
+            env_pp = os.environ.copy()
+            town_p = _find_town_json()
+            if town_p:
+                env_pp["TOWN_NAMES_JSON"] = town_p
+            rc = _run(["bash", prof_sh], env=env_pp)
+            if rc != 0:
+                return rc
     if not os.access(bin_path, os.X_OK):
         print(
-            f"Error: {bin_path} not built. Run `out/bin/luminite setup` or build the profiler binary in hellstone/.",
+            f"Error: {bin_path} not built. Run `out/bin/luminite setup` or `bash scripts/build_profiler_play.sh`.",
             file=sys.stderr,
         )
         return 1
     cmd = [bin_path]
+    has_scen = any(x == "--scenario" or x.startswith("--scenario=") for x in extra)
+    if not has_scen:
+        default_scen = _default_scenario()
+        if default_scen:
+            cmd += ["--scenario", default_scen]
     if args.envs is not None:
-        cmd += ["--envs", str(args.envs)]
+        cmd += ["--threads", str(args.envs)]
     if args.client is not None:
         cmd += ["--client", str(args.client)]
     if args.steps is not None:
-        cmd += ["--steps", str(args.steps)]
+        cmd += ["--ticks", str(args.steps)]
     cmd += extra
     return _run(cmd)
 
@@ -619,23 +647,34 @@ def cmd_render(args):
 def cmd_play(args, extra):
     bin_path = os.path.join(REPO_ROOT, "out", "hellstone", "luminite_play")
     if not os.access(bin_path, os.X_OK):
-        hs_dir = os.path.join(REPO_ROOT, "hellstone")
-        town_args = _make_town_args()
-        for tgt in ("luminite_play", "../out/hellstone/luminite_play"):
-            if _make_target_exists(hs_dir, tgt):
-                rc = _run(["make", f"-j{_nproc()}", "-C", hs_dir, *town_args, tgt])
-                if rc != 0:
-                    return rc
-                break
+        play_sh = os.path.join(REPO_ROOT, "scripts", "build_play.sh")
+        if os.path.isfile(play_sh):
+            env_pp = os.environ.copy()
+            town_p = _find_town_json()
+            if town_p:
+                env_pp["TOWN_NAMES_JSON"] = town_p
+            rc = _run(["bash", play_sh], env=env_pp)
+            if rc != 0:
+                return rc
     if not os.access(bin_path, os.X_OK):
         print(
-            f"Error: {bin_path} not built. Run `out/bin/luminite setup` or build luminite_play in hellstone/.",
+            f"Error: {bin_path} not built. Run `out/bin/luminite setup` or `bash scripts/build_play.sh`.",
             file=sys.stderr,
         )
         return 1
     cmd = [bin_path]
+    has_scen = bool(args.scenario) or any(x == "--scenario" or x.startswith("--scenario=") for x in extra)
     if args.scenario:
         cmd += ["--scenario", resolve_data_path(args.scenario, repo_root=REPO_ROOT)]
+    elif not has_scen:
+        default_scen = _default_scenario()
+        if default_scen:
+            cmd += ["--scenario", default_scen]
+    has_atlas = any(x == "--atlas" or x.startswith("--atlas=") for x in extra)
+    if not has_atlas:
+        atlas = _find_atlas()
+        if atlas:
+            cmd += ["--atlas", atlas]
     if args.seed is not None:
         cmd += ["--seed", str(args.seed)]
     cmd += extra

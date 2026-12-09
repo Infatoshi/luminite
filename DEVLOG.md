@@ -815,3 +815,30 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
 
 
 
+
+## 2026-12-09 (Afternoon) — Unified Repo & CLI, Renderer Polish, Tick Profiler, SDL2 Playable Client, and Post-Ready Media Kit
+
+Audited `luminite` against `cs`, `mkw/nsmbw` (`blueshell`/`starcoin`), and `netherite` standards and shipped every gap end-to-end on `revamp`:
+
+- **Crutch removal & 5-bar Anvil station cue (`30afe155`):** Reverted the Wave 6/6 `wb_crafts > 2` shaping penalty in `hellstone/src/tick/prog_env.c`, kept all 17 bit-exact parity fixes plus `8f8fc3ec` Lead/Tungsten/Platinum pickaxe & recipe IDs, and added training-only `+1.00f` Anvil-station placement shaping when holding `>= 5` iron/lead bars near a placed Work Bench (`ug_bench_flags & 8u`).
+- **Self-contained native C/CUDA trainer & unified CLI (`4377cd69`, `tools/luminite_cli.py`):**
+  - Migrated the native C/CUDA trainer (`train/src/*.cu`, `train/env/`, `train/scripts/`, `train/build_trainer.sh`, `train/config_bridge.py`) directly into `~/dev/luminite/train/` with a clean standalone `uv` Python 3.12 `.venv` — zero external `puffer6-*` or `raylib` dependencies.
+  - Added YAML run configs (`configs/prog_t0.yaml`, `configs/prog_t0_anvil.yaml`, `configs/boss_eoc.yaml`, `configs/boss_gauntlet.yaml`), unified `out/bin/luminite` (`setup`, `gate`, `profile`, `train`, `eval`, `bc`, `render`, `play`), and legal Steam asset extraction guide (`docs/SETUP.md`).
+  - Verified `out/bin/luminite gate --quick` (`0 FAIL`, 47 s) and live `out/bin/luminite eval` on GPU 1.
+- **Renderer, mosaic, asset setup, and automated render checks (`7dd5bd92`):**
+  - Fixed `hellstone/tools/luminite_atlas.h` (`la_blit_rot` `rot == 0` post-flip origin + vertical flip) and `hellstone/tools/terraria_render.c` (C#-accurate `useStyle == 5/1/3` weapon pivot/orientation fixing the detached Minishark aiming left, azure daytime sky gradient + starry night sky + parallax mountains/forest anchored to the surface horizon with zero underground sky leak).
+  - Fixed `scripts/make_mosaic.py` with a dedicated 56 px dark top header bar (zero overlap with boss bars or hotbars).
+  - Added `scripts/setup_assets.py` (unpacked 15,123 readable PNG sprites + 863 WAV SFX into gitignored `assets/`, `out/Town.json`, and 11,619-entry `out/sprites.atlas`) and `scripts/check_render.py`.
+- **Zero-overhead subsystem profiler & interactive SDL2 playable client (`d8505cc2` + sky polish):**
+  - Added compile-gated tick subsystem profiler (`out/hellstone/luminite_profile`, `out/bin/luminite profile`): on `tetra` (`base-v2`, `client=1`, 200 ticks): 1T `201.43 us/tick` (`4,962 ticks/s`, `liquid_update` 33.9%, `client_frame` 30.6%, `world_tile_update` 23.7%, `player_update` 6.7%); 8T `29,044 ticks/s` (`7,261 step/s`). On `client=0`: 1T `91.43 us/tick`, 32T `109,604 ticks/s`.
+  - Added live playable SDL2 C Terraria client (`out/hellstone/luminite_play`, `out/bin/luminite play`) with full azure/night parallax sky, sprites, lighting, WASD/mouse controls, quick-craft, and F3 parity HUD (`Main.rand` draws + live phase timings). Verified headless on Linux `tetra` (`219.71 us/tick`, `4,536 FPS`, `atlas=loaded`, `rand_draws=15575`) and compiled natively on Apple Silicon macOS (`Mach-O 64-bit arm64`).
+- **Live GPU 3 training run (`prog_v17_anvil_rl12m`, zero-divergence `30afe155` engine):**
+  - Launched 12M-step OOM-safe RL (`--num-envs 32 --buffers 2`, `lr=8e-5`, `critic_warmup=25`, `ref_kl=0.12->0.06`, `goexplore_p=0.25->0.00` over 5M) from `soup_v16_bc40_bc60.bin` into `/data/luminite_runs/prog_v17_anvil_rl12m`.
+  - Verified mid-run checkpoints on 64-ep `client=1 4.5k` unseen holdout via `out/bin/luminite eval configs/prog_t0_anvil.yaml ... --gpu 1`:
+    - `eval_2M.bin`: `9.453` MS, `9.861 +/- 4.891` ret, `17.2%` Furnace, `10.9%` Place Furnace, `9.4%` Bar (`7,881 SPS`, `33.0 s`).
+    - `eval_4M.bin`: `9.156` MS, `8.318 +/- 3.920` ret, `0.0000` errors (`7,828 SPS`, `34.0 s`); recorded bit-exact seeded 14-milestone trace `eval4M_c1_best.json` (`seed=1173420281`, `s10003`, `return=21.230`, `place_furnace` + `metal_bar`, `step_errors=0`).
+    - `eval_6M.bin`: `8.797` MS, `7.781 +/- 4.435` ret, `0.0000` errors (`7,583 SPS`, `33.2 s`).
+  - Notes: `prog_v17` remained below the `soup_bc40_2m_bc80_6m.bin` `10.219 +/- 0.125` MS champion across 2M–6M because `soup_v16_bc40_bc60.bin` (`v16` BC with `wb_crafts > 2` traces) still carries lower underground depth than `v15/bc40_h512.bin`.
+- **Post-ready 1080p60 + real SFX media kit & README refresh:**
+  - Re-rendered `out/launch_demos/hero_eoc_split_mosaic_8v8_1080p60.mp4` (16 cells, 0/8 blind vs 8/8 unseen kills, 56 px header, zero overlap), `out/launch_demos/hero_eoc_night_1080p60.mp4` (771 SFX cues), and `out/launch_demos/hero_t0_unseen_progression_1080p60.mp4` (295 SFX cues, seeded 14-MS `eval4M_c1_best.json`), plus `docs/demo.gif` (7.5 MB), `docs/demo.png`, and `docs/play_hud.png`.
+  - Visually inspected all keyframes and passed `scripts/check_render.py` (`spikes=0`, `PASS`). Rewrote `README.md` with embedded media, zero-divergence table, unified CLI quickstart, and verified profiler/RL tables.
