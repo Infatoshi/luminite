@@ -772,6 +772,40 @@ All 9 videos verified at 1920x1080 60 fps with SHA-256 hashes, audio RMS/peak ch
   - **Clean negative falsification (`prog_v16_rl_16m`):** RL initialized from `v16/bc60_h512` regressed across all 8 checkpoints (`9.614 +/- 0.163` MS BC -> `8.680 +/- 0.023` MS on `eval_8M`, `eval_2M..16M` `9.46 -> 7.95` MS on 32-ep `c1 4.5k`). Two coupled causes: (1) `v16/bc60` had 2.25x the BC frame-epochs of `v15/bc40` (`342M` vs `152M`, loss `0.1157` vs `0.1657`), leaving sharper BC logits that lost exploration headroom under `ref_kl=0.12->0.06`, and (2) `81f39729`'s `-0.50` `wb_crafts > 2` penalty depressed `m_place_wb` (`91.7% -> 82.0%`) and `m_stone20` (`67.5% -> 41.4%`) without preventing late-episode `craft=1` drift on 3 decoded `v16_rl8M` `c1 4.5k` traces (`s10002` 10 MS, `s10004` `crafts={1:10}, wood=0`, `s10006` `crafts={1:7}, wood=0, wb=3`).
   - **Clear next levers pending Elliot's go:** (1) revert `wb_crafts > 2` penalty (`81f39729`) or initialize RL from lower-epoch higher-entropy BC (`v16/bc40` or `soup_v16_bc40_bc60`, `loss ~0.16-0.18`); (2) fix the flagged `prog_env.c` Lead/Tungsten/Platinum Pickaxe IDs (`3499/3493/3487 -> 3497/3491/3485`); (3) add explicit underground Anvil-station cue/shaping when `iron_bars >= 5` and `wb_placed` is absent (the exact link blocking `v16/bc60` `s10006` with `bar=7, wb=1, wood=15`).
 
+## 2026-12-07/09 — Parallel Parity Subagent Cluster: 2,145/2,145 Oracle Runs Clean, 43/43 Custom Hand-Coded Adversarial Scenarios Bit-Exact, and 0/9,936 Unimplemented ID Probes
+
+### Live C# Oracle Setup & Parallel Subagent Sprint (`8d40d978..7528c13d`, 17 commits)
+- Restored live Terraria 1.4.4.9 C# oracle execution on `tetra` (user-space `.NET 8.0.428` at `~/.dotnet`, `restic mount` of `/data/luminite/pack`, writable `/data/luminite_parity/oracle-tree` + `/data/luminite_parity/cs-work` + `/data/luminite_parity/port-snap`, symlinked `/data/games/Terraria/terraria/Content`).
+- Built and recorded 3 escalating rounds of brand-new custom hand-coded adversarial full-mode scenarios live on the C# oracle (`18` Round 1 in `/data/luminite_parity/custom`, `15` Round 2 in `/data/luminite_parity/custom_r2`, `10` Round 3 in `/data/luminite_parity/custom_r3` = `43` total scenarios) plus ran the 9,936-probe Terraria-wide `gap-probe.py` scan (`npc,item,projectile,buff,tile,wall,rclick,fight`) and full 2,102-run whole-cache sweep.
+- Dispatched parallel `parity-porter` subagents on isolated git worktrees (`/data/luminite_parity/lanes/*`) and reviewed/merged 17 verified parity commits onto `revamp`:
+  1. `8d40d978`: growable per-frame lights buffer (`TR_LIGHT_POOL_PER_FRAME = 56`, `LightingEngine._perFrameLights`), clearing all 19 `>4096 lights` oracle failures (`fk-moonlord`, `fdd2-*`, `gpe-*`, `wire-mech-b`, `LIGHT equal 12,477,390 bytes` on `lt-fireworks-3546`).
+  2. `8f8fc3ec`: `prog_env.c` full C# `ItemID.cs`/`Recipe.cs` audit fixing Lead/Tungsten/Platinum pickaxe IDs (`3497/3491/3485`), Iron Bow (`99`, removing `3522` Solar Hamaxe), `WoodGreaves` (`729`) + vanity armor checks, Eater of Worlds final-segment-only boss credit + Deerclops (`668`), and `pg_recipe_key` completeness.
+  3. `d8fabccd`: `Player.ApplyTouchDamage` passes `dodgeable = 1` (`Player.cs:23665`), fixing `blackBelt`/`NinjaDodge` on spikes.
+  4. `807a7cf5`: `can_hit_with_melee_weapon` measures `ownerHitCheckDistance` from projectile `Center` instead of player `Center` (`Projectile.cs:10146-10155`).
+  5. `c58288d0`: Mothron (`477`) `VanillaHitEffect` dust + gores (`NPC.cs:68077-68094`).
+  6. `5275280f`: Nebula Armor magic on-hit booster drops (`3453/3454/3455`, `Projectile.cs:11269-11277`).
+  7. `9a79770b`: schema-skipped `Item.attackSpeedOnlyAffectsWeaponAnimation` fresh-item tracking (`Item.TML.cs:81,300-309`), `Item.SetDefaults` `playerIndexTheItemIsReservedFor` (`Item.cs:48332-48335`), and Bone Lee (`287`) skeleton `HitEffect` (`NPC.cs:72045-72154`).
+  8. `37089618`: `NPC.ScaleStats` `overrideForExpertMode` (`NPC.cs:11690-11736`), `BossBag` sparkle dust (`Item.cs:50383-50393`), Guide Voodoo Doll lava reference-detachment semantics (`Item.cs:49440-49473`), and `dry_collision` `fallStart` update (`Player.cs:19685-19690`).
+  9. `fe4fa0d2`: audited all 100 type-specific `Projectile.StatusNPC` branches (removing duplicate `664/666/668` rolls), `NPC.AI_082` out-of-bounds parent despawn (`NPC.cs:28262-28270`), and Tree Globe (`4765`/`868`) + World Globe (`4766`/`869`) `TreeTopsInfo`/`WorldGen` background randomization — reducing `gap-probe` unimplemented sites from `41` to `0` out of `9,936` probes.
+  10. `531dbcc0`: Bone Glove + Brain of Confusion equips/dodges/crossbone spawns, Solar Flare on-hurt explosion (`proj 608`), Spore Sac (`567`/`568`) duplicate poison roll removal + `AI_105` homing, Volatile Gelatin (`937`) `AI_001` gravity/rotation, and 100-slot `Main.combatText` lifetime pool (`CombatText.cs:42-177`).
+  11. `3e0dd768`: Town NPC `AI_007` melee swing `knockBackResist`, `on_fire2`, `SuperArmor`, and negative-defense strike modifiers (`NPC.cs:65579-65652`).
+  12. `8ae3f82e`: Stardust Guardian (`623`) `Main.projPet[623]` Kill handling (`Projectile.cs:54307`).
+  13. `39c2796a`: Volatile Gelatin (`937`) kill dust alpha/double-precision rotation, `For the Worthy` (`Main.getGoodWorld`) boss minion scaling (`NPC.cs:12107-12122`), and FTW boss death spawn `Target = 255`.
+  14. `0a4fa3d1`: Luminite Arrow (`639`/`640`) gravity, trail dust, IEEE-754 sign, rotation, and crit/armor-pen inheritance, Luminite Bullet (`638`) `Kill` ordering, and `Main.projectileUpdateLoopIndex` (`Main.cs:15385,15399`).
+  15. `3c63f401`: full `TileLoader`/`WallLoader` biome conversion fallback tables (`worldgen_convert.c`) and `ExplodeTiles` falling-tile path (`explosion.c`).
+  16. `215deb38`: Plantera (`AI_051`) expert hook tentacles and tentacle regrow (`NPC.cs:22816-22837`).
+  17. `7528c13d`: `ParticleOrchestrator.Spawn_BlackLightningSmall`/`Hit` + `Main.UpdateParticleSystems` and `Projectile.UpdateEnchantmentVisuals` for `aiStyle 190/191`.
+
+### Integrated Verification Receipts on `revamp` HEAD (`7528c13d`)
+
+| Verification Gate | Result | Details |
+|---|---:|---|
+| Whole-cache oracle sweep (`run-sweep.sh`, `SNAPBASE=/data/luminite_parity/port-snap`) | **2,145 / 2,145 clean** | `0 FAIL`, `0 stale`, `0 unimpl`, `0 incomplete` in 713s (`JOBS=16`); includes all 2,102 original runs (up to 2,592,000-tick `wl-hm-30day-ck` and 54,000-tick `v3-full-day-54000` light-log) + all 43 custom scenarios |
+| Custom hand-coded adversarial suite (Rounds 1 + 2 + 3 vs live C# 1.4.4.9 oracle) | **43 / 43 PASS** | `0 FAIL`, `0 UNIMPLEMENTED`, 0 state/RNG/digest diffs across all 43 scenarios |
+| Bulk Terraria ID `gap-probe.py` (`npc,item,projectile,buff,tile,wall,rclick,fight`) | **9,936 / 9,936 clean** | `0 UNIMPLEMENTED` (`41 -> 0` re-verified on `7528c13d`) |
+| Full `make -j16 test` (clean detached worktree at `7528c13d`) | **482 PASS / 0 FAIL** | Unit/style/sim tests, 3/3 golden 1024-tick replays, `worldgen_scen`, 3/3 progression funnels, `test_prog_actions` |
+
+
 
 
 
