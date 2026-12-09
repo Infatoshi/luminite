@@ -187,6 +187,8 @@ typedef struct {
 #define TR_TICK_LIQUID_BUFFER_CAP TR_WG_LIQUID_BUFFER_CAP
 #endif
 
+struct tr_tick_profile;
+
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
     tr_tick_world_t world;
@@ -650,6 +652,10 @@ typedef struct tr_tick_sim {
      * pools from this arena instead, so a sim, its checkpoint and its pools
      * share one memory image (tests/tick_mt_bench.c clones such images). */
     tr_ck_arena_t *pool_arena;
+    /* NULL (the default): runtime subsystem profiler disabled (single
+     * predicted not-taken branch, zero overhead). Set to accumulate
+     * CLOCK_MONOTONIC nanosecond totals per tick phase (tick_profile.h). */
+    struct tr_tick_profile *profile;
     /* Large arrays, last. The GPU env on branch gpu (FP_SIM_SHARED) kept
      * everything up to the end of players[0] per env and mapped the 2 MB
      * pieces after it to one copy shared by all envs: the empty player

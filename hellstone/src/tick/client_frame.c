@@ -9,6 +9,7 @@
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tick_driver.h"
+#include "terraria/tick_profile.h"
 #include "terraria/tick_sim.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/world.h"
@@ -1693,15 +1694,13 @@ static int update_camera(tr_tick_sim_t *sim)
 
 /* The frame between two world updates ---------------------------------------- */
 
-int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
+static int client_frame_before_tick_inner(tr_tick_sim_t *sim, int32_t tick)
 {
     tr_tick_world_t *g = &sim->world;
     tr_tick_player_t *p;
     int rc;
     (void)tick;
 
-    if (!sim->client.on)
-        return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
     /* Strip 0091: the mouse-interface handoff, Main.cs:53436-53439. */
@@ -1885,12 +1884,42 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     g->time_for_visual_effects += 1.0;
     if (g->time_for_visual_effects >= 216000.0)
         g->time_for_visual_effects = 0.0;
-    rc = tr_client_frame_world_steps(sim);
+    if (sim->profile) {
+        uint64_t prof_ws_t0 = tr_tick_profile_now_ns();
+        rc = tr_client_frame_world_steps(sim);
+        sim->profile->time_weather_ns += tr_tick_profile_now_ns() - prof_ws_t0;
+    } else {
+        rc = tr_client_frame_world_steps(sim);
+    }
     if (rc != TR_TICK_OK)
         return rc;
     /* UnpausedUpdateSeed (Main.cs:14834) is outside the schema and drives
      * presentation only. */
     return TR_TICK_OK;
+}
+
+int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
+{
+    int rc;
+    tr_tick_profile_t *prof;
+    uint64_t prof_t0 = 0;
+    uint64_t prof_tw_before = 0;
+
+    if (!sim || !sim->client.on)
+        return TR_TICK_OK;
+    prof = sim->profile;
+    if (prof) {
+        prof_tw_before = prof->time_weather_ns;
+        prof_t0 = tr_tick_profile_now_ns();
+    }
+    rc = client_frame_before_tick_inner(sim, tick);
+    if (prof) {
+        uint64_t prof_dt = tr_tick_profile_now_ns() - prof_t0;
+        uint64_t prof_tw_dt = prof->time_weather_ns - prof_tw_before;
+        prof->client_frame_ns += (prof_dt > prof_tw_dt) ? (prof_dt - prof_tw_dt) : 0;
+        prof->total_ns += prof_dt;
+    }
+    return rc;
 }
 
 void tr_client_frame_after_action(tr_tick_sim_t *sim, int mouse_left_trigger,

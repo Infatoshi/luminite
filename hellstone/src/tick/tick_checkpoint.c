@@ -1,5 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE /* madvise, MADV_HUGEPAGE */
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE /* st_mtimespec */
+#endif
 
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_profile.h"
@@ -18,6 +21,12 @@
 #include <time.h>
 #include <unistd.h>
 #include <zstd.h>
+
+#ifdef __APPLE__
+#define TR_CK_MTIM(st) ((st).st_mtimespec)
+#else
+#define TR_CK_MTIM(st) ((st).st_mtim)
+#endif
 
 enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
@@ -256,9 +265,14 @@ int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
  * same either way. */
 static void buf_huge(const void *p, size_t n)
 {
+#ifdef MADV_HUGEPAGE
     uintptr_t a = ((uintptr_t)p + 0x1fffff) & ~(uintptr_t)0x1fffff;
     uintptr_t e = ((uintptr_t)p + n) & ~(uintptr_t)0x1fffff;
     if (e > a) (void)madvise((void *)a, e - a, MADV_HUGEPAGE);
+#else
+    (void)p;
+    (void)n;
+#endif
 }
 
 static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
@@ -341,7 +355,7 @@ static void verify_stamp_line(const char *path, const struct stat *st, const uin
     for (i = 0; i < TR_CK_DIGEST_LEN; i++)
         snprintf(hex + 2 * i, 3, "%02x", digest[i]);
     snprintf(line, cap, "%lld %lld.%09ld %llu %s %s\n", (long long)st->st_size,
-             (long long)st->st_mtim.tv_sec, (long)st->st_mtim.tv_nsec,
+             (long long)TR_CK_MTIM(*st).tv_sec, (long)TR_CK_MTIM(*st).tv_nsec,
              (unsigned long long)st->st_ino, hex, path);
 }
 
@@ -419,8 +433,8 @@ static int chunk_stamp_path(const char *path, char *out, size_t cap)
         h *= 1099511628211ull;
     }
     return snprintf(out, cap, "%s/%016llx-%lld.%09ld-%llu", dir,
-                    (unsigned long long)h, (long long)est.st_mtim.tv_sec,
-                    (long)est.st_mtim.tv_nsec, (unsigned long long)est.st_size)
+                    (unsigned long long)h, (long long)TR_CK_MTIM(est).tv_sec,
+                    (long)TR_CK_MTIM(est).tv_nsec, (unsigned long long)est.st_size)
            < (int)cap ? 0 : -1;
 }
 
@@ -592,7 +606,7 @@ static void colcache_evict(const char *keep)
         if (snprintf(path, sizeof(path), "%s/%s", dir, list[i]->d_name) < (int)sizeof(path)
             && stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
             ents[i].name = list[i]->d_name;
-            ents[i].mtime = (long long)st.st_mtim.tv_sec;
+            ents[i].mtime = (long long)TR_CK_MTIM(st).tv_sec;
             ents[i].size = (long long)st.st_size;
             total += ents[i].size;
         }

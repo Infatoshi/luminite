@@ -1,6 +1,8 @@
 /* Exact port of WorldGen.UpdateWorld / UpdateWorld_Inner.
  * Census: phases.json name=world, Main.cs:15467, WorldGen.cs:52974-53127. */
 
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
+
 #include "world_update_priv.h"
 
 #include "terraria/tick_worldgen.h"
@@ -16,6 +18,15 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <time.h>
+
+static uint64_t wu_prof_now_ns(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
 
 /* Dict slots for TELogicSensor.playerBox and TETrainingDummy.playerBox,
  * refilled at every UpdateStart. The checkpoint dicts point into these after
@@ -890,7 +901,13 @@ static int update_world_inner(tr_tick_sim_t *sim)
         tprof_begin(TPROF_LIQUID);
         /* Oracle arena.liquid = 0: the call is skipped, skipCount still
          * resets (sim->arena_liquid_off, tick_tape / tick_env). */
-        rc = sim->arena_liquid_off ? TR_TICK_OK : tr_liquid_update_liquid(sim);
+        if (sim->profile) {
+            uint64_t prof_liq_t0 = wu_prof_now_ns();
+            rc = sim->arena_liquid_off ? TR_TICK_OK : tr_liquid_update_liquid(sim);
+            sim->profile->liquid_update_ns += wu_prof_now_ns() - prof_liq_t0;
+        } else {
+            rc = sim->arena_liquid_off ? TR_TICK_OK : tr_liquid_update_liquid(sim);
+        }
         tprof_end(TPROF_LIQUID);
         if (rc != TR_TICK_OK) return rc;
         if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, 0) != 0)

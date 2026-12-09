@@ -1,6 +1,8 @@
 /* Full Main.DoUpdateInWorld and the action-tape apply.
  * Oracle: Main.cs 15222-15528, LuminiteTickTape.cs ApplyAction. */
 
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
+
 #include "terraria/tick_worldgen.h"
 #include "terraria/tick_driver.h"
 #include "terraria/world/ambient_wind.h"
@@ -18,6 +20,15 @@
 #include "terraria/tick_profile.h"
 
 #include <string.h>
+#include <time.h>
+
+uint64_t tr_tick_profile_now_ns(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
 
 void tr_tick_action_idle(tr_tick_action_t *a)
 {
@@ -349,9 +360,23 @@ static int run_in_world(tr_tick_sim_t *sim)
     int32_t i;
     int32_t n;
     int rc;
+    tr_tick_profile_t *prof;
+    uint64_t prof_tick_t0 = 0;
+    uint64_t prof_t0 = 0;
+    uint64_t prof_d_player = 0;
+    uint64_t prof_d_npc = 0;
+    uint64_t prof_d_proj = 0;
+    uint64_t prof_d_item = 0;
+    uint64_t prof_d_dust = 0;
+    uint64_t prof_d_time = 0;
+    uint64_t prof_d_liquid = 0;
+    uint64_t prof_d_world_tile = 0;
 
     if (!sim)
         return TR_TICK_ERR_ARG;
+    prof = sim->profile;
+    if (prof)
+        prof_tick_t0 = tr_tick_profile_now_ns();
     sim->in_world_tick = 1;
 
     /* Main.cs:15227-15228 UpdateParticleSystems (Main.cs:3490-3494): updates
@@ -371,6 +396,8 @@ static int run_in_world(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK)
         return rc;
 
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_PLAYER);
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
     tprof_end(TPROF_PLAYER);
@@ -529,6 +556,8 @@ static int run_in_world(tr_tick_sim_t *sim)
             }
         }
     }
+    if (prof)
+        prof_d_player += tr_tick_profile_now_ns() - prof_t0;
 
     /* Main.cs 15238-15254: CurrentFrameFlags.ActivePlayersCount and
      * SleepingPlayersCount (sleeping.FullyFallenAsleep: timeSleeping >= 120)
@@ -563,9 +592,13 @@ static int run_in_world(tr_tick_sim_t *sim)
         if (sim->world.remix_world)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED remixWorld SetRemixHax Main.cs:15272");
+        if (prof)
+            prof_t0 = tr_tick_profile_now_ns();
         tprof_begin(TPROF_SPAWN);
         rc = tr_tick_phase_run(sim, "spawn_npc", TR_TICK_SLOT_NONE);
         tprof_end(TPROF_SPAWN);
+        if (prof)
+            prof_d_npc += tr_tick_profile_now_ns() - prof_t0;
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -612,9 +645,13 @@ static int run_in_world(tr_tick_sim_t *sim)
 
     /* Main.cs 15299: sittingManager.ClearNPCAnchors. */
     tr_sitting_clear_npc_anchors(sim);
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_NPC);
     rc = run_npc_slots(sim);
     tprof_end(TPROF_NPC);
+    if (prof)
+        prof_d_npc += tr_tick_profile_now_ns() - prof_t0;
     if (rc != TR_TICK_OK)
         return rc;
 
@@ -624,6 +661,8 @@ static int run_in_world(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK)
         return rc;
 
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_PROJ);
     sim->had_active_interactible_projectile = 0; /* Main.cs 15374 */
     rc = tr_projectile_spelunker_helper_pre_update(sim); /* Main.cs 15380 */
@@ -631,19 +670,29 @@ static int run_in_world(tr_tick_sim_t *sim)
         return rc;
     rc = run_slots(sim, "projectile", 1000);
     tprof_end(TPROF_PROJ);
+    if (prof)
+        prof_d_proj += tr_tick_profile_now_ns() - prof_t0;
     if (rc != TR_TICK_OK)
         return rc;
 
     sim->world.item_number_of_new_items = 0;
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_ITEM);
     rc = run_slots(sim, "item", 400);
     tprof_end(TPROF_ITEM);
+    if (prof)
+        prof_d_item += tr_tick_profile_now_ns() - prof_t0;
     if (rc != TR_TICK_OK)
         return rc;
 
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_DUST);
     rc = tr_tick_phase_run(sim, "dust", TR_TICK_SLOT_NONE);
     tprof_end(TPROF_DUST);
+    if (prof)
+        prof_d_dust += tr_tick_profile_now_ns() - prof_t0;
     if (rc != TR_TICK_OK)
         return rc;
 
@@ -653,17 +702,31 @@ static int run_in_world(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK)
         return rc;
 
+    if (prof)
+        prof_t0 = tr_tick_profile_now_ns();
     tprof_begin(TPROF_TIME);
     rc = tr_tick_phase_run(sim, "time", TR_TICK_SLOT_NONE);
     tprof_end(TPROF_TIME);
+    if (prof)
+        prof_d_time += tr_tick_profile_now_ns() - prof_t0;
     if (rc != TR_TICK_OK)
         return rc;
 
     /* tileSolid[379] restored true. gameMenu is false on the tape. */
     if (sim->world.net_mode != 1) {
+        uint64_t prof_liq_before = prof ? prof->liquid_update_ns : 0;
+        if (prof)
+            prof_t0 = tr_tick_profile_now_ns();
         tprof_begin(TPROF_WORLD);
         rc = tr_tick_phase_run(sim, "world", TR_TICK_SLOT_NONE);
         tprof_end(TPROF_WORLD);
+        if (prof) {
+            uint64_t prof_world_dt = tr_tick_profile_now_ns() - prof_t0;
+            uint64_t prof_liq_dt = prof->liquid_update_ns - prof_liq_before;
+            prof_d_liquid += prof_liq_dt;
+            prof_d_world_tile += (prof_world_dt > prof_liq_dt)
+                                 ? (prof_world_dt - prof_liq_dt) : 0;
+        }
         if (rc != TR_TICK_OK)
             return rc;
         tprof_begin(TPROF_INVASION);
@@ -699,6 +762,8 @@ static int run_in_world(tr_tick_sim_t *sim)
      * stays 0. */
     if (!sim->player_update_full) {
         int32_t slot = sim->world.my_player;
+        if (prof)
+            prof_t0 = tr_tick_profile_now_ns();
         if (slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP) {
             tr_tick_player_t *p = &sim->players[slot];
@@ -714,6 +779,25 @@ static int run_in_world(tr_tick_sim_t *sim)
                     return rc;
             }
         }
+        if (prof)
+            prof_d_player += tr_tick_profile_now_ns() - prof_t0;
+    }
+    if (prof) {
+        uint64_t prof_in_world_dt = tr_tick_profile_now_ns() - prof_tick_t0;
+        uint64_t prof_accounted = prof_d_player + prof_d_npc + prof_d_proj
+                                  + prof_d_item + prof_d_dust + prof_d_time
+                                  + prof_d_liquid + prof_d_world_tile;
+        prof->player_update_ns += prof_d_player;
+        prof->npc_update_ns += prof_d_npc;
+        prof->projectile_update_ns += prof_d_proj;
+        prof->item_update_ns += prof_d_item;
+        prof->dust_update_ns += prof_d_dust;
+        prof->time_weather_ns += prof_d_time;
+        prof->world_tile_update_ns += prof_d_world_tile;
+        prof->other_ns += (prof_in_world_dt > prof_accounted)
+                          ? (prof_in_world_dt - prof_accounted) : 0;
+        prof->total_ns += prof_in_world_dt;
+        prof->ticks += 1;
     }
     return TR_TICK_OK;
 }
