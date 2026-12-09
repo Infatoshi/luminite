@@ -20,7 +20,7 @@ env:
   sim_backend: 1
   n_threads: 4
   passthrough_reset: 0
-  scenarios_file: out/worldbank/train_159.txt
+  scenarios_file: /data/luminite_runs/worldbank/batch_02.txt
   holdout_file: out/worldbank/holdout.txt
   scenario: out/golden/golden/scen/base-v2/scenario
   tick_env: out/hellstone/tick_env

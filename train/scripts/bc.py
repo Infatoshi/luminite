@@ -70,6 +70,7 @@ def main():
     cfg["env"]["sim_backend"] = 1
     cfg["env"]["n_threads"] = 1
     cfg["env"]["eval_mode"] = 0
+    cfg["env"]["scenarios_file"] = ""
     cfg["env"]["goexplore_p"] = 0.0
     cfg["env"]["recycle_path"] = ""
     cfg["env"]["dagger_path"] = ""
