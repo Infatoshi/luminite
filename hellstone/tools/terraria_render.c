@@ -6,7 +6,7 @@
  *   terraria_render --mode golden --run RUN_DIR            (verify/golden run)
  *   terraria_render --mode golden --scenario CK --tape F.tape [--tape-dir D]
  *   terraria_render --mode trace --trace TRACE             (policy action trace)
- *     common: --atlas F --out F.mp4 --sfx-out F.tsv --width 640 --height 360
+ *     common: --atlas F --out F.mp4 --sfx-out F.tsv --width 960 --height 540
  *             --xray 0|1 --label TEXT --ticks N --png-ticks a,b,c
  *             --png-prefix /tmp/luminite_renders/render_f --start-tick N
  *
@@ -557,70 +557,285 @@ static void sfx(rr_t *r, int tick, const char *name, float vol, float wx)
 
 /* ---- world layers ------------------------------------------------------- */
 
+static int clamp_u8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
+static int lerp_i(int a, int b, float t)
+{
+    return a + (int)((float)(b - a) * t);
+}
+
+static uint32_t sky_hash(uint32_t x, uint32_t y)
+{
+    uint32_t h = x * 374761393u + y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return h ^ (h >> 16);
+}
+
+/* Horizontally tiled, uniformly scaled background layer clipped above clip_y. */
+static void draw_bg_layer(la_fb_t *fb, const la_sprite_t *s, int top_y, int scroll_x, float scale,
+                          int clip_y, int tr, int tg, int tb, int extend_bottom)
+{
+    int sw, sh, y, y_end, x, x_off;
+    if (!s || !s->px || scale <= 0.0f || clip_y <= 0)
+        return;
+    sw = (int)floorf((float)s->w * scale + 0.5f);
+    sh = (int)floorf((float)s->h * scale + 0.5f);
+    if (sw <= 0 || sh <= 0)
+        return;
+    if (clip_y > fb->h)
+        clip_y = fb->h;
+    x_off = scroll_x % sw;
+    if (x_off < 0)
+        x_off += sw;
+    y_end = top_y + sh;
+    if (y_end > clip_y)
+        y_end = clip_y;
+    for (y = top_y < 0 ? 0 : top_y; y < y_end; y++) {
+        int sy = (int)((float)(y - top_y) / scale);
+        const uint8_t *row;
+        uint8_t *dst = fb->px + (size_t)y * (size_t)fb->w * 4u;
+        if (sy < 0) sy = 0;
+        if (sy >= s->h) sy = s->h - 1;
+        row = s->px + (size_t)sy * (size_t)s->w * 4u;
+        for (x = 0; x < fb->w; x++) {
+            int dx = x + x_off;
+            int sx;
+            const uint8_t *p;
+            if (dx >= sw)
+                dx %= sw;
+            sx = (int)((float)dx / scale);
+            if (sx >= s->w)
+                sx = s->w - 1;
+            p = row + (size_t)sx * 4u;
+            if (p[3])
+                la_blend(dst + (size_t)x * 4u, p[0] * tr / 255, p[1] * tg / 255,
+                         p[2] * tb / 255, p[3]);
+        }
+    }
+    if (extend_bottom && top_y + sh < clip_y && top_y + sh > 0) {
+        const uint8_t *bot = s->px + (size_t)(s->h - 1) * (size_t)s->w * 4u;
+        int br = bot[0] * tr / 255;
+        int bg = bot[1] * tg / 255;
+        int bb = bot[2] * tb / 255;
+        if (bot[3] > 200)
+            la_fill(fb, 0, top_y + sh, fb->w, clip_y - (top_y + sh), br, bg, bb, 255);
+    }
+}
+
 static void draw_sky(rr_t *r, const tr_tick_sim_t *sim)
 {
     la_fb_t *fb = &r->fb;
-    const tr_tick_color_t c = sim->world.color_of_the_skies;
+    const la_sprite_t *bg0 = spr(r, "Background_%d", 0);
     double surf_px = sim->world.world_surface * 16.0;
+    double grass_y = (sim->world.spawn_tile_y > 20 ? (double)sim->world.spawn_tile_y
+                                                   : sim->world.world_surface * 0.62) * 16.0;
+    int surf_clip = (int)floor(surf_px - (double)r->cam_y);
+    float dawn = 0.0f, dusk = 0.0f, night = 0.0f;
+    int top_r, top_g, top_b, mid_r, mid_g, mid_b, bot_r, bot_g, bot_b;
     int x, y;
+
+    if (sim->world.day_time) {
+        if (sim->world.time < 7200.0)
+            dawn = (float)(1.0 - sim->world.time / 7200.0);
+        else if (sim->world.time > 46800.0)
+            dusk = (float)((sim->world.time - 46800.0) / 7200.0);
+    } else {
+        night = 1.0f;
+        if (sim->world.time < 2700.0) {
+            dusk = (float)(1.0 - sim->world.time / 2700.0) * 0.55f;
+            night = 1.0f - dusk * 0.6f;
+        } else if (sim->world.time > 29700.0) {
+            dawn = (float)((sim->world.time - 29700.0) / 2700.0) * 0.55f;
+            night = 1.0f - dawn * 0.6f;
+        }
+    }
+
+    /* Base vertical sky palette: bright Terraria azure day, warm dawn/dusk, deep indigo night */
+    top_r = lerp_i(56, 10, night);
+    top_g = lerp_i(118, 15, night);
+    top_b = lerp_i(242, 40, night);
+    mid_r = lerp_i(108, 16, night);
+    mid_g = lerp_i(176, 25, night);
+    mid_b = lerp_i(252, 58, night);
+    bot_r = lerp_i(178, 28, night);
+    bot_g = lerp_i(228, 42, night);
+    bot_b = lerp_i(255, 84, night);
+
+    if (dawn > 0.0f) {
+        top_r = lerp_i(top_r, 64, dawn * 0.7f);
+        top_g = lerp_i(top_g, 82, dawn * 0.7f);
+        top_b = lerp_i(top_b, 178, dawn * 0.7f);
+        mid_r = lerp_i(mid_r, 198, dawn * 0.75f);
+        mid_g = lerp_i(mid_g, 146, dawn * 0.75f);
+        mid_b = lerp_i(mid_b, 182, dawn * 0.75f);
+        bot_r = lerp_i(bot_r, 250, dawn * 0.85f);
+        bot_g = lerp_i(bot_g, 186, dawn * 0.85f);
+        bot_b = lerp_i(bot_b, 128, dawn * 0.85f);
+    }
+    if (dusk > 0.0f) {
+        top_r = lerp_i(top_r, 44, dusk * 0.8f);
+        top_g = lerp_i(top_g, 48, dusk * 0.8f);
+        top_b = lerp_i(top_b, 128, dusk * 0.8f);
+        mid_r = lerp_i(mid_r, 172, dusk * 0.8f);
+        mid_g = lerp_i(mid_g, 96, dusk * 0.8f);
+        mid_b = lerp_i(mid_b, 146, dusk * 0.8f);
+        bot_r = lerp_i(bot_r, 244, dusk * 0.9f);
+        bot_g = lerp_i(bot_g, 134, dusk * 0.9f);
+        bot_b = lerp_i(bot_b, 92, dusk * 0.9f);
+    }
+
     for (y = 0; y < fb->h; y++) {
-        double wy = (double)r->cam_y + y;
+        double wy = (double)r->cam_y + (double)y;
         int cr, cg, cb;
         if (wy < surf_px) {
-            double f = (double)y / fb->h;
-            cr = (int)(c.r * (0.75 + 0.35 * f));
-            cg = (int)(c.g * (0.75 + 0.35 * f));
-            cb = (int)(c.b * (0.80 + 0.25 * f));
+            float f = (float)y / (float)(fb->h > 1 ? fb->h - 1 : 1);
+            if (f < 0.5f) {
+                float u = f * 2.0f;
+                cr = lerp_i(top_r, mid_r, u);
+                cg = lerp_i(top_g, mid_g, u);
+                cb = lerp_i(top_b, mid_b, u);
+            } else {
+                float u = (f - 0.5f) * 2.0f;
+                cr = lerp_i(mid_r, bot_r, u);
+                cg = lerp_i(mid_g, bot_g, u);
+                cb = lerp_i(mid_b, bot_b, u);
+            }
+            /* Blend Terraria's Background_0 vertical sky strip during clear daytime */
+            if (bg0 && bg0->px && night < 0.4f) {
+                int sy0 = (int)(f * (float)(bg0->h - 1));
+                const uint8_t *sp = bg0->px + ((size_t)sy0 * (size_t)bg0->w + (size_t)(bg0->w / 2)) * 4u;
+                float bw = 0.25f * (1.0f - night) * (1.0f - dawn * 0.6f) * (1.0f - dusk * 0.6f);
+                cr = lerp_i(cr, sp[0], bw);
+                cg = lerp_i(cg, sp[1], bw);
+                cb = lerp_i(cb, sp[2], bw);
+            }
+            cr = clamp_u8(cr);
+            cg = clamp_u8(cg);
+            cb = clamp_u8(cb);
         } else {
             cr = 14;
             cg = 10;
             cb = 9;
         }
-        if (cr > 255) cr = 255;
-        if (cg > 255) cg = 255;
-        if (cb > 255) cb = 255;
         for (x = 0; x < fb->w; x++) {
-            uint8_t *p = fb->px + ((size_t)y * fb->w + x) * 4;
+            uint8_t *p = fb->px + ((size_t)y * (size_t)fb->w + (size_t)x) * 4u;
             p[0] = (uint8_t)cr;
             p[1] = (uint8_t)cg;
             p[2] = (uint8_t)cb;
             p[3] = 255;
         }
     }
-    /* sun / moon on the Main.time arc */
-    {
+
+    /* Subtle starry night sky (deterministic sky-grid stars, zero global flicker) */
+    if (night > 0.2f && surf_clip > 0) {
+        int cell_sz = 26;
+        int max_y = surf_clip < fb->h ? surf_clip : fb->h;
+        int par_x = (int)(r->cam_x * 0.04f);
+        int par_y = (int)(r->cam_y * 0.02f);
+        int gx0 = par_x / cell_sz - 1, gx1 = (par_x + fb->w) / cell_sz + 1;
+        int gy0 = par_y / cell_sz - 1, gy1 = (par_y + max_y) / cell_sz + 1;
+        int gx, gy;
+        for (gy = gy0; gy <= gy1; gy++) {
+            for (gx = gx0; gx <= gx1; gx++) {
+                uint32_t h = sky_hash((uint32_t)(gx + 4096), (uint32_t)(gy + 4096));
+                int sx, sy, sr, sg, sb, sa;
+                float alt, tw;
+                if ((h & 7u) != 0u)
+                    continue;
+                sx = gx * cell_sz + (int)((h >> 4) % (uint32_t)cell_sz) - par_x;
+                sy = gy * cell_sz + (int)((h >> 12) % (uint32_t)cell_sz) - par_y;
+                if (sx < 1 || sx >= fb->w - 1 || sy < 1 || sy >= max_y - 1)
+                    continue;
+                alt = 1.0f - (float)sy / (float)fb->h;
+                if (alt < 0.15f)
+                    continue;
+                tw = 0.65f + 0.35f * sinf((float)sim->world.time * 0.025f + (float)(h & 1023u));
+                sa = (int)(night * alt * tw * 220.0f);
+                if (sa < 20)
+                    continue;
+                sr = 215 + (int)((h >> 20) & 31u);
+                sg = 225 + (int)((h >> 24) & 31u);
+                sb = 240 + (int)((h >> 28) & 15u);
+                la_blend(fb->px + ((size_t)sy * (size_t)fb->w + (size_t)sx) * 4u, sr, sg, sb, sa);
+                if ((h & 31u) == 0u) {
+                    /* Slightly brighter 4-neighbor cross star */
+                    int ha = sa / 3;
+                    la_blend(fb->px + ((size_t)sy * (size_t)fb->w + (size_t)(sx - 1)) * 4u, sr, sg, sb, ha);
+                    la_blend(fb->px + ((size_t)sy * (size_t)fb->w + (size_t)(sx + 1)) * 4u, sr, sg, sb, ha);
+                    la_blend(fb->px + ((size_t)(sy - 1) * (size_t)fb->w + (size_t)sx) * 4u, sr, sg, sb, ha);
+                    la_blend(fb->px + ((size_t)(sy + 1) * (size_t)fb->w + (size_t)sx) * 4u, sr, sg, sb, ha);
+                }
+            }
+        }
+    }
+
+    /* Sun / Moon on the Main.time arc */
+    if (surf_clip > 0) {
         double len = sim->world.day_time ? 54000.0 : 32400.0;
         double f = sim->world.time / len;
         float sx = (float)(f * (fb->w + 120)) - 60.0f;
-        float sy = (float)(fb->h * 0.42 - sin(f * 3.14159265) * fb->h * 0.36);
-        if (r->cam_y < surf_px) {
+        float sy = (float)(fb->h * 0.44 - sin(f * 3.14159265) * fb->h * 0.35);
+        if (sy < (float)surf_clip + 40.0f) {
             if (sim->world.day_time) {
                 const la_sprite_t *s = spr(r, "Sun", 0);
                 if (s)
-                    la_blit_rot(fb, s, 0, 0, s->w, s->h, sx, sy, s->w / 2.0f, s->h / 2.0f, 0, 0.6f, 0,
-                                255, 255, 255, 255);
+                    la_blit_rot(fb, s, 0, 0, s->w, s->h, sx, sy, s->w / 2.0f, s->h / 2.0f, 0, 0.72f, 0,
+                                255, 255, 245, 255);
             } else {
                 const la_sprite_t *s = spr(r, "Moon_%d", 0);
                 if (s) {
                     int ph = sim->world.moon_phase & 7;
-                    la_blit_rot(fb, s, 0, ph * 50, 50, 50, sx, sy, 25, 25, 0, 1.0f, 0, 255, 255, 255,
+                    la_blit_rot(fb, s, 0, ph * 50, 50, 50, sx, sy, 25, 25, 0, 1.0f, 0, 240, 245, 255,
                                 255);
                 }
             }
         }
     }
-    /* parallax far hills (Background_7) along the surface line */
-    {
-        const la_sprite_t *s = spr(r, "Background_%d", 7);
-        float hy = (float)(surf_px - r->cam_y) - 0.6f * 0.0f;
-        if (s && hy > -200 && hy < fb->h + 400) {
-            int x0 = -((int)(r->cam_x * 0.3f) % s->w);
-            int sy = (int)(hy - s->h + 40 - (r->cam_y - (float)surf_px) * -0.2f);
-            int k;
-            const tr_tick_color_t bc = sim->world.color_of_the_skies;
-            for (k = x0 - s->w; k < fb->w; k += s->w)
-                la_blit(fb, s, 0, 0, s->w, s->h, k, sy, 0, bc.r * 3 / 4, bc.g * 3 / 4, bc.b * 3 / 4,
-                        255);
+
+    /* Parallax mountain & forest background layers anchored cleanly to the surface line */
+    if (surf_clip > 0) {
+        float h0 = (float)fb->h * 0.56f;
+        float horizon_y = (float)(grass_y - (double)r->cam_y);
+        float bg_scale_h = (float)fb->h / 540.0f;
+        /* Far mountains (Background_7): peaks rise above mid forest line */
+        const la_sprite_t *mtn = spr(r, "Background_%d", 7);
+        if (mtn) {
+            float msc = 0.78f * (bg_scale_h < 0.75f ? 0.75f : bg_scale_h);
+            int mtop = (int)(h0 + (horizon_y - h0) * 0.24f - 210.0f * msc);
+            int mr = lerp_i(175, 42, night);
+            int mg = lerp_i(205, 56, night);
+            int mb = lerp_i(235, 92, night);
+            if (dawn > 0.0f) {
+                mr = lerp_i(mr, 220, dawn * 0.5f);
+                mg = lerp_i(mg, 165, dawn * 0.5f);
+                mb = lerp_i(mb, 165, dawn * 0.5f);
+            }
+            if (dusk > 0.0f) {
+                mr = lerp_i(mr, 195, dusk * 0.6f);
+                mg = lerp_i(mg, 118, dusk * 0.6f);
+                mb = lerp_i(mb, 138, dusk * 0.6f);
+            }
+            draw_bg_layer(fb, mtn, mtop, (int)(r->cam_x * 0.14f), msc, surf_clip, mr, mg, mb, 1);
+        }
+        /* Mid forest tree line (Background_55): canopy sits along the grass horizon */
+        const la_sprite_t *forest = spr(r, "Background_%d", 55);
+        if (forest) {
+            float fsc = 0.64f * (bg_scale_h < 0.72f ? 0.72f : bg_scale_h);
+            int ftop = (int)(h0 + (horizon_y - h0) * 0.42f - 332.0f * fsc);
+            int fr = lerp_i(212, 34, night);
+            int fg = lerp_i(230, 46, night);
+            int fb_c = lerp_i(220, 70, night);
+            if (dawn > 0.0f) {
+                fr = lerp_i(fr, 232, dawn * 0.45f);
+                fg = lerp_i(fg, 184, dawn * 0.45f);
+                fb_c = lerp_i(fb_c, 152, dawn * 0.45f);
+            }
+            if (dusk > 0.0f) {
+                fr = lerp_i(fr, 206, dusk * 0.55f);
+                fg = lerp_i(fg, 128, dusk * 0.55f);
+                fb_c = lerp_i(fb_c, 120, dusk * 0.55f);
+            }
+            draw_bg_layer(fb, forest, ftop, (int)(r->cam_x * 0.30f), fsc, surf_clip, fr, fg, fb_c, 1);
         }
     }
 }
@@ -1047,12 +1262,84 @@ static void cell(rr_t *r, const la_sprite_t *s, int col, int row, float dx, floa
             c.r * lr / 255, c.g * lg / 255, c.b * lb / 255, a);
 }
 
+/* Terraria Main.DrawPlayerItemPos(gravDir, itemType) holdout offsets for useStyle == 5 */
+static void draw_player_item_pos(float grav_dir, int item_type, int fh, float *out_x, float *out_y)
+{
+    float num = 10.0f;
+    float ry = (float)fh * 0.5f;
+    switch (item_type) {
+    case 95:   num = 6.0f;  ry += 2.0f * grav_dir; break; /* Flintlock Pistol */
+    case 96:   num = -8.0f; ry += 2.0f * grav_dir; break; /* Musket */
+    case 98:   num = -5.0f; ry -= 2.0f * grav_dir; break; /* Minishark */
+    case 126:  num = 4.0f;  ry += 4.0f * grav_dir; break; /* Aqua Scepter */
+    case 127:  num = 4.0f;  ry += 2.0f * grav_dir; break; /* Space Gun */
+    case 164:
+    case 219:  num = 0.0f;  ry += 2.0f * grav_dir; break; /* Handgun / Phoenix Blaster */
+    case 197:  num = -5.0f; ry += 4.0f * grav_dir; break; /* Star Cannon */
+    case 281:  num = 6.0f;  ry -= 6.0f * grav_dir; break; /* Blowpipe */
+    case 434:  num = 0.0f;  ry -= 2.0f * grav_dir; break; /* Clockwork Assault Rifle */
+    case 435: case 436: case 481: case 578: case 1187: case 1194: case 1201: case 1229:
+               num = -2.0f; ry -= 2.0f * grav_dir; break; /* Repeaters */
+    case 506:
+    case 1910: num = 0.0f;  ry -= 2.0f * grav_dir; break; /* Flamethrower / Elf Melter */
+    case 533:  num = -7.0f; ry -= 2.0f * grav_dir; break; /* Megashark */
+    case 534:  num = -2.0f; ry += 1.0f * grav_dir; break; /* Shotgun */
+    case 679:  num = 0.0f;  ry += 2.0f * grav_dir; break; /* Tactical Shotgun */
+    case 758:  num = -10.0f; break;                       /* Grenade Launcher */
+    case 759:  num = -8.0f; ry += 2.0f * grav_dir; break; /* Rocket Launcher */
+    case 760:  num = -2.0f; ry += 2.0f * grav_dir; break; /* Proximity Mine Launcher */
+    case 800:  num = 4.0f;  ry += 2.0f * grav_dir; break; /* The Undertaker */
+    case 964:  num = 0.0f;  break;                        /* Boomstick */
+    case 986:  num = 6.0f;  ry -= 10.0f * grav_dir; break; /* Blowgun */
+    case 1254: num = -6.0f; ry += 2.0f * grav_dir; break; /* Sniper Rifle */
+    case 1255: num = 6.0f;  break;                        /* Venus Magnum */
+    case 1265: num = -8.0f; break;                        /* Uzi */
+    case 1319: num = 0.0f;  break;                        /* Snowball Cannon */
+    case 1553: num = -10.0f; ry -= 2.0f * grav_dir; break; /* SDMG */
+    case 2269: num = 2.0f;  ry += 2.0f * grav_dir; break; /* Revolver */
+    case 2270: num = -4.0f; break;                        /* Gatligator */
+    case 3007: num = 4.0f;  ry -= 1.0f * grav_dir; break; /* Dart Pistol */
+    case 3008: num = -7.0f; ry += 2.0f * grav_dir; break; /* Dart Rifle */
+    case 3018: num = 2.0f;  break;                        /* Phantasm */
+    case 3029: num = 4.0f;  break;                        /* Daedalus Stormbow */
+    case 3052: num = 4.0f;  break;                        /* Shadowflame Bow */
+    case 4060: num = -2.0f; ry += 4.0f * grav_dir; break; /* Super Star Shooter */
+    default: break;
+    }
+    *out_x = num;
+    *out_y = ry;
+}
+
+/* Map Terraria bodyFrame row (0..19) to 1.4 composite front-arm cell (col, row). */
+static void composite_arm_cell(int body_row, int *out_col, int *out_row)
+{
+    *out_row = 0;
+    switch (body_row) {
+    case 0:  *out_col = 2; break;
+    case 1:  *out_col = 3; break;
+    case 2:  *out_col = 4; break;
+    case 3:  *out_col = 5; break;
+    case 4:  *out_col = 6; break;
+    case 5:  *out_col = 2; *out_row = 1; break;
+    case 6: case 11: case 12: case 13: case 18: case 19:
+             *out_col = 3; *out_row = 1; break;
+    case 7: case 8: case 9: case 10:
+             *out_col = 4; *out_row = 1; break;
+    case 14: case 17:
+             *out_col = 5; *out_row = 1; break;
+    case 15: case 16:
+             *out_col = 6; *out_row = 1; break;
+    default: *out_col = 2; break;
+    }
+}
+
 static void draw_player(rr_t *r, const tr_tick_sim_t *sim, int pi)
 {
     const tr_tick_player_t *p = &sim->players[pi];
     const tr_tick_color_t white = {255, 255, 255, 255};
-    int row, flip, lr, lg, lb, a, arm_col = 2, bob = 0;
-    float dx, dy;
+    int row, body_row, draw_dir, flip, item_eff, lr, lg, lb, a;
+    int arm_col = 2, arm_row = 0, torso_col = 0, bob = 0;
+    float dx, dy, draw_rot;
     const tr_tick_item_t *held;
     if (!p->active || p->dead)
         return;
@@ -1067,7 +1354,20 @@ static void draw_player(rr_t *r, const tr_tick_sim_t *sim, int pi)
         row = 0;
         r->walk_acc = 0.0f;
     }
-    flip = p->direction == -1;
+    held = (p->selected_item >= 0 && p->selected_item < 59) ? &p->inventory[p->selected_item] : NULL;
+    draw_dir = p->direction < 0 ? -1 : 1;
+    draw_rot = p->item_rotation;
+    /* When kiting/backpedaling while firing a useStyle 5 weapon (gun/bow/staff),
+     * cos(item_rotation) < 0 means the aim vector points opposite to p->direction.
+     * Orient the visual facing & rotation into [-pi/2, pi/2] so the weapon is
+     * never drawn upside-down behind the player's back. */
+    if (p->item_animation > 0 && held && held->type > 0 && held->use_style == 5
+        && cosf(draw_rot) < -1e-4f) {
+        draw_dir = -draw_dir;
+        draw_rot = draw_rot > 0.0f ? (draw_rot - PI_F) : (draw_rot + PI_F);
+    }
+    flip = draw_dir == -1;
+    item_eff = (flip ? 1 : 0) | (p->grav_dir < 0.0f ? 2 : 0);
     dx = p->position.x + p->width / 2.0f - 20.0f - r->cam_x;
     dy = p->position.y + (float)p->height - 56.0f + 4.0f + p->gfx_off_y - r->cam_y;
     light_at(sim, p->position.x + p->width / 2.0f, p->position.y + p->height / 2.0f, &lr, &lg, &lb);
@@ -1077,15 +1377,40 @@ static void draw_player(rr_t *r, const tr_tick_sim_t *sim, int pi)
     a = p->immune ? 255 - p->immune_alpha : 255;
     if (a < 60)
         a = 60;
-    held = (p->selected_item >= 0 && p->selected_item < 59) ? &p->inventory[p->selected_item] : NULL;
+    body_row = row;
     if (p->item_animation > 0 && held && held->type > 0 && p->item_animation_max > 0) {
         float f = (float)p->item_animation / (float)p->item_animation_max;
-        if (held->use_style == 1)
-            arm_col = f > 0.666f ? 3 : (f > 0.333f ? 4 : 6);
-        else
-            arm_col = 5;
-    } else if (row == 5) {
-        arm_col = 3;
+        if (held->use_style == 1) {
+            body_row = f > 0.666f ? 1 : (f > 0.333f ? 2 : 4);
+        } else if (held->use_style == 5) {
+            float aim = draw_rot * (float)draw_dir;
+            body_row = 3;
+            if (aim < -0.75f)
+                body_row = p->grav_dir < 0.0f ? 4 : 2;
+            else if (aim > 0.6f)
+                body_row = p->grav_dir < 0.0f ? 2 : 4;
+        } else if (held->use_style == 4) {
+            body_row = 2;
+        } else {
+            body_row = 3;
+        }
+    }
+    composite_arm_cell(body_row, &arm_col, &arm_row);
+    torso_col = (body_row == 5) ? 1 : 0;
+
+    /* back arm (composite row + 2) */
+    if (p->body > 0 && spr(r, "Armor_Body_%d", p->body)) {
+        cell(r, spr(r, "Player_0_%d", 7), arm_col, arm_row + 2, dx, dy + bob, flip, p->skin_color,
+             lr, lg, lb, a);
+        cell(r, spr(r, "Armor_Body_%d", p->body), arm_col, arm_row + 2, dx, dy + bob, flip, white,
+             lr, lg, lb, a);
+    } else {
+        cell(r, spr(r, "Player_0_%d", 7), arm_col, arm_row + 2, dx, dy + bob, flip, p->skin_color,
+             lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 8), arm_col, arm_row + 2, dx, dy + bob, flip,
+             p->under_shirt_color, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 13), arm_col, arm_row + 2, dx, dy + bob, flip, p->shirt_color,
+             lr, lg, lb, a);
     }
     /* legs */
     if (p->legs > 0 && spr(r, "Armor_Legs_%d", p->legs)) {
@@ -1095,46 +1420,122 @@ static void draw_player(rr_t *r, const tr_tick_sim_t *sim, int pi)
         cell(r, spr(r, "Player_0_%d", 11), 0, row, dx, dy, flip, p->pants_color, lr, lg, lb, a);
         cell(r, spr(r, "Player_0_%d", 12), 0, row, dx, dy, flip, p->shoe_color, lr, lg, lb, a);
     }
-    /* torso (composite cell 0,0) */
-    cell(r, spr(r, "Player_0_%d", 3), 0, 0, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
+    /* torso (composite cell torso_col, 0) */
+    cell(r, spr(r, "Player_0_%d", 3), torso_col, 0, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
     if (p->body > 0 && spr(r, "Armor_Body_%d", p->body)) {
-        cell(r, spr(r, "Armor_Body_%d", p->body), 0, 0, dx, dy + bob, flip, white, lr, lg, lb, a);
+        cell(r, spr(r, "Armor_Body_%d", p->body), torso_col, 0, dx, dy + bob, flip, white, lr, lg, lb, a);
     } else {
-        cell(r, spr(r, "Player_0_%d", 4), 0, 0, dx, dy + bob, flip, p->under_shirt_color, lr, lg, lb, a);
-        cell(r, spr(r, "Player_0_%d", 6), 0, 0, dx, dy + bob, flip, p->shirt_color, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 4), torso_col, 0, dx, dy + bob, flip, p->under_shirt_color, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 6), torso_col, 0, dx, dy + bob, flip, p->shirt_color, lr, lg, lb, a);
     }
-    /* head, eyes, hair / helmet */
-    cell(r, spr(r, "Player_0_%d", 0), 0, row, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
-    cell(r, spr(r, "Player_0_%d", 1), 0, row, dx, dy + bob, flip, white, lr, lg, lb, a);
-    cell(r, spr(r, "Player_0_%d", 2), 0, row, dx, dy + bob, flip, p->eye_color, lr, lg, lb, a);
+    /* head, eyes, hair / helmet (20-row sheets already bake the -2px walk bob into rows 7..9, 14..16) */
+    cell(r, spr(r, "Player_0_%d", 0), 0, row, dx, dy, flip, p->skin_color, lr, lg, lb, a);
+    cell(r, spr(r, "Player_0_%d", 1), 0, row, dx, dy, flip, white, lr, lg, lb, a);
+    cell(r, spr(r, "Player_0_%d", 2), 0, row, dx, dy, flip, p->eye_color, lr, lg, lb, a);
     if (p->head > 0 && spr(r, "Armor_Head_%d", p->head))
-        cell(r, spr(r, "Armor_Head_%d", p->head), 0, row, dx, dy + bob, flip, white, lr, lg, lb, a);
+        cell(r, spr(r, "Armor_Head_%d", p->head), 0, row, dx, dy, flip, white, lr, lg, lb, a);
     else
         cell(r, spr(r, "Player_Hair_%d", p->hair + 1), 0, 0, dx, dy + bob, flip, p->hair_color, lr, lg,
              lb, a);
-    /* swung / aimed item */
-    if (p->item_animation > 0 && held && held->type > 0) {
+    /* swung / aimed item: exact C# PlayerDrawLayers.DrawPlayer_27_HeldItem geometry */
+    if (p->item_animation > 0 && held && held->type > 0 && !held->no_use_graphic) {
         const la_sprite_t *s = spr(r, "Item_%d", held->type);
         if (s) {
-            float ix = p->item_location.x - r->cam_x, iy = p->item_location.y - r->cam_y;
+            float loc_x = p->item_location.x;
+            float loc_y = p->item_location.y;
             float sc = held->scale > 0.0f ? held->scale : 1.0f;
-            if (held->use_style == 1 || held->use_style == 3)
-                la_blit_rot(&r->fb, s, 0, 0, s->w, s->h, ix, iy, flip ? (float)s->w : 0.0f,
-                            (float)s->h, p->item_rotation, sc, flip, lr, lg, lb, 255);
-            else
-                la_blit_rot(&r->fb, s, 0, 0, s->w, s->h, ix + (flip ? -s->w / 2.0f : s->w / 2.0f), iy,
-                            s->w / 2.0f, s->h / 2.0f, p->item_rotation, sc, flip, lr, lg, lb, 255);
+            float gdir = p->grav_dir < 0.0f ? -1.0f : 1.0f;
+            int is_staff = (held->type >= 0 && held->type < 5546 && sim->world.item_staff[held->type]);
+            /* Fallback when ded_serv skipped ItemCheck_ApplyUseStyle_Inner, or when visual facing flipped */
+            if (held->use_style == 5
+                && (sim->world.ded_serv || (loc_x == 0.0f && loc_y == 0.0f) || draw_dir != p->direction)) {
+                float mcx = p->position.x + (float)p->width * 0.5f;
+                float mcy = p->position.y + (float)p->height * 0.5f;
+                if (is_staff) {
+                    loc_x = mcx + cosf(draw_rot) * 6.0f * (float)draw_dir;
+                    loc_y = mcy + sinf(draw_rot) * 6.0f * (float)draw_dir;
+                } else {
+                    loc_x = mcx - (float)(draw_dir * 2);
+                    loc_y = mcy - (float)s->h * 0.5f;
+                }
+            } else if ((sim->world.ded_serv || (loc_x == 0.0f && loc_y == 0.0f))
+                       && held->use_style == 1 && p->item_animation_max > 0) {
+                float anim = (float)p->item_animation / (float)p->item_animation_max;
+                float cx = p->position.x + (float)p->width * 0.5f;
+                if (anim < 0.333f) {
+                    loc_x = cx + ((float)s->w * 0.5f - 10.0f) * (float)draw_dir;
+                    loc_y = p->position.y + 24.0f;
+                } else if (anim < 0.666f) {
+                    loc_x = cx + ((float)s->w * 0.5f - 10.0f) * (float)draw_dir;
+                    loc_y = p->position.y + 10.0f;
+                } else {
+                    loc_x = cx - ((float)s->w * 0.5f - 10.0f) * (float)draw_dir;
+                    loc_y = p->position.y + 6.0f;
+                }
+                draw_rot = (anim - 0.5f) * (float)(-draw_dir) * 3.5f - (float)draw_dir * 0.3f;
+            }
+            if (loc_x > -500.0f) {
+                float ix = loc_x - r->cam_x;
+                float iy = loc_y + p->gfx_off_y - r->cam_y;
+                if (held->use_style == 5) {
+                    if (is_staff) {
+                        float rot = draw_rot + 0.7853982f * (float)draw_dir;
+                        float num10 = 0.0f, num11 = 0.0f;
+                        float ox = 0.0f, oy = (float)s->h;
+                        if (gdir < 0.0f) {
+                            if (draw_dir == -1) {
+                                rot += 1.5707963f;
+                                ox = (float)s->w;
+                                oy = 0.0f;
+                                num10 -= (float)s->w;
+                            } else {
+                                rot -= 1.5707963f;
+                                ox = 0.0f;
+                                oy = 0.0f;
+                            }
+                        } else if (draw_dir == -1) {
+                            ox = (float)s->w;
+                            oy = (float)s->h;
+                            num10 -= (float)s->w;
+                        }
+                        la_blit_rot(&r->fb, s, 0, 0, s->w, s->h,
+                                    floorf(ix + ox + num10), floorf(iy + num11),
+                                    ox, oy, rot, sc, item_eff, lr, lg, lb, 255);
+                    } else {
+                        float off_x = 10.0f, off_y = (float)s->h * 0.5f;
+                        float ox, oy;
+                        draw_player_item_pos(gdir, held->type, s->h, &off_x, &off_y);
+                        ox = (draw_dir == -1) ? ((float)s->w + off_x) : (-off_x);
+                        oy = (float)s->h * 0.5f;
+                        la_blit_rot(&r->fb, s, 0, 0, s->w, s->h,
+                                    floorf(ix), floorf(iy + off_y),
+                                    ox, oy, draw_rot, sc, item_eff, lr, lg, lb, 255);
+                    }
+                } else {
+                    float ox = (float)s->w * 0.5f - (float)s->w * 0.5f * (float)draw_dir;
+                    float oy = gdir < 0.0f ? 0.0f : (float)s->h;
+                    la_blit_rot(&r->fb, s, 0, 0, s->w, s->h,
+                                floorf(ix), floorf(iy),
+                                ox, oy, draw_rot, sc, item_eff, lr, lg, lb, 255);
+                }
+            }
         }
     }
-    /* front arm */
+    /* front arm (composite arm_col, arm_row) */
     if (p->body > 0 && spr(r, "Armor_Body_%d", p->body)) {
-        cell(r, spr(r, "Player_0_%d", 7), arm_col, 0, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
-        cell(r, spr(r, "Armor_Body_%d", p->body), arm_col, 0, dx, dy + bob, flip, white, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 7), arm_col, arm_row, dx, dy + bob, flip, p->skin_color,
+             lr, lg, lb, a);
+        cell(r, spr(r, "Armor_Body_%d", p->body), arm_col, arm_row, dx, dy + bob, flip, white,
+             lr, lg, lb, a);
     } else {
-        cell(r, spr(r, "Player_0_%d", 7), arm_col, 0, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
-        cell(r, spr(r, "Player_0_%d", 8), arm_col, 0, dx, dy + bob, flip, p->under_shirt_color, lr, lg, lb, a);
-        cell(r, spr(r, "Player_0_%d", 13), arm_col, 0, dx, dy + bob, flip, p->shirt_color, lr, lg, lb, a);
-        cell(r, spr(r, "Player_0_%d", 9), arm_col, 0, dx, dy + bob, flip, p->skin_color, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 7), arm_col, arm_row, dx, dy + bob, flip, p->skin_color,
+             lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 8), arm_col, arm_row, dx, dy + bob, flip,
+             p->under_shirt_color, lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 13), arm_col, arm_row, dx, dy + bob, flip, p->shirt_color,
+             lr, lg, lb, a);
+        cell(r, spr(r, "Player_0_%d", 9), arm_col, arm_row, dx, dy + bob, flip, p->skin_color,
+             lr, lg, lb, a);
     }
 }
 
@@ -1212,15 +1613,15 @@ static void draw_hud(rr_t *r, const tr_tick_sim_t *sim, int tick, const char *la
             }
         }
         if (bi >= 0 && lmax > 0) {
-            int bw = fb->w * 3 / 8, bx = (fb->w - bw) / 2, by = fb->h - 30;
+            int bw = fb->w * 3 / 8, bx = (fb->w - bw) / 2, by = fb->h - 34;
             int fill = (int)((int64_t)bw * life / lmax);
-            la_fill(fb, bx - 2, by - 2, bw + 4, 12, 20, 12, 12, 230);
-            la_fill(fb, bx, by, bw, 8, 70, 20, 20, 255);
-            la_fill(fb, bx, by, fill, 8, 220, 40, 40, 255);
-            la_fill(fb, bx, by, fill, 2, 255, 120, 110, 255);
-            la_rect(fb, bx - 2, by - 2, bw + 4, 12, 1, 200, 170, 120, 255);
+            la_fill(fb, bx - 2, by - 2, bw + 4, 12, 16, 10, 12, 235);
+            la_fill(fb, bx, by, bw, 8, 65, 18, 20, 255);
+            la_fill(fb, bx, by, fill, 8, 220, 42, 42, 255);
+            la_fill(fb, bx, by, fill, 2, 255, 125, 115, 255);
+            la_rect(fb, bx - 2, by - 2, bw + 4, 12, 1, 210, 180, 125, 255);
             snprintf(buf, sizeof(buf), "%s  %d/%d", boss_name(sim->npcs[bi].type), life, lmax);
-            la_text_o(fb, &r->f8, (fb->w - la_text_w(&r->f8, buf)) / 2, by - 13, buf, 255, 235, 200, 255);
+            la_text_o(fb, &r->f8, (fb->w - la_text_w(&r->f8, buf)) / 2, by - 13, buf, 255, 238, 205, 255);
         }
     }
     /* damage popups */
@@ -1243,19 +1644,21 @@ static void draw_hud(rr_t *r, const tr_tick_sim_t *sim, int tick, const char *la
             la_fill(fb, (int)mx, (int)my + 2, 1, 4, 255, 255, 255, 150);
         }
     }
-    /* proof strip */
+    /* proof strip: unobtrusive dark bottom bar */
     {
         char line[700];
         int tw;
         snprintf(line, sizeof(line), "%s%sTick %d | 60 FPS", label && label[0] ? label : "",
                  label && label[0] ? " | " : "", tick);
         tw = la_text_w(&r->f8, line);
-        la_fill(fb, fb->w - tw - 10, fb->h - 13, tw + 10, 13, 0, 0, 0, 150);
-        la_text(fb, &r->f8, fb->w - tw - 5, fb->h - 13, line, 220, 230, 240, 255);
+        la_fill(fb, fb->w - tw - 14, fb->h - 15, tw + 14, 15, 8, 12, 20, 175);
+        la_fill(fb, fb->w - tw - 14, fb->h - 15, tw + 14, 1, 130, 155, 190, 90);
+        la_text(fb, &r->f8, fb->w - tw - 7, fb->h - 13, line, 228, 236, 246, 255);
         if (verdict && verdict[0]) {
             tw = la_text_w(&r->f8, verdict);
-            la_fill(fb, 0, fb->h - 13, tw + 10, 13, 0, 0, 0, 150);
-            la_text(fb, &r->f8, 5, fb->h - 13, verdict, verdict_ok ? 140 : 255, verdict_ok ? 255 : 120,
+            la_fill(fb, 0, fb->h - 15, tw + 14, 15, 8, 12, 20, 175);
+            la_fill(fb, 0, fb->h - 15, tw + 14, 1, 130, 155, 190, 90);
+            la_text(fb, &r->f8, 7, fb->h - 13, verdict, verdict_ok ? 140 : 255, verdict_ok ? 255 : 120,
                     verdict_ok ? 160 : 120, 255);
         }
     }
@@ -1522,7 +1925,36 @@ typedef struct {
     const tr_prog_state_t *pst; /* env_mode 1 trace: explored-map memory, else NULL */
 } out_t;
 
-static int emit_frame(out_t *o, const tr_tick_sim_t *sim, int tick, const char *verdict, int ok,
+/* Presentation-only light scan+blur for client=0 (ded_serv) traces so they
+ * replay bit-exact without touching Main.rand while still rendering full
+ * Terraria tile, sky, torch, and furnace lighting. */
+static void render_light_fallback(tr_tick_sim_t *sim, const rr_t *r)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t x0 = (int32_t)floorf(r->cam_x / 16.0f) - 18;
+    int32_t y0 = (int32_t)floorf(r->cam_y / 16.0f) - 18;
+    int32_t lw = r->fb.w / 16 + 38;
+    int32_t lh = r->fb.h / 16 + 38;
+    if (lw > TR_LIGHT_CAP_W) lw = TR_LIGHT_CAP_W;
+    if (lh > TR_LIGHT_CAP_H) lh = TR_LIGHT_CAP_H;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x0 + lw > w->width) lw = w->width - x0;
+    if (y0 + lh > w->height) lh = w->height - y0;
+    if (lw <= 0 || lh <= 0)
+        return;
+    sim->light.global_brightness = 1.2f;
+    sim->client.working_area.x = x0;
+    sim->client.working_area.y = y0;
+    sim->client.working_area.w = lw;
+    sim->client.working_area.h = lh;
+    if (tr_light_scan(sim, x0, y0, lw, lh) == TR_TICK_OK
+        && tr_light_blur_present(sim) == TR_TICK_OK) {
+        sim->client.active_area = sim->client.working_area;
+    }
+}
+
+static int emit_frame(out_t *o, tr_tick_sim_t *sim, int tick, const char *verdict, int ok,
                       int reticle)
 {
     rr_t *r = o->r;
@@ -1540,6 +1972,8 @@ static int emit_frame(out_t *o, const tr_tick_sim_t *sim, int tick, const char *
         view_w = split;
     }
     update_camera(r, sim, view_w);
+    if (!sim->client.on)
+        render_light_fallback(sim, r);
     draw_sky(r, sim);
     draw_world(r, sim);
     diff_tiles(r, sim, tick, prev_tiles);
@@ -1583,8 +2017,8 @@ static int parse_args(rc_cfg_t *c, int argc, char **argv)
 {
     int i;
     memset(c, 0, sizeof(*c));
-    c->w = 640;
-    c->h = 360;
+    c->w = 960;
+    c->h = 540;
     snprintf(c->atlas, sizeof(c->atlas), "/tmp/luminite_renders/sprites.atlas");
     snprintf(c->out, sizeof(c->out), "/tmp/luminite_renders/out.mp4");
     for (i = 1; i + 1 < argc; i += 2) {

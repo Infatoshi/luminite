@@ -24,6 +24,8 @@ cs/runner/bin/
 cs/runner/obj/
 **/Content/
 *.xnb
+assets/
+*.atlas
 
 # Strip patches carry decompiled context lines; they live in the private
 # archive (research/terraria-worldmodel-archive/terra-rl/strip/), not here.

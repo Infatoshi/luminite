@@ -155,11 +155,13 @@ static inline void la_rect(la_fb_t *fb, int x0, int y0, int w, int h, int t, int
 }
 
 /* Axis-aligned blit of sprite rect (sx, sy, sw, sh) to (dx, dy), optional
- * horizontal flip, per-channel tint (255 = unchanged) and global alpha. */
+ * flip bitmask (1 = horizontal, 2 = vertical), per-channel tint (255 = unchanged)
+ * and global alpha. */
 static inline void la_blit(la_fb_t *fb, const la_sprite_t *s, int sx, int sy, int sw, int sh, int dx, int dy,
                     int flip, int tr, int tg, int tb, int alpha)
 {
     int x, y;
+    int fh = (flip & 1) != 0, fv = (flip & 2) != 0;
     if (!s || !s->px)
         return;
     if (sx < 0) { sw += sx; dx -= sx; sx = 0; }
@@ -171,14 +173,14 @@ static inline void la_blit(la_fb_t *fb, const la_sprite_t *s, int sx, int sy, in
         const uint8_t *row;
         if (fy < 0 || fy >= fb->h)
             continue;
-        row = s->px + ((size_t)(sy + y) * s->w + sx) * 4;
+        row = s->px + ((size_t)(sy + (fv ? sh - 1 - y : y)) * s->w + sx) * 4;
         for (x = 0; x < sw; x++) {
             int fx = dx + x;
             const uint8_t *p;
             int a;
             if (fx < 0 || fx >= fb->w)
                 continue;
-            p = row + (size_t)(flip ? sw - 1 - x : x) * 4;
+            p = row + (size_t)(fh ? sw - 1 - x : x) * 4;
             a = p[3] * alpha / 255;
             if (a)
                 la_blend(fb->px + ((size_t)fy * fb->w + fx) * 4, p[0] * tr / 255, p[1] * tg / 255,
@@ -187,8 +189,10 @@ static inline void la_blit(la_fb_t *fb, const la_sprite_t *s, int sx, int sy, in
     }
 }
 
-/* Rotated, scaled blit: the sprite rect's origin (ox, oy) lands on (cx, cy)
- * in the framebuffer; rot in radians (XNA convention, clockwise on screen). */
+/* Rotated, scaled blit matching XNA SpriteBatch.Draw semantics: the sprite
+ * rect's origin (ox, oy) in post-flip local coordinates lands on (cx, cy) in
+ * the framebuffer; rot in radians (clockwise on screen); flip bitmask:
+ * 1 = FlipHorizontally, 2 = FlipVertically. */
 static inline void la_blit_rot(la_fb_t *fb, const la_sprite_t *s, int sx, int sy, int sw, int sh, float cx,
                         float cy, float ox, float oy, float rot, float scale, int flip, int tr, int tg,
                         int tb, int alpha)
@@ -196,11 +200,12 @@ static inline void la_blit_rot(la_fb_t *fb, const la_sprite_t *s, int sx, int sy
     float c = cosf(rot), sn = sinf(rot);
     float corners[4][2] = {{0, 0}, {(float)sw, 0}, {0, (float)sh}, {(float)sw, (float)sh}};
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
+    int fh = (flip & 1) != 0, fv = (flip & 2) != 0;
     int i, x, y;
     if (!s || !s->px || scale <= 0.0f || sw <= 0 || sh <= 0)
         return;
     if (fabsf(rot) < 1e-4f && fabsf(scale - 1.0f) < 1e-4f) {
-        la_blit(fb, s, sx, sy, sw, sh, (int)floorf(cx - (flip ? sw - ox : ox) + 0.5f),
+        la_blit(fb, s, sx, sy, sw, sh, (int)floorf(cx - ox + 0.5f),
                 (int)floorf(cy - oy + 0.5f), flip, tr, tg, tb, alpha);
         return;
     }
@@ -229,8 +234,10 @@ static inline void la_blit_rot(la_fb_t *fb, const la_sprite_t *s, int sx, int sy
             iy = (int)floorf(ly);
             if (ix < 0 || iy < 0 || ix >= sw || iy >= sh)
                 continue;
-            if (flip)
+            if (fh)
                 ix = sw - 1 - ix;
+            if (fv)
+                iy = sh - 1 - iy;
             p = s->px + ((size_t)(sy + iy) * s->w + (sx + ix)) * 4;
             a = p[3] * alpha / 255;
             if (a)
