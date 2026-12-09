@@ -494,12 +494,44 @@ int tr_npc_ai_style_051(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     if (rc != TR_TICK_OK)
                         return rc;
                 }
-                if (expert_mode(sim))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_051 expert hook tentacles NPC.cs 22818");
-            } else if (expert_mode(sim)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_051 expert tentacle regrow NPC.cs 22829");
+                if (expert_mode(sim)) {
+                    /* NPC.cs 22816-22825: expert hook tentacles. */
+                    int32_t num799;
+                    int32_t num800;
+                    for (num799 = 0; num799 < 200; num799++) {
+                        if (num799 < sim->npc_count && sim->npcs[num799].active
+                            && sim->npcs[num799].ai_style == 52) {
+                            for (num800 = 0; num800 < num796 / 2 - 1; num800++) {
+                                rc = tr_npc_new(sim, tr_f32_to_i32(npc_center_x(npc)),
+                                                tr_f32_to_i32(npc_center_y(npc)), 264,
+                                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255,
+                                                &slot);
+                                if (rc != TR_TICK_OK)
+                                    return rc;
+                                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
+                                    sim->npcs[slot].ai[3] = (float)(num799 + 1);
+                            }
+                        }
+                    }
+                }
+            } else if (expert_mode(sim)
+                       && tr_rng_next_max(&sim->main_rand, 60, 22827u) == 0) {
+                /* NPC.cs 22827-22837: expert tentacle regrow. */
+                int32_t num802 = 0;
+                int32_t num803;
+                for (num803 = 0; num803 < 200; num803++) {
+                    if (num803 < sim->npc_count && sim->npcs[num803].active
+                        && sim->npcs[num803].type == 264 && sim->npcs[num803].ai[3] == 0.0f)
+                        num802++;
+                }
+                if (num802 < 8
+                    && tr_rng_next_max(&sim->main_rand, (num802 + 1) * 10, 22834u) <= 1) {
+                    rc = tr_npc_new(sim, tr_f32_to_i32(npc_center_x(npc)),
+                                    tr_f32_to_i32(npc_center_y(npc)), 264, npc->who_am_i,
+                                    0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
         if (npc->local_ai[2] == 0.0f) {
