@@ -1,0 +1,1387 @@
+// Removed vector dependency for MinGRU activations - now uses raw pointers
+
+#ifndef PUFFERLIB_MODELS_CU
+#define PUFFERLIB_MODELS_CU
+
+#include <cstdint>
+#include <stdlib.h>
+#include <cuda_runtime.h>
+
+#include "kernels.cu"
+
+// Signatures used by encoder and decoder. Writing custom nets in 4.0 requires a fair bit of code,
+// because you are responsible for defining your own activation and gradient buffers.
+// In practice, this is fairly simple. See our Encoder and Decoder for examples.
+// You probably only ever need a custom Encoder
+typedef void (*init_weights_fn)(void* weights, ulong* seed, cudaStream_t stream);
+typedef void (*reg_params_fn)(void* weights, Allocator* alloc);
+typedef void (*reg_train_fn)(void* weights, void* buf, Allocator* acts, Allocator* grads, int B_TT);
+typedef void (*reg_rollout_fn)(void* weights, void* buf, Allocator* alloc, int B);
+typedef void* (*create_weights_fn)(void* self);
+typedef void  (*free_weights_fn)(void* weights);
+typedef void  (*free_activations_fn)(void* activations);
+typedef PrecisionTensor (*forward_fn)(void* weights, void* activations, PrecisionTensor input, cudaStream_t stream);
+typedef void (*encoder_backward_fn)(void* weights, void* activations,
+    PrecisionTensor grad, cudaStream_t stream);
+typedef PrecisionTensor (*decoder_backward_fn)(void* weights, void* activations,
+    FloatTensor grad_logits, FloatTensor grad_logstd, FloatTensor grad_value, cudaStream_t stream);
+typedef PrecisionTensor (*network_forward_fn)(void* weights, PrecisionTensor x,
+    PrecisionTensor state, void* activations, cudaStream_t stream);
+typedef PrecisionTensor (*network_forward_train_fn)(void* weights, PrecisionTensor x,
+    PrecisionTensor state, void* activations, cudaStream_t stream);
+typedef PrecisionTensor (*network_backward_fn)(void* weights,
+    PrecisionTensor grad, void* activations, cudaStream_t stream);
+
+struct Encoder {
+    forward_fn forward;
+    encoder_backward_fn backward;
+    init_weights_fn init_weights;
+    reg_params_fn reg_params;
+    reg_train_fn reg_train;
+    reg_rollout_fn reg_rollout;
+    create_weights_fn create_weights;
+    free_weights_fn free_weights;
+    free_activations_fn free_activations;
+    int in_dim, out_dim;
+    int obs_stride;
+    size_t activation_size;  // sizeof(EncoderActivations) or custom override
+};
+
+struct Decoder {
+    forward_fn forward;
+    decoder_backward_fn backward;
+    init_weights_fn init_weights;
+    reg_params_fn reg_params;
+    reg_train_fn reg_train;
+    reg_rollout_fn reg_rollout;
+    create_weights_fn create_weights;
+    free_weights_fn free_weights;
+    free_activations_fn free_activations;
+    int hidden_dim, output_dim;
+    bool continuous;
+};
+
+struct Network {
+    network_forward_fn forward;
+    network_forward_train_fn forward_train;
+    network_backward_fn backward;
+    init_weights_fn init_weights;
+    reg_params_fn reg_params;
+    reg_train_fn reg_train;
+    reg_rollout_fn reg_rollout;
+    create_weights_fn create_weights;
+    free_weights_fn free_weights;
+    free_activations_fn free_activations;
+    int hidden, num_layers, horizon;
+};
+
+struct EncoderWeights {
+    PrecisionTensor weight;
+    int in_dim, out_dim;
+    int obs_stride;
+};
+
+struct EncoderActivations {
+    PrecisionTensor out, saved_input, sliced_input, wgrad_scratch;
+};
+
+#ifndef ALIAS_TRAIN_LINEAR_INPUTS
+#define ALIAS_TRAIN_LINEAR_INPUTS 1
+#endif
+
+#ifndef MINGRU_FUSE_HIGHWAY_GRAD_ADD
+#define MINGRU_FUSE_HIGHWAY_GRAD_ADD 1
+#endif
+
+// The core of 4.0 is the MinGRU fused scan operation. This allows us to parallelize
+// training across the sequence dimension and scale to longer sequences
+__device__ __forceinline__ void log_coeffs_and_values_fwd(float gate, float hidden,
+        float* log_coeff_out, float* log_value_out) {
+    float abs_gate = fabsf(gate);
+    float sp_neg = log1pf(expf(-abs_gate));
+    float softplus_gate = (gate >= 0.0f) ? gate + sp_neg : sp_neg;
+    float softplus_neg_gate = (gate >= 0.0f) ? sp_neg : -gate + sp_neg;
+    *log_coeff_out = -softplus_gate;
+    float log_tilde_h = (hidden >= 0.0f) ? logf(hidden + 0.5f) : -softplus_fwd(-hidden);
+    *log_value_out = -softplus_neg_gate + log_tilde_h;
+}
+
+__device__ __forceinline__ void log_coeffs_and_values_bwd(float grad_log_coeffs, float grad_log_values,
+        float gate, float hidden, float* grad_gate_out, float* grad_hidden_out) {
+    float sig_gate = sigmoid(gate);
+    *grad_gate_out = -grad_log_coeffs * sig_gate + grad_log_values * (1.0f - sig_gate);
+    *grad_hidden_out = (hidden >= 0.0f) ? grad_log_values / (hidden + 0.5f) : grad_log_values * sigmoid(-hidden);
+}
+
+__global__ void mingru_gate(precision_t* out, precision_t* next_state,
+        const precision_t* combined, const precision_t* state_in,
+        const precision_t* x_in, const precision_t* terminals, int H, int B) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int N = B * H;
+    if (idx >= N) {
+        return;
+    }
+
+    int b = idx / H;
+    int h = idx % H;
+
+    // combined = linear(x_in) = (B, H) -> (B, 3*H)
+    int combined_base = b * 3 * H;
+    float hidden = to_float(combined[combined_base + h]);
+    float gate = to_float(combined[combined_base + H + h]);
+    float proj = to_float(combined[combined_base + 2*H + h]);
+    float state = (terminals != nullptr && to_float(terminals[b]) > 0.5f)
+        ? 0.0f : to_float(state_in[idx]);
+    float x = to_float(x_in[idx]);
+
+    // mingru_gate computation
+    float gate_sigmoid = sigmoid(gate);
+    float hidden_tilde = (hidden >= 0.0f) ? hidden + 0.5f : fast_sigmoid(hidden);
+    float mingru_out = lerp(state, hidden_tilde, gate_sigmoid);
+
+    // next_state is mingru_out (for recurrence)
+    next_state[idx] = from_float(mingru_out);
+
+    // Highway connection: sigmoid(proj) * mingru_out + (1 - sigmoid(proj)) * x (highway gate)
+    float proj_sigmoid = sigmoid(proj);
+    out[idx] = from_float(proj_sigmoid * mingru_out + (1.0f - proj_sigmoid) * x);
+}
+
+// Prefix scan buffers
+struct PrefixScan {
+    precision_t* combined_ptr = nullptr;
+    precision_t* state_ptr = nullptr;
+    precision_t* input_ptr = nullptr;      // (B, T, H) original input before projection (for highway gate)
+    const precision_t* terminals_ptr = nullptr; // optional (B, T); >0.5 resets hidden state BEFORE step t
+    int B = 0, T = 0, H = 0;
+    FloatTensor a_star, s_vals, log_values_buf;
+    FloatTensor backward_chunks;
+    PrecisionTensor out, next_state;
+    PrecisionTensor grad_combined, grad_state;
+    PrecisionTensor grad_input;        // (B, T, H) highway gate gradient w.r.t. input
+};
+
+// Checkpointing trades off partial recomputation for memory bandwidth.
+#define CHECKPOINT_INTERVAL 4
+__device__ __forceinline__ void mingru_scan_forward_impl(PrefixScan scan) {
+    int T_seq = scan.T, H = scan.H, B = scan.B;
+    precision_t* __restrict__ out = scan.out.data;
+    precision_t* __restrict__ next_state = scan.next_state.data;
+    float* __restrict__ a_star_buf = scan.a_star.data;
+    float* __restrict__ s_buf = scan.s_vals.data;
+    float* __restrict__ log_values_buf = scan.log_values_buf.data;
+    const precision_t* __restrict__ combined = scan.combined_ptr;
+    const precision_t* __restrict__ state = scan.state_ptr;
+    const precision_t* __restrict__ input = scan.input_ptr;
+    const precision_t* __restrict__ terminals = scan.terminals_ptr;
+
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B * H) {
+        return;
+    }
+
+    int b = idx / H;
+    int h = idx % H;
+
+    int bH = b * H;
+    int H3 = 3 * H;
+    int H2 = 2 * H;
+    int bHT = bH * T_seq;
+    int out_base = bHT + h;
+    int cbase = 3 * bHT;
+
+    float a_star = 0.0f;
+    float log_value = 0.0f;
+
+    // Handle t=0 outside the loop: use log(state), coeff = 0
+    float s = __logf(to_float(state[bH + h]));
+    log_value = s;
+
+    int T_out = T_seq + 1;
+    int buf_base = b * T_out * H + h;
+    int buf_curr = buf_base;
+    a_star_buf[buf_curr] = a_star;
+    s_buf[buf_curr] = s;
+    log_values_buf[buf_curr] = log_value;
+
+    const precision_t* combined_h_base = &combined[cbase + h];
+    const precision_t* combined_g_base = &combined[cbase + H + h];
+    const precision_t* combined_p_base = &combined[cbase + H2 + h];
+
+    // Loop t=1..T_seq with sparse checkpointing
+    float scan_result = 0.0f;
+    int out_curr = out_base;
+    int t_offset = 0;
+
+    for (int t = 1; t < T_seq + 1; t++) {
+        float hidden_val = to_float(combined_h_base[t_offset]);
+        float gate_val = to_float(combined_g_base[t_offset]);
+        float proj_val = to_float(combined_p_base[t_offset]);
+        float x_val = to_float(input[out_base + (t - 1) * H]);
+
+        float log_coeff_val;
+        log_coeffs_and_values_fwd(gate_val, hidden_val, &log_coeff_val, &log_value);
+
+        bool is_term = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+        if (is_term) {
+            a_star = 0.0f;
+            s = log_value;
+            scan_result = __expf(log_value);
+        } else {
+            // a_star[t] = sum_{i=0}^t log_coeffs[i]
+            a_star += log_coeff_val;
+            float z = log_value - a_star;
+            s = logaddexp(s, z);
+            scan_result = __expf(a_star + s);
+        }
+        float proj_sigmoid = sigmoid(proj_val);
+
+        // out = sigmoid(proj) * scan_result + (1 - sigmoid(proj)) * x (highway gate)
+        out[out_curr] = from_float(proj_sigmoid * scan_result + (1.0f - proj_sigmoid) * x_val);
+
+        buf_curr += H;
+        out_curr += H;
+        t_offset += H3;
+
+        if (t % CHECKPOINT_INTERVAL == 0) {
+            a_star_buf[buf_curr] = a_star;
+            s_buf[buf_curr] = s;
+            log_values_buf[buf_curr] = log_value;
+        }
+    }
+
+    // Write timestep T to next_state (raw scan_result, no proj, for recurrence)
+    next_state[bH + h] = from_float(scan_result);
+}
+
+__global__ void mingru_scan_forward_ref(PrefixScan scan) {
+    mingru_scan_forward_impl(scan);
+}
+
+__global__ void mingru_scan_forward(PrefixScan scan) {
+    mingru_scan_forward_impl(scan);
+}
+
+// Reads sparse checkpoints from forward pass, recomputes intermediate values in chunks
+__global__ void mingru_scan_backward_ref(PrefixScan scan,
+        const precision_t* __restrict__ grad_out,
+        const precision_t* __restrict__ grad_next_state) {
+    int T_seq = scan.T, H = scan.H, B = scan.B;
+    precision_t* __restrict__ grad_combined = scan.grad_combined.data;
+    precision_t* __restrict__ grad_state = scan.grad_state.data;
+    precision_t* __restrict__ grad_input = scan.grad_input.data;
+    const precision_t* __restrict__ combined = scan.combined_ptr;
+    const precision_t* __restrict__ state = scan.state_ptr;
+    const precision_t* __restrict__ input = scan.input_ptr;
+    const precision_t* __restrict__ terminals = scan.terminals_ptr;
+    const float* __restrict__ a_star_buf = scan.a_star.data;
+    const float* __restrict__ s_buf = scan.s_vals.data;
+    const float* __restrict__ log_values_buf = scan.log_values_buf.data;
+
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B * H) {
+        return;
+    }
+
+    int b = idx / H;
+    int h = idx % H;
+
+    int bHT = b * H * T_seq;
+    int cbase = 3 * bHT;
+    int H3 = 3 * H;
+    int H2 = 2 * H;
+    const int state_idx = b * H + h;
+    const int out_base = bHT + h;
+
+    const precision_t* combined_h_base = &combined[cbase + h];
+    const precision_t* combined_g_base = &combined[cbase + H + h];
+    const precision_t* combined_p_base = &combined[cbase + H2 + h];
+
+    precision_t* grad_combined_h_base = &grad_combined[cbase + h];
+    precision_t* grad_combined_g_base = &grad_combined[cbase + H + h];
+    precision_t* grad_combined_p_base = &grad_combined[cbase + H2 + h];
+
+    int T_out = T_seq + 1;
+    int buf_base = b * T_out * H + h;
+
+    float acc = 0.0;
+    float s_val_next = 0.0;
+    float carry_grad_a = 0.0;
+
+    for (int chunk_end = T_seq; chunk_end > 0; chunk_end -= CHECKPOINT_INTERVAL) {
+        int chunk_start = (chunk_end > CHECKPOINT_INTERVAL) ? (chunk_end - CHECKPOINT_INTERVAL) : 0;
+        int chunk_len = chunk_end - chunk_start;
+
+        // Chunk storage in registers
+        float chunk_a_star[CHECKPOINT_INTERVAL];
+        float chunk_s[CHECKPOINT_INTERVAL];
+        float chunk_log_values[CHECKPOINT_INTERVAL];
+        float chunk_hidden[CHECKPOINT_INTERVAL];
+        float chunk_gate[CHECKPOINT_INTERVAL];
+
+        // Load checkpoint from global memory
+        int ckpt_buf_idx = buf_base + chunk_start * H;
+        float recomp_a_star = a_star_buf[ckpt_buf_idx];
+        float recomp_s = s_buf[ckpt_buf_idx];
+        float recomp_log_value = log_values_buf[ckpt_buf_idx];
+
+        // Recompute and store from chunk_start to chunk_end
+        for (int i = 0; i < chunk_len; ++i) {
+            int t = chunk_start + 1 + i;
+            int t_offset = (t - 1) * H3;
+            float hv = to_float(combined_h_base[t_offset]);
+            float gv = to_float(combined_g_base[t_offset]);
+
+            float lc;
+            log_coeffs_and_values_fwd(gv, hv, &lc, &recomp_log_value);
+            bool is_term = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+            if (is_term) {
+                recomp_a_star = 0.0f;
+                recomp_s = recomp_log_value;
+            } else {
+                recomp_a_star += lc;
+                float z = recomp_log_value - recomp_a_star;
+                recomp_s = logaddexp(recomp_s, z);
+            }
+
+            chunk_a_star[i] = recomp_a_star;
+            chunk_s[i] = recomp_s;
+            chunk_log_values[i] = recomp_log_value;
+            chunk_hidden[i] = hv;
+            chunk_gate[i] = gv;
+        }
+
+        for (int i = chunk_len - 1; i >= 0; --i) {
+            int t = chunk_start + 1 + i;
+            int t_offset = (t - 1) * H3;
+
+            float a_star_t = chunk_a_star[i];
+            float s_t = chunk_s[i];
+            float log_value_t = chunk_log_values[i];
+            float hidden_val = chunk_hidden[i];
+            float gate_val = chunk_gate[i];
+
+            float proj_val = to_float(combined_p_base[t_offset]);
+            int input_idx = out_base + (t - 1) * H;
+            float x_val = to_float(input[input_idx]);
+
+            float scan_result = __expf(a_star_t + s_t);
+            float z = log_value_t - a_star_t;
+
+            float grad_out_val = to_float(grad_out[input_idx]);
+            float grad_scan_from_next = (t == T_seq) ? to_float(grad_next_state[state_idx]) : 0.0f;
+            float proj_sigmoid = sigmoid(proj_val);
+
+            // Highway gate gradients: out = sigmoid(proj) * scan_result + (1 - sigmoid(proj)) * x
+            float grad_scan_result = grad_scan_from_next + grad_out_val * proj_sigmoid;
+            float grad_proj = grad_out_val * (scan_result - x_val) * proj_sigmoid * (1.0f - proj_sigmoid);
+            grad_input[input_idx] = from_float(grad_out_val * (1.0f - proj_sigmoid));
+
+            float grad_log_h = grad_scan_result * scan_result;
+            float grad_s = grad_log_h;
+
+            bool is_term_t = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+            bool is_term_next = (t < T_seq && terminals != nullptr && to_float(terminals[b * T_seq + t]) > 0.5f);
+
+            if (t == T_seq || is_term_next) {
+                acc = grad_s;
+                carry_grad_a = 0.0f;
+            } else {
+                acc = grad_s + acc * __expf(s_t - s_val_next);
+            }
+            float grad_z = is_term_t ? acc : (acc * __expf(z - s_t));
+            s_val_next = s_t;
+
+            float grad_a = is_term_t ? 0.0f : (grad_log_h + carry_grad_a - grad_z);
+            carry_grad_a = grad_a;
+
+            float grad_g, grad_h;
+            log_coeffs_and_values_bwd(grad_a, grad_z, gate_val, hidden_val, &grad_g, &grad_h);
+
+            grad_combined_h_base[t_offset] = from_float(grad_h);
+            grad_combined_g_base[t_offset] = from_float(grad_g);
+            grad_combined_p_base[t_offset] = from_float(grad_proj);
+        }
+    }
+
+    bool is_term_1 = (terminals != nullptr && to_float(terminals[b * T_seq]) > 0.5f);
+    float st0 = to_float(state[state_idx]);
+    if (is_term_1 || st0 == 0.0f) {
+        grad_state[state_idx] = from_float(0.0f);
+    } else {
+        int ckpt_0_idx = buf_base;
+        float a_star_0 = a_star_buf[ckpt_0_idx];
+        float s_0 = s_buf[ckpt_0_idx];
+        float log_value_0 = log_values_buf[ckpt_0_idx];
+        float z_0 = log_value_0 - a_star_0;
+        acc = acc * __expf(s_0 - s_val_next);
+        float grad_z_0 = acc * __expf(z_0 - s_0);
+        grad_state[state_idx] = from_float(grad_z_0 / st0);
+    }
+}
+
+// Split the reverse scan into independent chunks (from pufferlib-pr-trainer dd6c1fa0).
+// Builds chunk-local values in parallel, replays the cheap carries in reference
+// order, then applies all chunks in parallel. Bitwise-identical to _ref for T <= 256.
+#define MINGRU_BACKWARD_CHUNK 4
+#define MINGRU_BACKWARD_H_TILE 16
+__global__ void mingru_scan_backward_tiled(PrefixScan scan,
+        const precision_t* __restrict__ grad_out,
+        const precision_t* __restrict__ grad_next_state) {
+    int T_seq = scan.T, H = scan.H;
+    int h_tiles = (H + MINGRU_BACKWARD_H_TILE - 1) / MINGRU_BACKWARD_H_TILE;
+    int b = blockIdx.x / h_tiles;
+    int h_tile = blockIdx.x - b * h_tiles;
+    int chunk = threadIdx.x / MINGRU_BACKWARD_H_TILE;
+    int lane = threadIdx.x - chunk * MINGRU_BACKWARD_H_TILE;
+    int h = h_tile * MINGRU_BACKWARD_H_TILE + lane;
+    bool valid = h < H;
+    const precision_t* __restrict__ terminals = scan.terminals_ptr;
+
+    extern __shared__ float shared[];
+    int shared_steps = T_seq * MINGRU_BACKWARD_H_TILE;
+    float* shared_u = shared;
+    float* shared_k = shared_u + shared_steps;
+    float* shared_s = shared_k + shared_steps;
+
+    int bHT = b * H * T_seq;
+    int cbase = 3 * bHT;
+    int H3 = 3 * H;
+    int H2 = 2 * H;
+    int state_idx = b * H + h;
+    int out_base = bHT + h;
+    int buf_base = b * (T_seq + 1) * H + h;
+    int chunk_start = chunk * MINGRU_BACKWARD_CHUNK + 1;
+    int chunk_end = min(T_seq, chunk_start + MINGRU_BACKWARD_CHUNK - 1);
+
+    if (valid) {
+        int checkpoint_idx = buf_base + (chunk_start - 1) * H;
+        float a_star = scan.a_star.data[checkpoint_idx];
+        float s = scan.s_vals.data[checkpoint_idx];
+        float log_value = scan.log_values_buf.data[checkpoint_idx];
+        for (int t = chunk_start; t <= chunk_end; ++t) {
+            int t_offset = (t - 1) * H3;
+            int input_idx = out_base + (t - 1) * H;
+            int shared_idx = (t - 1) * MINGRU_BACKWARD_H_TILE + lane;
+            float hidden_val = to_float(scan.combined_ptr[cbase + h + t_offset]);
+            float gate_val = to_float(scan.combined_ptr[cbase + H + h + t_offset]);
+            float proj_val = to_float(scan.combined_ptr[cbase + H2 + h + t_offset]);
+            float log_coeff;
+            log_coeffs_and_values_fwd(
+                gate_val, hidden_val, &log_coeff, &log_value);
+            bool is_term = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+            float scan_result, k_val;
+            if (is_term) {
+                a_star = 0.0f;
+                s = log_value;
+                scan_result = __expf(log_value);
+                k_val = 1.0f;
+            } else {
+                a_star += log_coeff;
+                float z = log_value - a_star;
+                s = logaddexp(s, z);
+                scan_result = __expf(a_star + s);
+                k_val = __expf(z - s);
+            }
+            float grad_out_val = to_float(grad_out[input_idx]);
+            float proj_sigmoid = sigmoid(proj_val);
+            float grad_scan_from_next = (t == T_seq)
+                ? to_float(grad_next_state[state_idx]) : 0.0f;
+            shared_u[shared_idx] = (grad_scan_from_next
+                + grad_out_val * proj_sigmoid) * scan_result;
+            shared_k[shared_idx] = k_val;
+            shared_s[shared_idx] = s;
+
+            float x_val = to_float(scan.input_ptr[input_idx]);
+            scan.grad_combined.data[cbase + H2 + h + t_offset] = from_float(
+                grad_out_val * (scan_result - x_val)
+                * proj_sigmoid * (1.0f - proj_sigmoid));
+            scan.grad_input.data[input_idx] = from_float(
+                grad_out_val * (1.0f - proj_sigmoid));
+        }
+    }
+    __syncthreads();
+
+    if (chunk == 0 && valid) {
+        float acc = 0.0f;
+        float carry_grad_a = 0.0f;
+        float s_next = shared_s[(T_seq - 1) * MINGRU_BACKWARD_H_TILE + lane];
+        for (int t = T_seq; t > 0; --t) {
+            int boundary_chunk = (t - 1) / MINGRU_BACKWARD_CHUNK;
+            if (t == T_seq || t % MINGRU_BACKWARD_CHUNK == 0) {
+                float* boundary = &scan.backward_chunks.data[
+                    (boundary_chunk * scan.B * H + state_idx) * 2];
+                boundary[0] = acc;
+                boundary[1] = carry_grad_a;
+            }
+            int shared_idx = (t - 1) * MINGRU_BACKWARD_H_TILE + lane;
+            float grad_log_h = shared_u[shared_idx];
+            float s_t = shared_s[shared_idx];
+            bool is_term_t = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+            bool is_term_next = (t < T_seq && terminals != nullptr && to_float(terminals[b * T_seq + t]) > 0.5f);
+            float alpha_t = (t == T_seq || is_term_next) ? 0.0f : __expf(s_t - s_next);
+            if (t == T_seq || is_term_next) {
+                acc = grad_log_h;
+                carry_grad_a = 0.0f;
+            } else {
+                acc = __fmaf_rn(acc, alpha_t, grad_log_h);
+            }
+            float grad_z = acc * shared_k[shared_idx];
+            float grad_a = is_term_t ? 0.0f : __fsub_rn(
+                __fadd_rn(grad_log_h, carry_grad_a), grad_z);
+            carry_grad_a = grad_a;
+            shared_s[shared_idx] = alpha_t;
+            s_next = s_t;
+        }
+        bool is_term_1 = (terminals != nullptr && to_float(terminals[b * T_seq]) > 0.5f);
+        float st0 = to_float(scan.state_ptr[state_idx]);
+        if (is_term_1 || st0 == 0.0f) {
+            scan.grad_state.data[state_idx] = from_float(0.0f);
+        } else {
+            acc *= __expf(scan.s_vals.data[buf_base] - s_next);
+            scan.grad_state.data[state_idx] = from_float(acc / st0);
+        }
+    }
+    __syncthreads();
+
+    if (valid) {
+        float* boundary = &scan.backward_chunks.data[(chunk * scan.B * H + state_idx) * 2];
+        float acc = boundary[0];
+        float carry_grad_a = boundary[1];
+        for (int t = chunk_end; t >= chunk_start; --t) {
+            int t_offset = (t - 1) * H3;
+            int shared_idx = (t - 1) * MINGRU_BACKWARD_H_TILE + lane;
+            float grad_log_h = shared_u[shared_idx];
+            bool is_term_t = (terminals != nullptr && to_float(terminals[b * T_seq + (t - 1)]) > 0.5f);
+            bool is_term_next = (t < T_seq && terminals != nullptr && to_float(terminals[b * T_seq + t]) > 0.5f);
+            if (t == T_seq || is_term_next) {
+                acc = grad_log_h;
+                carry_grad_a = 0.0f;
+            } else {
+                acc = __fmaf_rn(acc, shared_s[shared_idx], grad_log_h);
+            }
+            float grad_z = acc * shared_k[shared_idx];
+            float grad_a = is_term_t ? 0.0f : __fsub_rn(
+                __fadd_rn(grad_log_h, carry_grad_a), grad_z);
+            carry_grad_a = grad_a;
+
+            float hidden_val = to_float(scan.combined_ptr[cbase + h + t_offset]);
+            float gate_val = to_float(scan.combined_ptr[cbase + H + h + t_offset]);
+            float grad_g, grad_h;
+            log_coeffs_and_values_bwd(
+                grad_a, grad_z, gate_val, hidden_val, &grad_g, &grad_h);
+            scan.grad_combined.data[cbase + h + t_offset] = from_float(grad_h);
+            scan.grad_combined.data[cbase + H + h + t_offset] = from_float(grad_g);
+        }
+    }
+}
+
+static void mingru_scan_backward(PrefixScan scan,
+        const precision_t* grad_out, const precision_t* grad_next_state, cudaStream_t stream) {
+    int chunks = (scan.T + MINGRU_BACKWARD_CHUNK - 1) / MINGRU_BACKWARD_CHUNK;
+    int h_tiles = (scan.H + MINGRU_BACKWARD_H_TILE - 1) / MINGRU_BACKWARD_H_TILE;
+    int threads = chunks * MINGRU_BACKWARD_H_TILE;
+    int shared_bytes = 3 * scan.T * MINGRU_BACKWARD_H_TILE * sizeof(float);
+    if (threads <= 1024 && shared_bytes <= 49152) {
+        mingru_scan_backward_tiled<<<scan.B * h_tiles, threads, shared_bytes, stream>>>(
+            scan, grad_out, grad_next_state);
+    } else {
+        mingru_scan_backward_ref<<<grid_size(scan.B * scan.H), BLOCK_SIZE, 0, stream>>>(
+            scan, grad_out, grad_next_state);
+    }
+}
+
+__global__ void sum_rows_to_precision_kernel(precision_t* __restrict__ dst,
+        const float* __restrict__ src, int R, int C) {
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+    if (col >= C) {
+        return;
+    }
+    float sum = 0.0f;
+    for (int r = 0; r < R; r++) {
+        sum += src[r * C + col];
+    }
+    dst[col] = from_float(sum);
+}
+
+__global__ void assemble_decoder_grad(
+        precision_t* __restrict__ dst, const float* __restrict__ grad_logits,
+        const float* __restrict__ grad_value, int B_TT, int od, int od_plus_1) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B_TT * od_plus_1) {
+        return;
+    }
+    int row = idx / od_plus_1, col = idx % od_plus_1;
+    dst[idx] = from_float((col < od) ? grad_logits[row * od + col] : (grad_value ? grad_value[row] : 0.0f));
+}
+
+__global__ void asym_slice_cols_kernel(
+        precision_t* __restrict__ dst, const precision_t* __restrict__ src,
+        int B, int dst_cols, int src_cols, int col_off) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B * dst_cols) return;
+    int b = idx / dst_cols;
+    int c = idx % dst_cols;
+    dst[idx] = src[(int64_t)b * src_cols + col_off + c];
+}
+
+static PrecisionTensor encoder_forward(void* w, void* activations, PrecisionTensor input, cudaStream_t stream) {
+    EncoderWeights* ew = (EncoderWeights*)w;
+    EncoderActivations* a = (EncoderActivations*)activations;
+    PrecisionTensor mm_in = input;
+    if (ew->obs_stride > ew->in_dim) {
+        int B = input.shape[0];
+        asym_slice_cols_kernel<<<grid_size(B * ew->in_dim), BLOCK_SIZE, 0, stream>>>(
+            a->sliced_input.data, input.data, B, ew->in_dim, ew->obs_stride, 0);
+        mm_in = a->sliced_input;
+    }
+    if (numel(a->saved_input.shape) > 1) {
+#if ALIAS_TRAIN_LINEAR_INPUTS
+        a->saved_input.data = mm_in.data;
+#else
+        puf_copy(&a->saved_input, &mm_in, stream);
+#endif
+    }
+    puf_mm(&mm_in, &ew->weight, &a->out, stream);
+    return a->out;
+}
+
+static void encoder_backward(void* w, void* activations, PrecisionTensor grad, cudaStream_t stream) {
+    EncoderActivations* a = (EncoderActivations*)activations;
+    puf_mm_tn(&grad, &a->saved_input, &a->wgrad_scratch, stream);
+}
+
+static void encoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
+    EncoderWeights* ew = (EncoderWeights*)w;
+    PrecisionTensor wt = {
+        .data = ew->weight.data,
+        .shape = {ew->out_dim, ew->in_dim},
+    };
+    puf_kaiming_init(&wt, std::sqrt(2.0f), (*seed)++, stream);
+}
+
+static void encoder_reg_params(void* w, Allocator* alloc) {
+    EncoderWeights* ew = (EncoderWeights*)w;
+    ew->weight = {.shape = {ew->out_dim, ew->in_dim}};
+    alloc_register(alloc,&ew->weight);
+}
+
+static void encoder_reg_train(void* w, void* activations, Allocator* acts, Allocator* grads, int B_TT) {
+    EncoderWeights* ew = (EncoderWeights*)w;
+    EncoderActivations* a = (EncoderActivations*)activations;
+    *a = (EncoderActivations){
+        .out =              {.shape = {B_TT, ew->out_dim}},
+        .saved_input =      {.shape = {B_TT, ew->in_dim}},
+        .sliced_input =     {.shape = {B_TT, ew->in_dim}},
+        .wgrad_scratch =    {.shape = {ew->out_dim, ew->in_dim}},
+    };
+    alloc_register(acts,&a->out);
+    if (ew->obs_stride > ew->in_dim) {
+        alloc_register(acts,&a->sliced_input);
+    }
+#if !ALIAS_TRAIN_LINEAR_INPUTS
+    alloc_register(acts,&a->saved_input);
+#endif
+    alloc_register(grads,&a->wgrad_scratch);
+}
+
+static void encoder_reg_rollout(void* w, void* activations, Allocator* alloc, int B) {
+    EncoderWeights* ew = (EncoderWeights*)w;
+    EncoderActivations* a = (EncoderActivations*)activations;
+    a->out = {.shape = {B, ew->out_dim}};
+    alloc_register(alloc,&a->out);
+    if (ew->obs_stride > ew->in_dim) {
+        a->sliced_input = {.shape = {B, ew->in_dim}};
+        alloc_register(alloc,&a->sliced_input);
+    }
+}
+
+static void* encoder_create_weights(void* self) {
+    Encoder* e = (Encoder*)self;
+    EncoderWeights* ew = (EncoderWeights*)calloc(1, sizeof(EncoderWeights));
+    ew->in_dim = e->in_dim; ew->out_dim = e->out_dim;
+    ew->obs_stride = (e->obs_stride > 0) ? e->obs_stride : e->in_dim;
+    return ew;
+}
+
+static void encoder_free_weights(void* weights) {
+    free(weights);
+}
+
+static void encoder_free_activations(void* activations) {
+    free(activations);
+}
+
+struct DecoderWeights {
+    PrecisionTensor weight, logstd;
+    int hidden_dim, output_dim;
+    bool continuous;
+};
+
+struct DecoderActivations {
+    PrecisionTensor out, grad_out, saved_input, grad_input, wgrad_scratch, logstd_scratch;
+};
+
+static PrecisionTensor decoder_forward(void* w, void* activations, PrecisionTensor input, cudaStream_t stream) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    DecoderActivations* a = (DecoderActivations*)activations;
+    if (numel(a->saved_input.shape) > 1) {
+#if ALIAS_TRAIN_LINEAR_INPUTS
+        a->saved_input.data = input.data;
+#else
+        puf_copy(&a->saved_input, &input, stream);
+#endif
+    }
+    puf_mm(&input, &dw->weight, &a->out, stream);
+    return a->out;
+}
+
+static void decoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    PrecisionTensor wt = {
+        .data = dw->weight.data,
+        .shape = {dw->output_dim + 1, dw->hidden_dim},
+    };
+    puf_kaiming_init(&wt, 1.0f, (*seed)++, stream);
+}
+
+static void decoder_reg_params(void* w, Allocator* alloc) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    dw->weight = {.shape = {dw->output_dim + 1, dw->hidden_dim}};
+    alloc_register(alloc,&dw->weight);
+    if (dw->continuous) {
+        dw->logstd = {.shape = {1, dw->output_dim}};
+        alloc_register(alloc,&dw->logstd);
+    }
+}
+
+static void decoder_reg_train(void* w, void* activations, Allocator* acts, Allocator* grads, int B_TT) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    DecoderActivations* a = (DecoderActivations*)activations;
+    int od1 = dw->output_dim + 1;
+    *a = (DecoderActivations){
+        .out =              {.shape = {B_TT, od1}},
+        .grad_out =         {.shape = {B_TT, od1}},
+        .saved_input =      {.shape = {B_TT, dw->hidden_dim}},
+        .grad_input =       {.shape = {B_TT, dw->hidden_dim}},
+        .wgrad_scratch =    {.shape = {od1, dw->hidden_dim}},
+        .logstd_scratch =   {.shape = {1, dw->output_dim}},
+    };
+    alloc_register(acts,&a->out);
+#if !ALIAS_TRAIN_LINEAR_INPUTS
+    alloc_register(acts,&a->saved_input);
+#endif
+    alloc_register(acts,&a->grad_out);
+    alloc_register(acts,&a->grad_input);
+    alloc_register(grads,&a->wgrad_scratch);
+    if (dw->continuous) alloc_register(grads,&a->logstd_scratch);
+}
+
+static void decoder_reg_rollout(void* w, void* activations, Allocator* alloc, int B) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    DecoderActivations* a = (DecoderActivations*)activations;
+    a->out = {.shape = {B, dw->output_dim + 1}};
+    alloc_register(alloc,&a->out);
+}
+
+static void* decoder_create_weights(void* self) {
+    Decoder* d = (Decoder*)self;
+    DecoderWeights* dw = (DecoderWeights*)calloc(1, sizeof(DecoderWeights));
+    dw->hidden_dim = d->hidden_dim; dw->output_dim = d->output_dim; dw->continuous = d->continuous;
+    return dw;
+}
+
+static void decoder_free_weights(void* weights) {
+    free(weights);
+}
+
+static void decoder_free_activations(void* activations) {
+    free(activations);
+}
+
+static PrecisionTensor decoder_backward(void* w, void* activations,
+    FloatTensor grad_logits, FloatTensor grad_logstd, FloatTensor grad_value, cudaStream_t stream) {
+    DecoderWeights* dw = (DecoderWeights*)w;
+    DecoderActivations* a = (DecoderActivations*)activations;
+    int B_TT = a->saved_input.shape[0];
+    int od = dw->output_dim, od1 = od + 1;
+    assemble_decoder_grad<<<grid_size(B_TT * od1), BLOCK_SIZE, 0, stream>>>(
+        a->grad_out.data, grad_logits.data, grad_value.data, B_TT, od, od1);
+    puf_mm_tn(&a->grad_out, &a->saved_input, &a->wgrad_scratch, stream);
+    if (dw->continuous && grad_logstd.data != nullptr) {
+        sum_rows_to_precision_kernel<<<grid_size(dw->output_dim), BLOCK_SIZE, 0, stream>>>(
+            a->logstd_scratch.data, grad_logstd.data, B_TT, dw->output_dim);
+    }
+    puf_mm_nn(&a->grad_out, &dw->weight, &a->grad_input, stream);
+    return a->grad_input;
+}
+
+struct MinGRUActivations {
+    int num_layers;
+    const precision_t* terminals_ptr; // optional (B,) rollout or (B, T) train reset mask
+    // Rollout
+    PrecisionTensor* combined;       // (B rollout, 3*T)[num_layers]
+    PrecisionTensor out;             // (B rollout, T)
+    PrecisionTensor next_state;      // (B rollout, T)
+    // Training
+    PrecisionTensor* saved_inputs;   // (B, TT, T)[num_layers]
+    PrefixScan* scan_bufs;           // [num_layers]
+    PrecisionTensor* combined_bufs;  // (B*TT, 3*T)[num_layers]
+    PrecisionTensor* wgrad_scratch;  // (3*T, T)[num_layers]
+    PrecisionTensor grad_input_buf;  // (B*TT, T)
+    PrecisionTensor grad_next_state; // (B, 1, T)
+};
+
+void mingru_activations_free(MinGRUActivations* a) {
+    free(a->combined);
+    free(a->saved_inputs);
+    free(a->scan_bufs);
+    free(a->combined_bufs);
+    free(a->wgrad_scratch);
+}
+
+struct MinGRUWeights {
+    int hidden, num_layers, horizon;
+    PrecisionTensor* weights;  // [num_layers]
+};
+
+static PrecisionTensor mingru_state_layer(MinGRUWeights* m, PrecisionTensor& state, int i) {
+    long B = state.shape[1], H = state.shape[2];
+    return {.data = state.data + i * B * H, .shape = {B, H}};
+}
+
+static void mingru_init_weights(void* w, ulong* seed, cudaStream_t stream) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    for (int i = 0; i < m->num_layers; i++) {
+        PrecisionTensor w2d = {
+            .data = m->weights[i].data,
+            .shape = {3 * m->hidden, m->hidden},
+        };
+        puf_kaiming_init(&w2d, 1.0f, (*seed)++, stream);
+    }
+}
+
+static void mingru_reg_params(void* w, Allocator* alloc) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    for (int i = 0; i < m->num_layers; i++) {
+        m->weights[i] = {.shape = {3 * m->hidden, m->hidden}};
+        alloc_register(alloc,&m->weights[i]);
+    }
+}
+
+static void mingru_reg_train(void* w, void* activations, Allocator* acts, Allocator* grads, int B_TT) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    int H = m->hidden, TT = m->horizon, B = B_TT / TT;
+    int backward_chunks = (TT + MINGRU_BACKWARD_CHUNK - 1) / MINGRU_BACKWARD_CHUNK;
+    a->num_layers = m->num_layers;
+    a->terminals_ptr = nullptr;
+    a->saved_inputs = (PrecisionTensor*)calloc(m->num_layers, sizeof(PrecisionTensor));
+    a->scan_bufs = (PrefixScan*)calloc(m->num_layers, sizeof(PrefixScan));
+    a->combined_bufs = (PrecisionTensor*)calloc(m->num_layers, sizeof(PrecisionTensor));
+    a->wgrad_scratch = (PrecisionTensor*)calloc(m->num_layers, sizeof(PrecisionTensor));
+    a->grad_input_buf = {.shape = {B_TT, H}};
+    a->grad_next_state = {.shape = {B, 1, H}};
+#if !MINGRU_FUSE_HIGHWAY_GRAD_ADD
+    alloc_register(acts,&a->grad_input_buf);
+#endif
+    alloc_register(acts,&a->grad_next_state);
+    for (int i = 0; i < m->num_layers; i++) {
+        a->scan_bufs[i] = {
+            .B = B, .T = TT, .H = H,
+            .a_star =           {.shape = {B, TT + 1, H}},
+            .s_vals =           {.shape = {B, TT + 1, H}},
+            .log_values_buf =   {.shape = {B, TT + 1, H}},
+            .backward_chunks =  {.shape = {backward_chunks, B, H, 2}},
+            .out =              {.shape = {B, TT, H}},
+            .next_state =       {.shape = {B, 1, H}},
+            .grad_combined =    {.shape = {B, TT, 3 * H}},
+            .grad_state =       {.shape = {B, 1, H}},
+            .grad_input =       {.shape = {B, TT, H}},
+        };
+        a->saved_inputs[i]  = {.shape = {B, TT, H}};
+        a->combined_bufs[i] = {.shape = {B_TT, 3 * H}};
+        a->wgrad_scratch[i] = {.shape = {3 * H, H}};
+#if !ALIAS_TRAIN_LINEAR_INPUTS
+        alloc_register(acts,&a->saved_inputs[i]);
+#endif
+        alloc_register(acts,&a->combined_bufs[i]);
+        alloc_register(acts,&a->scan_bufs[i].out);
+        alloc_register(acts,&a->scan_bufs[i].next_state);
+        alloc_register(acts,&a->scan_bufs[i].a_star);
+        alloc_register(acts,&a->scan_bufs[i].s_vals);
+        alloc_register(acts,&a->scan_bufs[i].log_values_buf);
+        alloc_register(acts,&a->scan_bufs[i].backward_chunks);
+        alloc_register(acts,&a->scan_bufs[i].grad_combined);
+        alloc_register(acts,&a->scan_bufs[i].grad_state);
+        alloc_register(acts,&a->scan_bufs[i].grad_input);
+        alloc_register(grads,&a->wgrad_scratch[i]);
+    }
+}
+
+static void mingru_reg_rollout(void* weights, void* activations, Allocator* alloc, int B_inf) {
+    MinGRUWeights* w = (MinGRUWeights*)weights;
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    int H = w->hidden;
+    a->num_layers = w->num_layers;
+    a->combined = (PrecisionTensor*)calloc(w->num_layers, sizeof(PrecisionTensor));
+    for (int i = 0; i < w->num_layers; i++) {
+        a->combined[i] = {.shape = {B_inf, 3 * H}};
+        alloc_register(alloc,&a->combined[i]);
+    }
+    a->out = {.shape = {B_inf, H}};
+    a->next_state = {.shape = {B_inf, H}};
+    alloc_register(alloc,&a->out);
+    alloc_register(alloc,&a->next_state);
+}
+
+static void* mingru_create_weights(void* self) {
+    Network* n = (Network*)self;
+    MinGRUWeights* mw = (MinGRUWeights*)calloc(1, sizeof(MinGRUWeights));
+    mw->hidden = n->hidden; mw->num_layers = n->num_layers; mw->horizon = n->horizon;
+    mw->weights = (PrecisionTensor*)calloc(n->num_layers, sizeof(PrecisionTensor));
+    return mw;
+}
+
+static void mingru_free_weights(void* weights) {
+    MinGRUWeights* mw = (MinGRUWeights*)weights;
+    free(mw->weights);
+    free(mw);
+}
+
+static void mingru_free_activations(void* activations) {
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    mingru_activations_free(a);
+    free(a);
+}
+
+static PrecisionTensor mingru_forward(void* w, PrecisionTensor x, PrecisionTensor state,
+        void* activations, cudaStream_t stream) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    int B = state.shape[1];
+    int H = state.shape[2];
+    for (int i = 0; i < m->num_layers; i++) {
+        PrecisionTensor state_i = mingru_state_layer(m, state, i);
+        puf_mm(&x, &m->weights[i], &a->combined[i], stream);
+        mingru_gate<<<grid_size(B*H), BLOCK_SIZE, 0, stream>>>(
+            a->out.data, a->next_state.data,
+            a->combined[i].data, state_i.data, x.data, a->terminals_ptr, H, B);
+        puf_copy(&state_i, &a->next_state, stream);
+        x = a->out;
+    }
+    return x;
+}
+
+static PrecisionTensor mingru_forward_train(void* w, PrecisionTensor x, PrecisionTensor state,
+        void* activations, cudaStream_t stream) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    int B = x.shape[0];
+    for (int i = 0; i < m->num_layers; i++) {
+#if ALIAS_TRAIN_LINEAR_INPUTS
+        a->saved_inputs[i].data = x.data;
+#else
+        puf_copy(&a->saved_inputs[i], &x, stream);
+#endif
+        PrecisionTensor state_i = mingru_state_layer(m, state, i);
+        puf_mm(&x, &m->weights[i], &a->combined_bufs[i], stream);
+        a->scan_bufs[i].combined_ptr = a->combined_bufs[i].data;
+        a->scan_bufs[i].state_ptr = state_i.data;
+        a->scan_bufs[i].input_ptr = a->saved_inputs[i].data;
+        a->scan_bufs[i].terminals_ptr = a->terminals_ptr;
+        mingru_scan_forward<<<grid_size(B*m->hidden), BLOCK_SIZE, 0, stream>>>(a->scan_bufs[i]);
+        x = a->scan_bufs[i].out;
+    }
+    return x;
+}
+
+static PrecisionTensor mingru_backward(void* w, PrecisionTensor grad, void* activations, cudaStream_t stream) {
+    MinGRUWeights* m = (MinGRUWeights*)w;
+    MinGRUActivations* a = (MinGRUActivations*)activations;
+    for (int i = m->num_layers - 1; i >= 0; i--) {
+        PrefixScan& scan = a->scan_bufs[i];
+        mingru_scan_backward(scan, grad.data, a->grad_next_state.data, stream);
+        puf_mm_tn(&scan.grad_combined, &a->saved_inputs[i], &a->wgrad_scratch[i], stream);
+#if MINGRU_FUSE_HIGHWAY_GRAD_ADD
+        puf_addmm_nn(&scan.grad_combined, &m->weights[i], &scan.grad_input,
+            1.0f, 1.0f, stream);
+        grad = scan.grad_input;
+#else
+        puf_mm_nn(&scan.grad_combined, &m->weights[i], &a->grad_input_buf, stream);
+        int n = numel(scan.grad_input.shape);
+        add_kernel<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
+            a->grad_input_buf.data, scan.grad_input.data, n);
+        grad = a->grad_input_buf;
+#endif
+    }
+    return grad;
+}
+
+// ============================================================================
+// Asymmetric Critic MLP (critic_obs_size -> 128 -> 128, concat with MinGRU h -> V(s))
+// ============================================================================
+
+static constexpr int ASYM_CRITIC_HIDDEN = 128;
+
+__global__ void asym_bias_relu_kernel(
+        precision_t* __restrict__ data, const precision_t* __restrict__ bias, int N, int C) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= N) return;
+    float v = to_float(data[idx]) + to_float(bias[idx % C]);
+    data[idx] = from_float(v > 0.0f ? v : 0.0f);
+}
+
+__global__ void asym_relu_bwd_kernel(
+        precision_t* __restrict__ grad, const precision_t* __restrict__ act, int N) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= N) return;
+    if (to_float(act[idx]) <= 0.0f) grad[idx] = from_float(0.0f);
+}
+
+__global__ void asym_bias_grad_kernel(
+        precision_t* __restrict__ bgrad, const precision_t* __restrict__ grad, int B, int C) {
+    int c = blockIdx.x;
+    if (c >= C) return;
+    float sum = 0.0f;
+    for (int b = threadIdx.x; b < B; b += blockDim.x) {
+        sum += to_float(grad[(int64_t)b * C + c]);
+    }
+    __shared__ float sdata[256];
+    sdata[threadIdx.x] = sum;
+    __syncthreads();
+    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
+        if (threadIdx.x < s) sdata[threadIdx.x] += sdata[threadIdx.x + s];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) bgrad[c] = from_float(sdata[0]);
+}
+
+__global__ void asym_concat2_kernel(
+        precision_t* __restrict__ out, const precision_t* __restrict__ h,
+        const precision_t* __restrict__ h2, int B, int H, int C2) {
+    int tot = H + C2;
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B * tot) return;
+    int b = idx / tot;
+    int col = idx % tot;
+    out[idx] = (col < H) ? h[(int64_t)b * H + col] : h2[(int64_t)b * C2 + (col - H)];
+}
+
+__global__ void asym_split_add_kernel(
+        precision_t* __restrict__ grad_h, precision_t* __restrict__ grad_h2,
+        const precision_t* __restrict__ grad_vin, int B, int H, int C2, int add_h) {
+    int tot = H + C2;
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= B * tot) return;
+    int b = idx / tot;
+    int col = idx % tot;
+    if (col < H) {
+        // add_h == 0 (detach_critic): the critic still reads h but its dV/dh
+        // never reaches the shared MinGRU trunk.
+        if (!add_h) return;
+        int64_t hi = (int64_t)b * H + col;
+        grad_h[hi] = from_float(to_float(grad_h[hi]) + to_float(grad_vin[idx]));
+    } else {
+        grad_h2[(int64_t)b * C2 + (col - H)] = grad_vin[idx];
+    }
+}
+
+__global__ void asym_write_val_col_kernel(
+        precision_t* __restrict__ dec_out, const precision_t* __restrict__ v_out,
+        const precision_t* __restrict__ v_bias, int B, int od1) {
+    int b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= B) return;
+    float v = to_float(v_out[b]) + to_float(v_bias[0]);
+    dec_out[(int64_t)b * od1 + (od1 - 1)] = from_float(v);
+}
+
+__global__ void asym_extract_val_grad_kernel(
+        precision_t* __restrict__ dst, const float* __restrict__ src, int B) {
+    int b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= B) return;
+    dst[b] = from_float(src[b]);
+}
+
+struct AsymCriticWeights {
+    int actor_obs_size, critic_obs_size, hidden_size;
+    PrecisionTensor fc1_w, fc1_b, fc2_w, fc2_b, val_w, val_b;
+};
+
+struct AsymCriticActivations {
+    PrecisionTensor critic_in, h1, h2, v_in, v_out;
+    PrecisionTensor grad_v_out, grad_v_in, grad_h2, grad_h1;
+    PrecisionTensor fc1_wgrad, fc1_bgrad, fc2_wgrad, fc2_bgrad, val_wgrad, val_bgrad;
+};
+
+static AsymCriticWeights* asym_critic_create_weights(int actor_obs_size, int critic_obs_size, int hidden_size) {
+    AsymCriticWeights* cw = (AsymCriticWeights*)calloc(1, sizeof(AsymCriticWeights));
+    cw->actor_obs_size = actor_obs_size;
+    cw->critic_obs_size = critic_obs_size;
+    cw->hidden_size = hidden_size;
+    return cw;
+}
+
+static void asym_critic_reg_params(AsymCriticWeights* cw, Allocator* alloc) {
+    int CH = ASYM_CRITIC_HIDDEN;
+    cw->fc1_w = {.shape = {CH, cw->critic_obs_size}};
+    cw->fc1_b = {.shape = {CH}};
+    cw->fc2_w = {.shape = {CH, CH}};
+    cw->fc2_b = {.shape = {CH}};
+    cw->val_w = {.shape = {1, cw->hidden_size + CH}};
+    cw->val_b = {.shape = {1}};
+    alloc_register(alloc, &cw->fc1_w); alloc_register(alloc, &cw->fc1_b);
+    alloc_register(alloc, &cw->fc2_w); alloc_register(alloc, &cw->fc2_b);
+    alloc_register(alloc, &cw->val_w); alloc_register(alloc, &cw->val_b);
+}
+
+static void asym_critic_init_weights(AsymCriticWeights* cw, ulong* seed, cudaStream_t stream) {
+    puf_kaiming_init(&cw->fc1_w, std::sqrt(2.0f), (*seed)++, stream);
+    cudaMemsetAsync(cw->fc1_b.data, 0, numel(cw->fc1_b.shape) * sizeof(precision_t), stream);
+    puf_kaiming_init(&cw->fc2_w, std::sqrt(2.0f), (*seed)++, stream);
+    cudaMemsetAsync(cw->fc2_b.data, 0, numel(cw->fc2_b.shape) * sizeof(precision_t), stream);
+    puf_kaiming_init(&cw->val_w, 1.0f, (*seed)++, stream);
+    cudaMemsetAsync(cw->val_b.data, 0, numel(cw->val_b.shape) * sizeof(precision_t), stream);
+}
+
+static void asym_critic_reg_train(AsymCriticWeights* cw, AsymCriticActivations* ca,
+                                  Allocator* acts, Allocator* grads, int B_TT) {
+    int CH = ASYM_CRITIC_HIDDEN;
+    int vin_dim = cw->hidden_size + CH;
+    ca->critic_in = {.shape = {B_TT, cw->critic_obs_size}};
+    ca->h1        = {.shape = {B_TT, CH}};
+    ca->h2        = {.shape = {B_TT, CH}};
+    ca->v_in      = {.shape = {B_TT, vin_dim}};
+    ca->v_out     = {.shape = {B_TT, 1}};
+    ca->grad_v_out = {.shape = {B_TT, 1}};
+    ca->grad_v_in  = {.shape = {B_TT, vin_dim}};
+    ca->grad_h2    = {.shape = {B_TT, CH}};
+    ca->grad_h1    = {.shape = {B_TT, CH}};
+    alloc_register(acts, &ca->critic_in);
+    alloc_register(acts, &ca->h1);
+    alloc_register(acts, &ca->h2);
+    alloc_register(acts, &ca->v_in);
+    alloc_register(acts, &ca->v_out);
+    alloc_register(acts, &ca->grad_v_out);
+    alloc_register(acts, &ca->grad_v_in);
+    alloc_register(acts, &ca->grad_h2);
+    alloc_register(acts, &ca->grad_h1);
+
+    ca->fc1_wgrad = {.shape = {CH, cw->critic_obs_size}};
+    ca->fc1_bgrad = {.shape = {CH}};
+    ca->fc2_wgrad = {.shape = {CH, CH}};
+    ca->fc2_bgrad = {.shape = {CH}};
+    ca->val_wgrad = {.shape = {1, vin_dim}};
+    ca->val_bgrad = {.shape = {1}};
+    alloc_register(grads, &ca->fc1_wgrad); alloc_register(grads, &ca->fc1_bgrad);
+    alloc_register(grads, &ca->fc2_wgrad); alloc_register(grads, &ca->fc2_bgrad);
+    alloc_register(grads, &ca->val_wgrad); alloc_register(grads, &ca->val_bgrad);
+}
+
+static void asym_critic_reg_rollout(AsymCriticWeights* cw, AsymCriticActivations* ca,
+                                    Allocator* acts, int B) {
+    int CH = ASYM_CRITIC_HIDDEN;
+    int vin_dim = cw->hidden_size + CH;
+    ca->critic_in = {.shape = {B, cw->critic_obs_size}};
+    ca->h1        = {.shape = {B, CH}};
+    ca->h2        = {.shape = {B, CH}};
+    ca->v_in      = {.shape = {B, vin_dim}};
+    ca->v_out     = {.shape = {B, 1}};
+    alloc_register(acts, &ca->critic_in);
+    alloc_register(acts, &ca->h1);
+    alloc_register(acts, &ca->h2);
+    alloc_register(acts, &ca->v_in);
+    alloc_register(acts, &ca->v_out);
+}
+
+static void asym_critic_forward(AsymCriticWeights* cw, AsymCriticActivations* ca,
+                                PrecisionTensor obs, PrecisionTensor h, PrecisionTensor dec_out,
+                                cudaStream_t stream) {
+    int B = obs.shape[0];
+    int CH = ASYM_CRITIC_HIDDEN;
+    int total_obs = cw->actor_obs_size + cw->critic_obs_size;
+    int od1 = dec_out.shape[1];
+    asym_slice_cols_kernel<<<grid_size(B * cw->critic_obs_size), BLOCK_SIZE, 0, stream>>>(
+        ca->critic_in.data, obs.data, B, cw->critic_obs_size, total_obs, cw->actor_obs_size);
+    puf_mm(&ca->critic_in, &cw->fc1_w, &ca->h1, stream);
+    asym_bias_relu_kernel<<<grid_size(B * CH), BLOCK_SIZE, 0, stream>>>(
+        ca->h1.data, cw->fc1_b.data, B * CH, CH);
+    puf_mm(&ca->h1, &cw->fc2_w, &ca->h2, stream);
+    asym_bias_relu_kernel<<<grid_size(B * CH), BLOCK_SIZE, 0, stream>>>(
+        ca->h2.data, cw->fc2_b.data, B * CH, CH);
+    asym_concat2_kernel<<<grid_size(B * (cw->hidden_size + CH)), BLOCK_SIZE, 0, stream>>>(
+        ca->v_in.data, h.data, ca->h2.data, B, cw->hidden_size, CH);
+    puf_mm(&ca->v_in, &cw->val_w, &ca->v_out, stream);
+    asym_write_val_col_kernel<<<grid_size(B), BLOCK_SIZE, 0, stream>>>(
+        dec_out.data, ca->v_out.data, cw->val_b.data, B, od1);
+}
+
+static void asym_critic_backward(AsymCriticWeights* cw, AsymCriticActivations* ca,
+                                 FloatTensor grad_value, PrecisionTensor grad_h,
+                                 int detach_h, cudaStream_t stream) {
+    int B_TT = ca->v_in.shape[0];
+    int CH = ASYM_CRITIC_HIDDEN;
+    asym_extract_val_grad_kernel<<<grid_size(B_TT), BLOCK_SIZE, 0, stream>>>(
+        ca->grad_v_out.data, grad_value.data, B_TT);
+    asym_bias_grad_kernel<<<1, 256, 0, stream>>>(ca->val_bgrad.data, ca->grad_v_out.data, B_TT, 1);
+    puf_mm_tn(&ca->grad_v_out, &ca->v_in, &ca->val_wgrad, stream);
+    puf_mm_nn(&ca->grad_v_out, &cw->val_w, &ca->grad_v_in, stream);
+    asym_split_add_kernel<<<grid_size(B_TT * (cw->hidden_size + CH)), BLOCK_SIZE, 0, stream>>>(
+        grad_h.data, ca->grad_h2.data, ca->grad_v_in.data, B_TT, cw->hidden_size, CH, detach_h ? 0 : 1);
+
+    asym_relu_bwd_kernel<<<grid_size(B_TT * CH), BLOCK_SIZE, 0, stream>>>(
+        ca->grad_h2.data, ca->h2.data, B_TT * CH);
+    asym_bias_grad_kernel<<<CH, 256, 0, stream>>>(ca->fc2_bgrad.data, ca->grad_h2.data, B_TT, CH);
+    puf_mm_tn(&ca->grad_h2, &ca->h1, &ca->fc2_wgrad, stream);
+    puf_mm_nn(&ca->grad_h2, &cw->fc2_w, &ca->grad_h1, stream);
+
+    asym_relu_bwd_kernel<<<grid_size(B_TT * CH), BLOCK_SIZE, 0, stream>>>(
+        ca->grad_h1.data, ca->h1.data, B_TT * CH);
+    asym_bias_grad_kernel<<<CH, 256, 0, stream>>>(ca->fc1_bgrad.data, ca->grad_h1.data, B_TT, CH);
+    puf_mm_tn(&ca->grad_h1, &ca->critic_in, &ca->fc1_wgrad, stream);
+}
+
+struct Policy {
+    Encoder encoder;
+    Decoder decoder;
+    Network network;
+    int input_dim, hidden_dim, output_dim;
+    int num_atns;
+    int critic_obs_size;
+    int critic_param_offset;
+    int critic_param_count;
+    int detach_critic;  // 1 = asym critic dV/dh is not added into the trunk grad_h
+};
+
+struct PolicyActivations {
+    void* encoder;
+    void* decoder;
+    void* network;
+    AsymCriticActivations* asym_critic;
+};
+
+static inline void policy_set_terminals(PolicyActivations& a, const precision_t* terminals_ptr) {
+    ((MinGRUActivations*)a.network)->terminals_ptr = terminals_ptr;
+}
+
+struct PolicyWeights {
+    void* encoder;
+    void* decoder;
+    void* network;
+    AsymCriticWeights* asym_critic;
+};
+
+static void policy_activations_free(Policy* p, PolicyActivations& a) {
+    p->encoder.free_activations(a.encoder);
+    p->decoder.free_activations(a.decoder);
+    p->network.free_activations(a.network);
+    free(a.asym_critic);
+}
+
+PrecisionTensor policy_forward(Policy* p, PolicyWeights& w, PolicyActivations& activations,
+        PrecisionTensor obs, PrecisionTensor state, cudaStream_t stream) {
+    PrecisionTensor enc_out = p->encoder.forward(w.encoder, activations.encoder, obs, stream);
+    PrecisionTensor h = p->network.forward(w.network, enc_out, state, activations.network, stream);
+    PrecisionTensor dec_out = p->decoder.forward(w.decoder, activations.decoder, h, stream);
+    if (p->critic_obs_size > 0) {
+        asym_critic_forward(w.asym_critic, activations.asym_critic, obs, h, dec_out, stream);
+    }
+    return dec_out;
+}
+
+PrecisionTensor policy_forward_train(Policy* p, PolicyWeights& w, PolicyActivations& activations,
+        PrecisionTensor x, PrecisionTensor state, cudaStream_t stream) {
+    int B = x.shape[0], TT = x.shape[1];
+    PrecisionTensor obs_flat = *puf_squeeze(&x, 0);
+    PrecisionTensor h = p->encoder.forward(w.encoder, activations.encoder, obs_flat, stream);
+    h = p->network.forward_train(w.network, *puf_unsqueeze(&h, 0, B, TT), state, activations.network, stream);
+    PrecisionTensor h_flat = *puf_squeeze(&h, 0);
+    PrecisionTensor dec_out = p->decoder.forward(w.decoder, activations.decoder, h_flat, stream);
+    if (p->critic_obs_size > 0) {
+        asym_critic_forward(w.asym_critic, activations.asym_critic, obs_flat, h_flat, dec_out, stream);
+    }
+    return *puf_unsqueeze(&dec_out, 0, B, TT);
+}
+
+void policy_backward(Policy* p, PolicyWeights& w, PolicyActivations& activations,
+        FloatTensor grad_logits, FloatTensor grad_logstd, FloatTensor grad_value, cudaStream_t stream) {
+    int B = grad_logits.shape[0], TT = grad_logits.shape[1];
+    FloatTensor dec_grad_val = (p->critic_obs_size > 0) ? FloatTensor() : *puf_squeeze(&grad_value, 0);
+    PrecisionTensor grad_h = p->decoder.backward(w.decoder, activations.decoder,
+        *puf_squeeze(&grad_logits, 0), grad_logstd, dec_grad_val, stream);
+    if (p->critic_obs_size > 0) {
+        asym_critic_backward(w.asym_critic, activations.asym_critic, *puf_squeeze(&grad_value, 0), grad_h,
+                             p->detach_critic, stream);
+    }
+    grad_h = p->network.backward(w.network, *puf_unsqueeze(&grad_h, 0, B, TT), activations.network, stream);
+    p->encoder.backward(w.encoder, activations.encoder, grad_h, stream);
+}
+
+PolicyActivations policy_reg_train(Policy* p, PolicyWeights& w,
+        Allocator* acts, Allocator* grads, int B_TT) {
+    PolicyActivations a;
+    a.encoder = calloc(1, p->encoder.activation_size);
+    a.decoder = calloc(1, sizeof(DecoderActivations));
+    a.network = calloc(1, sizeof(MinGRUActivations));
+    a.asym_critic = nullptr;
+    p->encoder.reg_train(w.encoder, a.encoder, acts, grads, B_TT);
+    p->decoder.reg_train(w.decoder, a.decoder, acts, grads, B_TT);
+    p->network.reg_train(w.network, a.network, acts, grads, B_TT);
+    if (p->critic_obs_size > 0) {
+        a.asym_critic = (AsymCriticActivations*)calloc(1, sizeof(AsymCriticActivations));
+        asym_critic_reg_train(w.asym_critic, a.asym_critic, acts, grads, B_TT);
+    }
+    return a;
+}
+
+PolicyActivations policy_reg_rollout(Policy* p, PolicyWeights& w, Allocator* acts, int B_inf) {
+    PolicyActivations a;
+    a.encoder = calloc(1, p->encoder.activation_size);
+    a.decoder = calloc(1, sizeof(DecoderActivations));
+    a.network = calloc(1, sizeof(MinGRUActivations));
+    a.asym_critic = nullptr;
+    p->encoder.reg_rollout(w.encoder, a.encoder, acts, B_inf);
+    p->decoder.reg_rollout(w.decoder, a.decoder, acts, B_inf);
+    p->network.reg_rollout(w.network, a.network, acts, B_inf);
+    if (p->critic_obs_size > 0) {
+        a.asym_critic = (AsymCriticActivations*)calloc(1, sizeof(AsymCriticActivations));
+        asym_critic_reg_rollout(w.asym_critic, a.asym_critic, acts, B_inf);
+    }
+    return a;
+}
+
+void policy_init_weights(Policy* p, PolicyWeights& w, uint64_t* seed, cudaStream_t stream) {
+    p->encoder.init_weights(w.encoder, seed, stream);
+    p->decoder.init_weights(w.decoder, seed, stream);
+    p->network.init_weights(w.network, seed, stream);
+    if (p->critic_obs_size > 0) {
+        asym_critic_init_weights(w.asym_critic, seed, stream);
+    }
+}
+
+PolicyWeights policy_weights_create(Policy* p, Allocator* params) {
+    PolicyWeights w;
+    w.encoder = p->encoder.create_weights(&p->encoder);
+    w.decoder = p->decoder.create_weights(&p->decoder);
+    w.network = p->network.create_weights(&p->network);
+    w.asym_critic = nullptr;
+    p->encoder.reg_params(w.encoder, params);
+    p->decoder.reg_params(w.decoder, params);
+    p->network.reg_params(w.network, params);
+    if (p->critic_obs_size > 0) {
+        w.asym_critic = asym_critic_create_weights(p->input_dim - p->critic_obs_size, p->critic_obs_size, p->hidden_dim);
+        p->critic_param_offset = params->total_elems;
+        asym_critic_reg_params(w.asym_critic, params);
+        p->critic_param_count = params->total_elems - p->critic_param_offset;
+    }
+    return w;
+}
+
+void policy_weights_free(Policy* p, PolicyWeights* w) {
+    p->encoder.free_weights(w->encoder);
+    p->decoder.free_weights(w->decoder);
+    p->network.free_weights(w->network);
+    free(w->asym_critic);
+}
+
+#endif // PUFFERLIB_MODELS_CU

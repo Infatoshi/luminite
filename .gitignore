@@ -1,5 +1,14 @@
-# Generated output
+# Generated output and legal game assets (never commit)
 out/
+assets/
+*.atlas
+Town.json
+
+# Native C/CUDA trainer build artifacts
+train/_C*.so
+train/build/
+train/__pycache__/
+train/bc
 
 # Decompiled game source: NEVER commit (legal). Regenerate from your own
 # Steam install; see SPEC.md (appendix "Bootstrap the oracle").
