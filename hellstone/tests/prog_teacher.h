@@ -544,7 +544,9 @@ static inline int pt_craft_choice(const pt_teacher_t *tc, const float *obs,
     if (pt_craftable(obs, TR_PROG_CRAFT_SUMMON) && !(ms & TR_PROG_M_BOSS_SUMMON))
         return TR_PROG_CRAFT_SUMMON;
     if (pt_craftable(obs, TR_PROG_CRAFT_WORKBENCH) && !have_bench
-        && !pt_near(obs, v, TR_PROG_TILE_BENCH) && !bench_mem
+        && !pt_near(obs, v, TR_PROG_TILE_BENCH)
+        && (!bench_mem || (tc->mode == PT_BASE && pt_iron_bars(obs) >= 5
+                           && !(ms & TR_PROG_M_CRAFT_ANVIL)))
         && ((tc->mode == PT_SURFACE && !(ms & TR_PROG_M_PLACE_BENCH))
             || tc->mode == PT_BASE))
         return TR_PROG_CRAFT_WORKBENCH;
@@ -1532,6 +1534,14 @@ static void pt_base(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
         pt_base_finish(tc, v);
         return;
     }
+    /* Stay anchored at the Furnace/Work Bench while 5+ Iron/Lead Bars are
+     * held so we finish crafting & placing the Anvil instead of wandering off. */
+    if (!(v->milestones & TR_PROG_M_CRAFT_ANVIL) && pt_iron_bars(obs) >= 5
+        && (bench_near || bench_slot >= 0 || pt_mat(obs, PT_WOOD) >= 10)
+        && tc->base_steps < 520) {
+        tc->idle_steps = 0;
+        return;
+    }
     /* Nothing to place: wait for the crafts, then pack up or dig on. */
     if (pt_craft_choice(tc, obs, v) == TR_PROG_CRAFT_NONE) {
         if (++tc->idle_steps > 6)
@@ -1764,22 +1774,29 @@ static void pt_act(pt_teacher_t *tc, const float *obs, const pt_view_t *v,
     }
     case PT_DIG: {
         int can_torch = torch >= 3 || gel >= 1;
-        int bench = pt_mat(obs, PT_BENCH) > 0 || wood >= 10;
+        int bench_near = pt_near(obs, v, TR_PROG_TILE_BENCH);
+        int furn_near = pt_near(obs, v, TR_PROG_TILE_FURNACE);
+        int bench = pt_mat(obs, PT_BENCH) > 0 || wood >= 10 || bench_near;
+        int carried_furn_unplaced = !(ms & TR_PROG_M_PLACE_FURNACE)
+            && pt_mat(obs, PT_FURNACE) > 0;
         int ready;
-        if (tc->base_visits == 0 && !(ms & TR_PROG_M_CRAFT_FURNACE)) {
-            ready = stone >= 20 && can_torch && bench && wood >= 4 + (pt_mat(obs, PT_BENCH) > 0 ? 0 : 10)
-                && (ore >= 3 || frac > 0.65f);
+        if (carried_furn_unplaced) {
+            /* Student/DAgger state carrying a Furnace (even with 0 wood/bench):
+             * clear a 3x2 flat spot and place it immediately to smelt bars. */
+            ready = 1;
+        } else if (tc->base_visits == 0 && !(ms & TR_PROG_M_CRAFT_FURNACE)) {
+            ready = stone >= 20 && can_torch && bench
+                && wood >= 4 + ((pt_mat(obs, PT_BENCH) > 0 || bench_near) ? 0 : 10)
+                && (ore >= 3 || (pt_mat(obs, PT_BENCH) > 0 && stone >= 70) || frac > 0.65f);
         } else {
-            /* Rebuild with the carried stations once enough Iron/Lead is in
-             * hand for the Anvil (5 bars, 3 ore each), or 15 ore of any
-             * kind for the bars and then the pickaxe. */
-            /* After the Anvil the base waits for a metal pickaxe's worth:
-             * 10 Iron/Lead bars, or 40 ore of any kind (Silver / Gold at
-             * 4 ore a bar), or whatever is in hand late in the episode. */
+            /* Rebuild with the carried/nearby stations once enough Iron/Lead is
+             * in hand for the Anvil (5 bars, 3 ore each), or 15 ore of any kind
+             * for bars and then the pickaxe. */
             int iron = pt_iron_bars(obs) + pt_iron_ore(obs) / 3;
             int have_anvil_bars = !(ms & TR_PROG_M_CRAFT_ANVIL) && pt_iron_bars(obs) >= 5;
-            ready = bench && (pt_mat(obs, PT_FURNACE) > 0 || have_anvil_bars)
-                && ((!(ms & TR_PROG_M_CRAFT_ANVIL) && (iron >= 5 || ore >= 15))
+            int have_furn = pt_mat(obs, PT_FURNACE) > 0 || furn_near;
+            ready = bench && (have_furn || have_anvil_bars)
+                && ((!(ms & TR_PROG_M_CRAFT_ANVIL) && (have_anvil_bars || iron >= 5 || ore >= 15))
                     || ((ms & TR_PROG_M_CRAFT_ANVIL)
                         && (iron >= 10 || ore >= 40 || (frac > 0.80f && iron >= 7))));
         }

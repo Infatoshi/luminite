@@ -28,19 +28,19 @@ env:
   liquid_radius: 200
   skip_dust: 1
   skip_dirty: 1
-  skip_light: 1
+  skip_light: 0
   critic_obs_size: 32
   frame_skip: 4
   max_steps: 6000
   stall_steps: 1500
-  client_mode: 0
+  client_mode: 1
   tile_updates: 0
   arena: 1
   spin_us: 0
   lock_slot0: 0
   seed: 42
-  goexplore_p: 0.25
-  goexplore_p_end: 0.0
+  goexplore_p: 0.30
+  goexplore_p_end: 0.15
   goexplore_anneal_steps: 6000000
   goexplore_decay: 0.65
   goexplore_max_cells: 256
@@ -65,7 +65,7 @@ train:
   learning_rate: 0.00008
   anneal_lr: 1
   min_lr_ratio: 0.1
-  gamma: 0.995
+  gamma: 0.998
   gae_lambda: 0.95
   replay_ratio: 1.0
   clip_coef: 0.2

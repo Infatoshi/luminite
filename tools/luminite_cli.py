@@ -399,13 +399,14 @@ def cmd_train(args):
                 init_w = best_ckpt
         return 0
 
-    # Progression RL + Go-Explore (env_mode=1)
+    # Progression RL + Go-Explore (env_mode=1): pass original YAML/INI path so
+    # train_prog.py retains [eval] metadata (client=1, max_steps=4500).
     cmd = [
         py,
         "-u",
         os.path.join(REPO_ROOT, "train", "scripts", "train_prog.py"),
         "--config",
-        resolved_ini,
+        os.path.abspath(args.config),
         "--device",
         device,
         "--out-dir",
