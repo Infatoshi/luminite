@@ -10935,10 +10935,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 916) {
         /* EmitBlackLightningParticles(nPC). Projectile.cs 11341-11342,
-         * 11985-11990: RequestParticleSpawn(clientOnly: false) sends the
-         * packet with SendToServerAndSelf, which does nothing at netMode 2
-         * (NetManager.cs 93-102), and SpawnParticlesDirect skips at netMode 2
-         * (ParticleOrchestrator.cs 59) — a no-op on the dedicated server. */
+         * 11985-11990; NetManager.cs 93-102; ParticleOrchestrator.cs 59,
+         * 1301-1337. */
+        int brc = tr_client_spawn_black_lightning_hit(sim);
+        if (brc != TR_TICK_OK)
+            return brc;
     }
     if (proj->type == 611 || proj->type == 612) {
         /* Solar Eruption and its blast. Projectile.cs 11548-11551. */

@@ -498,16 +498,9 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
 static int spawn_black_lightning_small(tr_tick_sim_t *sim)
 {
-    /* Dedicated server skips SpawnParticlesDirect (ParticleOrchestrator.cs 59). */
-    if (tr_tick_particle_server(sim))
-        return TR_TICK_OK;
-    /* ParticleOrchestrator.Spawn_BlackLightningSmall ParticleOrchestrator.cs
-     * 1263-1266. NextFloat and Next(1,3) run, then Main.instance.LoadProjectile
-     * 916 NREs on the dedicated-server oracle (ParticleOrchestrator.cs 1269)
-     * so the per-particle loop never draws. */
-    (void)(rng_next_float(sim, 1265u) * ((float)3.14159265358979323846 * 2.0f));
-    (void)tr_rng_next_range(&sim->main_rand, 1, 3, 1266u);
-    return TR_TICK_OK;
+    /* ParticleOrchestrator.Spawn_BlackLightningSmall
+     * (ParticleOrchestrator.cs 59, 1263-1299). */
+    return tr_client_spawn_black_lightning_small(sim);
 }
 
 static int vfx_scythe_particles(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)

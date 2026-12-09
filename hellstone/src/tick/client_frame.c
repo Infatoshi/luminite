@@ -1046,6 +1046,7 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     sim->client.camera_pan_black = 0;
     sim->client.trigger_mouse_left = 0;
     sim->client.trigger_mouse_right = 0;
+    sim->client.particle_over_count = 0;
     sim->client.on = 1;
     sim->client_scene_scan = 1;
     return TR_TICK_OK;
@@ -1902,4 +1903,147 @@ void tr_client_frame_after_action(tr_tick_sim_t *sim, int mouse_left_trigger,
     g->mouse_y -= tr_f32_to_i32(g->screen_position.y);
     sim->client.trigger_mouse_left = mouse_left_trigger;
     sim->client.trigger_mouse_right = mouse_right_trigger;
+}
+
+/* ParticleRenderer / RandomizedFrameParticle ------------------------------- */
+
+static int add_randomized_frame_particle(tr_tick_sim_t *sim, int32_t anim_frames,
+                                         int32_t frames_per_anim, float time_to_live)
+{
+    tr_client_rand_frame_particle_t *ps;
+    size_t cap;
+
+    /* RandomizedFrameParticle.SetTypeInfo -> RandomizeFrame
+     * (Graphics/Renderers/RandomizedFrameParticle.cs:30-42). */
+    if (anim_frames > 0)
+        (void)tr_rng_next_max(&sim->main_rand, anim_frames, 40u);
+
+    ps = (tr_client_rand_frame_particle_t *)sim->pool_ptr[TR_CLIENT_POOL_PARTICLES];
+    cap = ps ? sim->pool_size[TR_CLIENT_POOL_PARTICLES] / sizeof(*ps) : 0;
+    if ((size_t)sim->client.particle_over_count >= cap) {
+        size_t new_cap = cap ? cap * 2u : (size_t)TR_CLIENT_PARTICLES_INIT;
+        if (new_cap <= (size_t)sim->client.particle_over_count
+            || new_cap > (size_t)INT32_MAX / sizeof(*ps))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "particle_over capacity overflow (%d)",
+                                    (int)sim->client.particle_over_count);
+        ps = (tr_client_rand_frame_particle_t *)tr_tick_sim_pool_grow(
+            sim, TR_CLIENT_POOL_PARTICLES, new_cap * sizeof(*ps));
+        if (!ps)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "out of memory growing particle_over to %zu", new_cap);
+    }
+    ps[sim->client.particle_over_count].anim_frames = anim_frames;
+    ps[sim->client.particle_over_count].frames_per_anim = frames_per_anim;
+    ps[sim->client.particle_over_count].frames_counted = 0;
+    ps[sim->client.particle_over_count].time_to_live = time_to_live;
+    ps[sim->client.particle_over_count].time_since_spawn = 0.0f;
+    ps[sim->client.particle_over_count].should_remove = 0;
+    sim->client.particle_over_count++;
+    return TR_TICK_OK;
+}
+
+void tr_client_update_particle_systems(tr_tick_sim_t *sim)
+{
+    tr_client_rand_frame_particle_t *ps;
+    int32_t i = 0;
+
+    /* Main.UpdateParticleSystems (Main.cs:3490-3494, 15227-15228),
+     * ParticleRenderer.Update (ParticleRenderer.cs:25-39),
+     * RandomizedFrameParticle.Update (RandomizedFrameParticle.cs:44-55). */
+    if (!sim || !sim->client.on || sim->client.particle_over_count <= 0)
+        return;
+    ps = (tr_client_rand_frame_particle_t *)sim->pool_ptr[TR_CLIENT_POOL_PARTICLES];
+    if (!ps)
+        return;
+    while (i < sim->client.particle_over_count) {
+        if (ps[i].should_remove) {
+            int32_t tail = sim->client.particle_over_count - i - 1;
+            if (tail > 0)
+                memmove(&ps[i], &ps[i + 1], (size_t)tail * sizeof(*ps));
+            sim->client.particle_over_count--;
+            continue;
+        }
+        ps[i].time_since_spawn += 1.0f;
+        if (ps[i].time_since_spawn >= ps[i].time_to_live)
+            ps[i].should_remove = 1;
+        if (++ps[i].frames_counted >= ps[i].frames_per_anim) {
+            ps[i].frames_counted = 0;
+            if (ps[i].anim_frames > 0)
+                (void)tr_rng_next_max(&sim->main_rand, ps[i].anim_frames, 40u);
+        }
+        i++;
+    }
+}
+
+static int spawn_black_lightning_loop(tr_tick_sim_t *sim, float num2,
+                                      uint32_t site_dir, uint32_t site_spd,
+                                      uint32_t site_circ, uint32_t site_lerp,
+                                      uint32_t site_tint, uint32_t site_tint1,
+                                      uint32_t site_tint2)
+{
+    float num5;
+
+    /* ParticleOrchestrator.Spawn_BlackLightningSmall / Spawn_BlackLightningHit
+     * per-particle loop (ParticleOrchestrator.cs:1273-1298, 1311-1336).
+     * Main.projFrames[916] = 6 (Main.cs:7714). */
+    for (num5 = 0.0f; num5 < 1.0f; num5 += 1.0f / num2) {
+        int32_t pick;
+        int rc;
+
+        /* NextFloatDirection (Utils.cs:756): 1 NextDouble. */
+        (void)tr_rng_next_double(&sim->main_rand, site_dir);
+        /* NextFloat (Utils.cs:754): 1 NextDouble. */
+        (void)tr_rng_next_double(&sim->main_rand, site_spd);
+        /* NextVector2Circular (Utils.cs:763): NextVector2Unit (NextFloat) + NextFloat. */
+        (void)tr_rng_next_double(&sim->main_rand, site_circ);
+        (void)tr_rng_next_double(&sim->main_rand, site_circ);
+        /* Color.Lerp(Color.Lerp(..., NextFloat*0.5f), ..., NextFloat*0.6f). */
+        (void)tr_rng_next_double(&sim->main_rand, site_lerp);
+        (void)tr_rng_next_double(&sim->main_rand, site_lerp);
+        pick = tr_rng_next_max(&sim->main_rand, 4, site_tint);
+        if (pick == 1)
+            (void)tr_rng_next_double(&sim->main_rand, site_tint1);
+        if (pick == 2)
+            (void)tr_rng_next_double(&sim->main_rand, site_tint2);
+        rc = add_randomized_frame_particle(sim, 6, 2, 24.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_client_spawn_black_lightning_small(tr_tick_sim_t *sim)
+{
+    float num2;
+
+    /* ParticleOrchestrator.SpawnParticlesDirect (ParticleOrchestrator.cs:59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
+    /* ParticleOrchestrator.Spawn_BlackLightningSmall
+     * (GameContent/Drawing/ParticleOrchestrator.cs:1263-1299). */
+    (void)tr_rng_next_double(&sim->main_rand, 1265u);
+    num2 = (float)tr_rng_next_range(&sim->main_rand, 1, 3, 1266u);
+    /* Dedicated-server single-phase fixtures run without Main.instance, so
+     * Main.instance.LoadProjectile(916) at ParticleOrchestrator.cs:1269
+     * NREs before the loop. Client-faithful full mode (sim->client.on) has
+     * Main.instance and executes the full per-particle loop. */
+    if (!sim->client.on)
+        return TR_TICK_OK;
+    return spawn_black_lightning_loop(sim, num2, 1274u, 1275u, 1276u, 1277u,
+                                      1279u, 1281u, 1284u);
+}
+
+int tr_client_spawn_black_lightning_hit(tr_tick_sim_t *sim)
+{
+    /* ParticleOrchestrator.SpawnParticlesDirect (ParticleOrchestrator.cs:59). */
+    if (tr_tick_particle_server(sim))
+        return TR_TICK_OK;
+    /* ParticleOrchestrator.Spawn_BlackLightningHit
+     * (GameContent/Drawing/ParticleOrchestrator.cs:1301-1337). */
+    (void)tr_rng_next_double(&sim->main_rand, 1303u);
+    if (!sim->client.on)
+        return TR_TICK_OK;
+    return spawn_black_lightning_loop(sim, 7.0f, 1312u, 1313u, 1314u, 1315u,
+                                      1317u, 1319u, 1322u);
 }

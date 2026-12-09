@@ -39,6 +39,25 @@ enum {
     TR_LIGHT_BLUR = 3
 };
 
+/* Per-sim pool id in the 56-63 client-world range (tick_sim.h) for
+ * Main.ParticleSystem_World_OverPlayers RandomizedFrameParticle entries
+ * (Main.cs:2356, ParticleRenderer.cs:8, RandomizedFrameParticle.cs:6-55). */
+enum {
+    TR_CLIENT_POOL_PARTICLES = 57,
+    TR_CLIENT_PARTICLES_INIT = 64
+};
+
+/* RandomizedFrameParticle state needed for Main.rand parity
+ * (Graphics/Renderers/RandomizedFrameParticle.cs:6-55). */
+typedef struct {
+    int32_t anim_frames;
+    int32_t frames_per_anim;
+    int32_t frames_counted;
+    float time_to_live;
+    float time_since_spawn;
+    int8_t should_remove;
+} tr_client_rand_frame_particle_t;
+
 typedef struct {
     int32_t x, y, w, h;
 } tr_client_rect_t;
@@ -82,6 +101,9 @@ typedef struct {
     int32_t instant_bg_counter;
     /* Main.DiscoStyle (an instance field; 0 at the tape start under strip 0089). */
     int32_t disco_style;
+    /* Live RandomizedFrameParticle entries in sim->pool_ptr[TR_CLIENT_POOL_PARTICLES]
+     * (Main.ParticleSystem_World_OverPlayers, Main.cs:2356, 3490-3494). */
+    int32_t particle_over_count;
 } tr_client_frame_t;
 
 struct tr_tick_sim;
@@ -131,5 +153,15 @@ int tr_client_frame_world_steps(struct tr_tick_sim *sim);
 /* Main.GetPreferredBGStyleForPlayer (strip 0090). */
 int32_t tr_client_preferred_bg_style(struct tr_tick_sim *sim);
 int tr_client_frame_draw_bg(struct tr_tick_sim *sim);
+
+/* Main.UpdateParticleSystems (Main.cs:3490-3494, 15227-15228;
+ * ParticleRenderer.cs:25-39; RandomizedFrameParticle.cs:44-55). */
+void tr_client_update_particle_systems(struct tr_tick_sim *sim);
+
+/* ParticleOrchestrator.Spawn_BlackLightningSmall / Spawn_BlackLightningHit
+ * (GameContent/Drawing/ParticleOrchestrator.cs:59, 1263-1337;
+ * Graphics/Renderers/RandomizedFrameParticle.cs:30-42). */
+int tr_client_spawn_black_lightning_small(struct tr_tick_sim *sim);
+int tr_client_spawn_black_lightning_hit(struct tr_tick_sim *sim);
 
 #endif

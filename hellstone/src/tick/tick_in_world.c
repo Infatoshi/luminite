@@ -354,9 +354,11 @@ static int run_in_world(tr_tick_sim_t *sim)
         return TR_TICK_ERR_ARG;
     sim->in_world_tick = 1;
 
-    /* UpdateParticleSystems skipped under TerraRL_Headless; tick oracle does
-     * not set that flag, but the method is presentation. tileSolid[379] is
-     * toggled around the entity loop; native tile-solid tables stay as dumped. */
+    /* Main.cs:15227-15228 UpdateParticleSystems (Main.cs:3490-3494): updates
+     * Main.ParticleSystem_World_OverPlayers (RandomizedFrameParticle RNG).
+     * tileSolid[379] is toggled around the entity loop; native tile-solid
+     * tables stay as dumped. */
+    tr_client_update_particle_systems(sim);
 
     /* Main.cs 15236: sittingManager.ClearPlayerAnchors (sitting.c). The
      * sleepingManager feeds drawing only. */

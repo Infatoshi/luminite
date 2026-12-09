@@ -933,6 +933,35 @@ static int update_enchantment_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *
     /* Projectile.UpdateEnchantmentVisuals. Projectile.cs 13510-13533. */
     if (proj->npc_proj)
         return TR_TICK_OK;
+    if (proj->ai_style == 190 || proj->ai_style == 191) {
+        /* Projectile.cs 13518-13523; Utils.CenteredRectangle Utils.cs 559. */
+        const float pi = (float)3.14159265358979323846;
+        float num;
+
+        for (num = -pi / 4.0f; num <= pi / 4.0f; num += pi / 2.0f) {
+            float ang = proj->rotation + num;
+            float rx = (float)cos((double)ang);
+            float ry = (float)sin((double)ang);
+            float cx = proj->position.x + (float)(proj->width / 2)
+                + rx * 70.0f * proj->scale;
+            float cy = proj->position.y + (float)(proj->height / 2)
+                + ry * 70.0f * proj->scale;
+            float sz = 60.0f * proj->scale;
+            int32_t bx = tr_f32_to_i32(cx - sz / 2.0f);
+            int32_t by = tr_f32_to_i32(cy - sz / 2.0f);
+            int32_t bw = tr_f32_to_i32(sz);
+            int32_t bh = tr_f32_to_i32(sz);
+            tr_tick_vec2_t box;
+            int rc;
+
+            box.x = (float)bx;
+            box.y = (float)by;
+            rc = emit_enchantment_visuals_at(sim, proj, box, bw, bh);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (!proj_type_ok(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdateEnchantmentVisuals type=%d Projectile.cs 13524",
