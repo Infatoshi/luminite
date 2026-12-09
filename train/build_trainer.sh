@@ -133,7 +133,8 @@ CXX_BIN="${CXX:-g++}"
 
 ARCH="${NVCC_ARCH:-native}"
 PRECISION="${PRECISION:--DPRECISION_BF16}"
-NVCC_OPT="-O3 --use_fast_math -DNDEBUG"
+# NEVER pass -DNDEBUG: pufferlib.cu executes cudaGraphInstantiate/cudaGraphLaunch inside assert()!
+NVCC_OPT="-O3 --threads 0"
 
 PYTHON_INCLUDE="$("$PYTHON_BIN" -c "import sysconfig; print(sysconfig.get_path('include'))")"
 PYBIND_INCLUDE="$("$PYTHON_BIN" -c "import pybind11; print(pybind11.get_include())")"

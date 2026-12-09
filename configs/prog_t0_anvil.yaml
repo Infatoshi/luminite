@@ -25,9 +25,9 @@ env:
   scenario: out/golden/golden/scen/base-v2/scenario
   tick_env: out/hellstone/tick_env
   eval_mode: 0
-  liquid_radius: 200
-  skip_dust: 1
-  skip_dirty: 1
+  liquid_radius: 0
+  skip_dust: 0
+  skip_dirty: 0
   skip_light: 0
   critic_obs_size: 32
   frame_skip: 4
