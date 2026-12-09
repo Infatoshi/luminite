@@ -842,3 +842,29 @@ Audited `luminite` against `cs`, `mkw/nsmbw` (`blueshell`/`starcoin`), and `neth
 - **Post-ready 1080p60 + real SFX media kit & README refresh:**
   - Re-rendered `out/launch_demos/hero_eoc_split_mosaic_8v8_1080p60.mp4` (16 cells, 0/8 blind vs 8/8 unseen kills, 56 px header, zero overlap), `out/launch_demos/hero_eoc_night_1080p60.mp4` (771 SFX cues), and `out/launch_demos/hero_t0_unseen_progression_1080p60.mp4` (295 SFX cues, seeded 14-MS `eval4M_c1_best.json`), plus `docs/demo.gif` (7.5 MB), `docs/demo.png`, and `docs/play_hud.png`.
   - Visually inspected all keyframes and passed `scripts/check_render.py` (`spikes=0`, `PASS`). Rewrote `README.md` with embedded media, zero-divergence table, unified CLI quickstart, and verified profiler/RL tables.
+
+## 2026-12-09 (Late Afternoon) — All Four RL Structural Fixes (`prog_v18`), `-DNDEBUG` CUDA Graph Fix, New `c0 6k` Record (10.344 MS / 17.2% Bar), and 34.760 Peak `client=1 4.5k` Unseen Anvil
+
+Implemented and verified all four structural fixes to break the `v16`/`v17` PPO regression (`d2491a24`, `14b2cefa`, `f68b8faf`):
+
+- **Critical trainer build fix (`f68b8faf`, `train/build_trainer.sh`):** Discovered `-DNDEBUG` in `NVCC_OPT` was compiling out `assert(cudaGraphInstantiate(...))` and `assert(cudaGraphLaunch(...))` in `train/src/pufferlib.cu` into no-ops whenever `cudagraphs >= 0` (`ms=0.00, w1=0.00` on `base-v2` vs `ms=5.75, w1=1.00` with `cudagraphs=-1`). Matched `NVCC_OPT="-O3 --threads 0"` (no `-DNDEBUG`), verified `cudagraphs=10` matches `cudagraphs=-1` bit-for-bit (`ret=4.05, ms=5.75, err=0.000`).
+- **Teacher room-prep & station anchoring (`d2491a24`, `hellstone/tests/prog_teacher.h`):** Fixed `PT_DIG -> PT_BASE` for carried unplaced Furnaces (even at 0 Wood), underground high-stone/bench states, and 5-bar Anvil anchoring (`pt_base` + `pt_craft_choice`). Verified `test_prog_actions` PASS deterministically on `base-v2` + `seed2` (`0` errors).
+- **159-world pure `client=1`, `skip_light=0`, `max_steps=6000` online DAgger (`train/scripts/collect_dagger.py` + `merge_lbc.py`):** Collected 320 `beta=0.25` episodes (`1,046,337` frames, 1.83 GB) at 11.1k–12.5k SPS with **44.1% Craft Furnace, 44.1% Place Furnace (100% conversion), 40.3% Metal Bar, 4.4% Craft Anvil, and 4.1% Metal Pickaxe**.
+- **Calibrated `client=1` BC (`out/bin/luminite bc`, `v15/bc40_h512.bin` init):** Fine-tuned at 664k frames/s (`v18_ft10` loss `0.2246` -> 9.156 MS; `v18_ft20` loss `0.1337` -> **9.891 MS, 95.3% Place WB, 18.8% Furnace, 29.472 peak `c1 4.5k` return**, 0 errors; `v18_ft30` loss `0.0991` -> 9.687 MS, 20.3% Furnace, 10.9% PF/Bar).
+- **Zero-fastpath `client=1` RL wave (`prog_v18_c1_rl12m`, `configs/prog_t0_anvil.yaml`):** Trained 12M steps from `v18_ft20.bin` on `batch_02.txt` with `client_mode=1`, `skip_light=0`, `skip_dust=0`, `skip_dirty=0`, `liquid_radius=0`, `max_steps=6000`, `stall_steps=1500`, `gamma=0.998`, `goexplore_p=0.30->0.15` (exit 0 in 29 min, 6.6k–9.5k SPS, 2.27 GiB VRAM on GPU 3, 0 errors across all 6 inline `client=1 4.5k` evals: `10.156` at 2M [18.8% PF/Bar], `9.938` at 4M [81.3% St20, 15.6% PF/Bar], `9.531` at 6M, `10.156` at 8M [96.9% PWB], `9.969` at 10M [81.3% St20, 78.1% Ore], `9.766` at 12M — completely breaking the `v16`/`v17` PPO collapse).
+
+### Unseen-Holdout Verification Receipts (`eval_mode=1`, zero fast paths)
+
+| Policy & Gate | Mean MS | Mean Ret | St20 / Ore / Furn / PF / Bar / Anv (%) | Err |
+|---|---:|---:|---:|---:|
+| `v18/eval_2M` (`c1 4.5k`, 64ep, s100) | 9.734 | 9.521 | 69.8 / 65.1 / 12.5 / 7.8 / 6.3 / 0.0 | 0.0000 |
+| `soup_v18_2m_4m_8m` (`c1 4.5k`, 64ep, s100) | 9.750 | 9.802 | 75.0 / 62.5 / 12.5 / 7.8 / 6.3 / 0.0 | 0.0000 |
+| `soup_v18_35_v15_65` (`c1 4.5k`, 64ep, s100) | 10.016 | 10.646 | 68.8 / 71.9 / 21.9 / 10.9 / 10.9 / **1.6** | 0.0000 |
+| `soup_v18_2m_v15champ` (`c1 4.5k`, 64ep, s100) | **10.391** | **11.390** | **79.7 / 78.1 / 20.3 / 15.6 / 12.5 / 0.0** | 0.0000 |
+| `soup_v18_2m_v15champ` (`c1 4.5k`, 64ep, s200) | 9.969 | 9.849 | 70.3 / 78.1 / 15.6 / 6.3 / 6.3 / 0.0 | 0.0000 |
+| `soup_v18_2m_v15champ` (`c1 4.5k`, 128ep comb.) | **10.180 +/- 0.211** | 10.619 +/- 0.770 | **75.0 / 78.1 / 18.0 / 10.9 / 9.4 / 0.0** | 0.0000 |
+| `soup_v18_2m_v15champ` (`c1 4.5k`, 32ep zero-obs) | 1.031 | -1.069 | 0.0 / 9.4 / 0.0 / 0.0 / 0.0 / 0.0 | 0.0000 |
+| `soup_v18_2m_v15champ` (`c0 6k`, 64ep, s100) | **10.344** | **11.891** | **81.2 / 73.4 / 23.4 / 20.3 / 17.2 / 0.0** | 0.0000 |
+
+- **All-time peak unseen `client=1 4.5k` trace (`soup_v18_35_v15_65_c1_best_s100.json`, `s10004`):** `frames=4500`, `ms=14`, **`return=34.760`**, `step_errors=0`, unlocking **`craft_anvil`** under strict `client=1 4.5k`.
+- **3 decoded single-world `c1 4.5k` failures (`soup_v18_2m_v15champ`):** `s10002` (11 MS, `wood=12, stone=2, ore=10, furn=0`, `crafts={2:9, 1:3, 4:1, 5:1, 11:1}`), `s10004` (11 MS, `wood=17, stone=25, iron_ore=10, furn=0`, `crafts={2:5, 1:2, 4:1, 5:1, 11:1}`), `s10006` (11 MS, `wood=0, stone=67, iron_ore=27, wb=0, furn=0`, `crafts={2:5, 1:3, 4:1, 5:1, 11:1}`). All three reach underground ore cleanly with zero duplicate Sword/Bow/Armor crafts, yet stall before placing an underground Work Bench (`furn=0`).
