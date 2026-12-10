@@ -795,6 +795,104 @@ static void pr_fallback_tile_color(uint16_t t, int *r, int *g, int *b)
     }
 }
 
+static int pr_tile_is_solid_at(const tr_world_t *w, const tr_tick_sim_t *sim,
+                               int32_t tx, int32_t ty)
+{
+    size_t id;
+    uint32_t bits;
+    uint16_t t;
+    if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
+        return 1;
+    id = tr_tile_id(w, tx, ty);
+    bits = w->state[id].bits;
+    if (!(bits & TR_STATE_ACTIVE) || (bits & TR_STATE_ACTUATED))
+        return 0;
+    t = w->tile_type[id];
+    return (t < 699 && sim->world.tile_solid[t]) ? 1 : 0;
+}
+
+/* Standard Terraria 16-neighbor autotile coordinates (18px stride, 3 variants)
+ * for non-frameImportant terrain tiles whose checkpoint frame_x/frame_y is -1. */
+static void pr_autotile_frame(const tr_world_t *w, const tr_tick_sim_t *sim,
+                              int32_t tx, int32_t ty, int *out_fx, int *out_fy)
+{
+    int u = pr_tile_is_solid_at(w, sim, tx, ty - 1);
+    int d = pr_tile_is_solid_at(w, sim, tx, ty + 1);
+    int l = pr_tile_is_solid_at(w, sim, tx - 1, ty);
+    int r = pr_tile_is_solid_at(w, sim, tx + 1, ty);
+    int v = (int)(((uint32_t)tx * 7u + (uint32_t)ty * 13u) % 3u);
+    int fx = 18 + v * 18, fy = 18;
+
+    if (u && d && l && r) {
+        fx = 18 + v * 18; fy = 18;
+    } else if (!u && d && l && r) {
+        fx = 18 + v * 18; fy = 0;
+    } else if (u && !d && l && r) {
+        fx = 18 + v * 18; fy = 36;
+    } else if (u && d && !l && r) {
+        fx = 0; fy = v * 18;
+    } else if (u && d && l && !r) {
+        fx = 72; fy = v * 18;
+    } else if (!u && d && !l && r) {
+        fx = v * 36; fy = 54;
+    } else if (!u && d && l && !r) {
+        fx = 18 + v * 36; fy = 54;
+    } else if (u && !d && !l && r) {
+        fx = v * 36; fy = 72;
+    } else if (u && !d && l && !r) {
+        fx = 18 + v * 36; fy = 72;
+    } else if (!u && !d && l && r) {
+        fx = 108 + v * 18; fy = 72;
+    } else if (u && d && !l && !r) {
+        fx = 90; fy = v * 18;
+    } else if (!u && d && !l && !r) {
+        fx = 108 + v * 18; fy = 0;
+    } else if (u && !d && !l && !r) {
+        fx = 108 + v * 18; fy = 54;
+    } else if (!u && !d && !l && r) {
+        fx = 162; fy = v * 18;
+    } else if (!u && !d && l && !r) {
+        fx = 216; fy = v * 18;
+    } else {
+        fx = 162 + v * 18; fy = 54;
+    }
+    *out_fx = fx;
+    *out_fy = fy;
+}
+
+static void pr_blit_liquid(la_fb_t *fb, const la_sprite_t *s, int dx, int dy,
+                           int hpx, int is_surface, int solid_slope,
+                           int lr, int lg, int lb, int a)
+{
+    int x, y;
+    int top_off = 16 - hpx;
+    for (y = 0; y < hpx; y++) {
+        int oy = dy + y;
+        int ty_px = top_off + y;
+        int sy;
+        if (oy < 0 || oy >= fb->h)
+            continue;
+        if (is_surface)
+            sy = y < s->h ? y : (s->h - 1);
+        else
+            sy = (s->h >= 16) ? (4 + (y % 12)) : (y % s->h);
+        for (x = 0; x < 16; x++) {
+            int ox = dx + x;
+            int sx = x < s->w ? x : (x % s->w);
+            const uint8_t *p;
+            if (ox < 0 || ox >= fb->w)
+                continue;
+            if (solid_slope && pr_slope_keep(solid_slope, x, ty_px))
+                continue;
+            p = s->px + ((size_t)sy * (size_t)s->w + (size_t)sx) * 4u;
+            if (p[3])
+                la_blend(fb->px + ((size_t)oy * (size_t)fb->w + (size_t)ox) * 4u,
+                         p[0] * lr / 255, p[1] * lg / 255, p[2] * lb / 255,
+                         p[3] * a / 255);
+        }
+    }
+}
+
 static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
 {
     const tr_world_t *w = &sim->ck->world;
@@ -896,6 +994,8 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
                 s = pr_spr(pr, "Tiles_%d", (int)t);
                 fx = (int)w->state[id].frame_x;
                 fy = (int)w->state[id].frame_y;
+                if (fx < 0 || fy < 0)
+                    pr_autotile_frame(w, sim, tx, ty, &fx, &fy);
                 if (t < 699 && sim->world.tile_frame[t] > 0) {
                     if (t == 17 || t == 77 || t == 133)
                         fy += 38 * sim->world.tile_frame[t];
@@ -942,6 +1042,7 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
         for (ty = ty0; ty <= ty1; ty++) {
             size_t id;
             int amt, lt, hpx, dx, dy, a;
+            int has_liq_above = 0, solid_above = 0, is_surface, solid_slope = 0;
             uint8_t lr = 200, lg = 200, lb = 200;
             const la_sprite_t *s;
             if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
@@ -950,11 +1051,23 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
             amt = (int)w->liquid[id].amount;
             if (!amt)
                 continue;
-            if ((w->state[id].bits & TR_STATE_ACTIVE) && w->tile_type[id] < 699
-                && sim->world.tile_solid[w->tile_type[id]])
-                continue;
+            if ((w->state[id].bits & TR_STATE_ACTIVE) && !(w->state[id].bits & TR_STATE_ACTUATED)
+                && w->tile_type[id] < 699 && sim->world.tile_solid[w->tile_type[id]]) {
+                int half = (int)((w->state[id].bits >> 24) & 1u);
+                solid_slope = (int)((w->state[id].bits >> 25) & 7u);
+                if (!half && !solid_slope)
+                    continue;
+            }
+            if (ty > 0) {
+                size_t id_up = tr_tile_id(w, tx, ty - 1);
+                has_liq_above = (w->liquid[id_up].amount > 0) ? 1 : 0;
+                solid_above = pr_tile_is_solid_at(w, sim, tx, ty - 1);
+            }
+            is_surface = (!has_liq_above && !solid_above) ? 1 : 0;
             lt = (int)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
-            hpx = (amt * 16 + 254) / 255;
+            hpx = has_liq_above ? 16 : ((amt * 16 + 254) / 255);
+            if (hpx < 1) hpx = 1;
+            if (hpx > 16) hpx = 16;
             dx = (int)floorf((float)tx * 16.0f - pr->cam_x);
             dy = (int)floorf((float)ty * 16.0f - pr->cam_y) + 16 - hpx;
             if (sim->client.on)
@@ -966,10 +1079,10 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
                 lr = 255; lg = 255; lb = 255;
                 a = 235;
             } else {
-                a = 170;
+                a = 175;
             }
             if (s)
-                la_blit(fb, s, 0, 0, 16, hpx, dx, dy, 0, (int)lr, (int)lg, (int)lb, a);
+                pr_blit_liquid(fb, s, dx, dy, hpx, is_surface, solid_slope, (int)lr, (int)lg, (int)lb, a);
             else if (lt == 1)
                 la_fill(fb, dx, dy, 16, hpx, 240, 90, 20, a);
             else
