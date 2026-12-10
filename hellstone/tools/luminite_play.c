@@ -37,7 +37,9 @@
 #endif
 
 #include "terraria/client_frame.h"
+#include "terraria/item/item.h"
 #include "terraria/player/player.h"
+#include "terraria/tables/item_defaults.h"
 #include "terraria/tables/recipes.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_driver.h"
@@ -54,11 +56,15 @@ typedef struct {
     const char *scenario;
     const char *atlas;
     const char *dump_png;
+    const char *headless_ui;
     int width;
     int height;
     int scale;
     int client;
+    int ui_enabled;
     int show_f3;
+    int show_minimap;
+    int audio_enabled;
     int headless_frames;
 } play_cfg_t;
 
@@ -409,13 +415,324 @@ static const char *resolve_default_scenario(const char *explicit_path)
     return NULL;
 }
 
+/* ---- Interactive Inventory / Equip / Craft / Chest / NPC UI logic ------ */
+
+static void ui_item_clear(tr_tick_item_t *it)
+{
+    memset(it, 0, sizeof(*it));
+}
+
+static int32_t ui_max_stack(int32_t type)
+{
+    if (type <= 0 || type >= (int32_t)tr_item_defaults_count())
+        return 1;
+    {
+        int32_t ms = tr_item_defaults_max_stack((uint32_t)type);
+        return ms > 0 ? ms : 1;
+    }
+}
+
+static void ui_slot_click(tr_tick_item_t *slot, tr_tick_item_t *cursor, int right_click)
+{
+    if (!right_click) {
+        if (cursor->type <= 0 || cursor->stack <= 0) {
+            if (slot->type > 0 && slot->stack > 0) {
+                *cursor = *slot;
+                ui_item_clear(slot);
+            }
+        } else if (slot->type <= 0 || slot->stack <= 0) {
+            *slot = *cursor;
+            ui_item_clear(cursor);
+        } else if (slot->type == cursor->type) {
+            int32_t ms = ui_max_stack(slot->type);
+            int32_t space = ms - slot->stack;
+            if (space > 0) {
+                int32_t move = cursor->stack < space ? cursor->stack : space;
+                slot->stack += move;
+                cursor->stack -= move;
+                if (cursor->stack <= 0)
+                    ui_item_clear(cursor);
+            } else {
+                tr_tick_item_t tmp = *slot;
+                *slot = *cursor;
+                *cursor = tmp;
+            }
+        } else {
+            tr_tick_item_t tmp = *slot;
+            *slot = *cursor;
+            *cursor = tmp;
+        }
+    } else {
+        /* Right-click: pick up 1 (or +1 of same type), or place 1 into empty slot. */
+        if (slot->type > 0 && slot->stack > 0) {
+            if (cursor->type <= 0 || cursor->stack <= 0) {
+                *cursor = *slot;
+                cursor->stack = 1;
+                slot->stack--;
+                if (slot->stack <= 0)
+                    ui_item_clear(slot);
+            } else if (cursor->type == slot->type) {
+                int32_t ms = ui_max_stack(cursor->type);
+                if (cursor->stack < ms) {
+                    cursor->stack++;
+                    slot->stack--;
+                    if (slot->stack <= 0)
+                        ui_item_clear(slot);
+                }
+            }
+        } else if (cursor->type > 0 && cursor->stack > 0) {
+            *slot = *cursor;
+            slot->stack = 1;
+            cursor->stack--;
+            if (cursor->stack <= 0)
+                ui_item_clear(cursor);
+        }
+    }
+}
+
+static int ui_armor_can_equip(int32_t type, int armor_idx)
+{
+    if (type <= 0 || type >= (int32_t)tr_item_defaults_count())
+        return 0;
+    if (armor_idx == 0) return tr_item_defaults_head_slot((uint32_t)type) >= 0;
+    if (armor_idx == 1) return tr_item_defaults_body_slot((uint32_t)type) >= 0;
+    if (armor_idx == 2) return tr_item_defaults_leg_slot((uint32_t)type) >= 0;
+    if (armor_idx >= 3 && armor_idx < 8) return tr_item_defaults_accessory((uint32_t)type) ? 1 : 0;
+    return 0;
+}
+
+static void ui_armor_click(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                           int armor_idx, tr_tick_item_t *cursor)
+{
+    tr_tick_item_t cur_arm;
+    if (armor_idx < 0 || armor_idx >= 8)
+        return;
+    memset(&cur_arm, 0, sizeof(cur_arm));
+    (void)tr_player_armor_load(sim, p, armor_idx, &cur_arm);
+
+    if (cursor->type <= 0 || cursor->stack <= 0) {
+        if (cur_arm.type > 0 && cur_arm.stack > 0) {
+            *cursor = cur_arm;
+            ui_item_clear(&cur_arm);
+            (void)tr_player_armor_store(sim, p, armor_idx, &cur_arm);
+        }
+    } else if (ui_armor_can_equip(cursor->type, armor_idx)) {
+        tr_tick_item_t prev = cur_arm;
+        tr_tick_item_t eq = *cursor;
+        eq.stack = 1;
+        (void)tr_player_armor_store(sim, p, armor_idx, &eq);
+        cursor->stack--;
+        if (cursor->stack <= 0) {
+            if (prev.type > 0 && prev.stack > 0)
+                *cursor = prev;
+            else
+                ui_item_clear(cursor);
+        } else if (prev.type > 0 && prev.stack > 0) {
+            /* Return displaced armor to first empty inventory slot */
+            int i;
+            for (i = 0; i < 50; i++) {
+                if (p->inventory[i].type <= 0 || p->inventory[i].stack <= 0) {
+                    p->inventory[i] = prev;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+static int ui_add_to_inv(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t stack)
+{
+    int i;
+    int32_t ms = ui_max_stack(type);
+    if (type <= 0 || stack <= 0)
+        return 0;
+    /* Stack onto existing slots first */
+    for (i = 0; i < 50 && stack > 0; i++) {
+        if (p->inventory[i].type == type && p->inventory[i].stack < ms) {
+            int32_t add = ms - p->inventory[i].stack;
+            if (add > stack) add = stack;
+            p->inventory[i].stack += add;
+            stack -= add;
+        }
+    }
+    /* Empty slots next */
+    for (i = 0; i < 50 && stack > 0; i++) {
+        if (p->inventory[i].type <= 0 || p->inventory[i].stack <= 0) {
+            tr_tick_item_t it;
+            memset(&it, 0, sizeof(it));
+            (void)tr_item_set_defaults(sim, &it, type);
+            it.type = type;
+            it.stack = stack > ms ? ms : stack;
+            p->inventory[i] = it;
+            stack -= it.stack;
+        }
+    }
+    return stack; /* remaining unplaced */
+}
+
+static void ui_chest_click(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                           int slot, tr_tick_item_t *cursor, int right_click)
+{
+    tr_tick_chest_t *ch = tr_tick_sim_chest_at(sim, p->chest);
+    tr_tick_item_t citem;
+    if (!ch || slot < 0 || slot >= TR_TICK_SIM_CHEST_SLOTS)
+        return;
+    memset(&citem, 0, sizeof(citem));
+    if (ch->item[slot].present && ch->item[slot].type > 0 && ch->item[slot].stack > 0) {
+        (void)tr_item_set_defaults(sim, &citem, ch->item[slot].type);
+        citem.type = ch->item[slot].type;
+        citem.stack = ch->item[slot].stack;
+    }
+    ui_slot_click(&citem, cursor, right_click);
+    (void)tr_player_chest_set_item(sim, p->chest, slot, citem.type, citem.stack);
+}
+
+static void ui_chest_loot_all(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_tick_chest_t *ch = tr_tick_sim_chest_at(sim, p->chest);
+    int i;
+    if (!ch)
+        return;
+    for (i = 0; i < TR_TICK_SIM_CHEST_SLOTS; i++) {
+        if (ch->item[i].present && ch->item[i].type > 0 && ch->item[i].stack > 0) {
+            int32_t rem = ui_add_to_inv(sim, p, ch->item[i].type, ch->item[i].stack);
+            (void)tr_player_chest_set_item(sim, p->chest, i, rem > 0 ? ch->item[i].type : 0, rem);
+        }
+    }
+}
+
+static void ui_chest_deposit_all(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_tick_chest_t *ch = tr_tick_sim_chest_at(sim, p->chest);
+    int i, j;
+    if (!ch)
+        return;
+    /* Deposit non-hotbar slots 10..49 */
+    for (i = 10; i < 50; i++) {
+        tr_tick_item_t *it = &p->inventory[i];
+        if (it->type <= 0 || it->stack <= 0)
+            continue;
+        for (j = 0; j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+            if (!ch->item[j].present || ch->item[j].type <= 0 || ch->item[j].stack <= 0) {
+                (void)tr_player_chest_set_item(sim, p->chest, j, it->type, it->stack);
+                ui_item_clear(it);
+                break;
+            }
+        }
+    }
+}
+
+static void ui_shift_quick_move(tr_tick_sim_t *sim, tr_tick_player_t *p, int inv_idx,
+                                tr_tick_item_t *trash_item, char *toast, size_t toast_cap)
+{
+    tr_tick_item_t *it;
+    int ak;
+    if (inv_idx < 0 || inv_idx >= 58)
+        return;
+    it = &p->inventory[inv_idx];
+    if (it->type <= 0 || it->stack <= 0)
+        return;
+
+    /* 1) If chest open, quick-move to chest */
+    if (p->chest >= 0) {
+        tr_tick_chest_t *ch = tr_tick_sim_chest_at(sim, p->chest);
+        if (ch) {
+            int j;
+            for (j = 0; j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+                if (!ch->item[j].present || ch->item[j].type <= 0 || ch->item[j].stack <= 0) {
+                    (void)tr_player_chest_set_item(sim, p->chest, j, it->type, it->stack);
+                    ui_item_clear(it);
+                    return;
+                }
+            }
+        }
+    }
+
+    /* 2) If equipable armor/accessory, quick-equip */
+    for (ak = 0; ak < 8; ak++) {
+        if (ui_armor_can_equip(it->type, ak)) {
+            tr_tick_item_t cur;
+            memset(&cur, 0, sizeof(cur));
+            (void)tr_player_armor_load(sim, p, ak, &cur);
+            if (cur.type <= 0 || cur.stack <= 0 || ak < 3) {
+                tr_tick_item_t eq = *it;
+                eq.stack = 1;
+                (void)tr_player_armor_store(sim, p, ak, &eq);
+                it->stack--;
+                if (it->stack <= 0) {
+                    if (cur.type > 0 && cur.stack > 0) *it = cur;
+                    else ui_item_clear(it);
+                } else if (cur.type > 0 && cur.stack > 0) {
+                    (void)ui_add_to_inv(sim, p, cur.type, cur.stack);
+                }
+                snprintf(toast, toast_cap, "Equipped item in slot %d", ak + 1);
+                return;
+            }
+        }
+    }
+
+    /* 3) Otherwise move to trash */
+    *trash_item = *it;
+    ui_item_clear(it);
+}
+
+static int ui_craft_recipe_at(tr_tick_sim_t *sim, int avail_idx, char *toast, size_t toast_cap)
+{
+    int32_t ri, ctype;
+    char nbuf[48];
+    int rc;
+    if (avail_idx < 0 || avail_idx >= sim->world.num_available_recipes)
+        return 0;
+    ri = sim->world.available_recipe[avail_idx];
+    if (ri < 0 || ri >= TR_RECIPES_COUNT)
+        return 0;
+    ctype = tr_recipes_create_item_type(ri);
+    if (ctype <= 0)
+        return 0;
+    sim->craft_item_id = ctype;
+    rc = tr_tick_player_craft(sim, 0);
+    sim->craft_item_id = 0;
+    if (rc != TR_TICK_OK) {
+        snprintf(toast, toast_cap, "Craft failed: %.120s", sim->err);
+        return 0;
+    }
+    refresh_recipes(sim);
+    snprintf(toast, toast_cap, "Crafted %s!", pr_item_name(ctype, nbuf, sizeof(nbuf)));
+    return 1;
+}
+
+static int ui_try_talk_npc(const tr_tick_sim_t *sim, float wx, float wy,
+                           char *name_out, size_t name_cap,
+                           char *text_out, size_t text_cap)
+{
+    int i;
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float dx, dy;
+        if (!n->active || !(n->friendly || n->town_npc))
+            continue;
+        dx = (n->position.x + (float)n->width * 0.5f) - wx;
+        dy = (n->position.y + (float)n->height * 0.5f) - wy;
+        if (dx * dx + dy * dy <= 40.0f * 40.0f) {
+            const char *nm = (n->type == 22) ? "Guide" : "Town NPC";
+            snprintf(name_out, name_cap, "%s  (HP %d/%d)", nm, (int)n->life, (int)n->life_max);
+            snprintf(text_out, text_cap,
+                     "Chop trees for Wood, press Esc/I to craft a Work Bench, Furnace, and Anvil!");
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
             "usage: luminite_play [--scenario PATH] [--atlas PATH]\n"
             "                     [--width 960] [--height 540] [--scale 1|2]\n"
-            "                     [--client 1|0] [--hud 1|0]\n"
-            "                     [--headless-frames N] [--dump-png PATH]\n");
+            "                     [--client 1|0] [--ui 1|0] [--hud 0|1]\n"
+            "                     [--minimap 1|0] [--audio 0|1]\n"
+            "                     [--headless-frames N] [--headless-ui none|inv|map]\n"
+            "                     [--dump-png PATH]\n");
 }
 
 static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
@@ -423,6 +740,10 @@ static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
     int f;
     double t0 = play_now_s();
     pr_hud_info_t hud;
+    pr_ui_layout_t L;
+    int inv_open = (cfg->headless_ui && strcmp(cfg->headless_ui, "inv") == 0) ? 1 : 0;
+    int show_map = cfg->show_minimap
+        || (cfg->headless_ui && strcmp(cfg->headless_ui, "map") == 0);
     memset(&hud, 0, sizeof(hud));
 
     pr_update_camera(pr, pw->sim, 1);
@@ -448,6 +769,7 @@ static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
     }
 
     refresh_recipes(pw->sim);
+    pr_ui_layout_compute(cfg->width, cfg->height, &L);
     {
         double elapsed = play_now_s() - t0;
         double tick_us = pw->prof.ticks > 0
@@ -455,19 +777,23 @@ static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
         hud.tick = pw->tick;
         hud.fps = elapsed > 0.0 ? (double)cfg->headless_frames / elapsed : 60.0;
         hud.tick_us = tick_us;
+        hud.ui_enabled = cfg->ui_enabled;
         hud.show_f3 = cfg->show_f3;
-        hud.mouse_sx = cfg->width / 2 + 48;
-        hud.mouse_sy = cfg->height / 2;
+        hud.inv_open = inv_open;
+        hud.show_minimap = show_map;
+        hud.mouse_sx = inv_open ? (L.inv_x + 15) : (cfg->width / 2 + 48);
+        hud.mouse_sy = inv_open ? (L.inv_y + 15) : (cfg->height / 2);
         hud.client_on = cfg->client;
         hud.prof = &pw->prof;
         fill_hud_milestones(pw->sim, &hud);
         pr_render_frame(pr, pw->sim, &hud);
 
         printf("luminite_play headless OK | frames=%d | wall=%.4fs | sim=%.2f us/tick | "
-               "pos=(%.1f, %.1f) | atlas=%s | rand_draws=%llu\n",
+               "pos=(%.1f, %.1f) | ui=%d inv=%d map=%d | atlas=%s | rand_draws=%llu\n",
                cfg->headless_frames, elapsed, tick_us,
                (double)pw->sim->players[0].position.x,
                (double)pw->sim->players[0].position.y,
+               cfg->ui_enabled, inv_open, show_map,
                pr->has_atlas ? "loaded" : "fallback",
                (unsigned long long)pw->sim->main_rand.draw_count);
     }
@@ -490,7 +816,11 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
     SDL_Renderer *ren = NULL;
     SDL_Texture *tex = NULL;
     int running = 1;
+    int ui_enabled = cfg->ui_enabled;
     int show_f3 = cfg->show_f3;
+    int inv_open = 0;
+    int show_minimap = cfg->show_minimap;
+    int craft_scroll = 0;
     int selected_slot = 0;
     int mouse_sx = cfg->width / 2;
     int mouse_sy = cfg->height / 2;
@@ -498,11 +828,19 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
     int mouse_right = 0;
     int prev_left = 0;
     int prev_right = 0;
+    int prev_chest = -1;
+    tr_tick_item_t cursor_item;
+    tr_tick_item_t trash_item;
+    char npc_talk_name[96] = "";
+    char npc_talk_text[192] = "";
     char toast[256] = "";
     int toast_ttl = 0;
     double fps_ema = 60.0;
     double prev_frame_s;
     int rc = 0;
+
+    memset(&cursor_item, 0, sizeof(cursor_item));
+    memset(&trash_item, 0, sizeof(trash_item));
 
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
@@ -552,8 +890,12 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
         const Uint8 *ks;
         tr_tick_action_t act;
         pr_hud_info_t hud;
+        pr_ui_layout_t L;
         double frame_t0 = play_now_s();
         int step_rc;
+        int ui_consumed_click = 0;
+
+        pr_ui_layout_compute(cfg->width, cfg->height, &L);
 
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) {
@@ -562,24 +904,139 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
                 mouse_sx = ev.motion.x;
                 mouse_sy = ev.motion.y;
             } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
+                int is_left = (ev.button.button == SDL_BUTTON_LEFT);
+                int is_right = (ev.button.button == SDL_BUTTON_RIGHT);
                 mouse_sx = ev.button.x;
                 mouse_sy = ev.button.y;
-                if (ev.button.button == SDL_BUTTON_LEFT) mouse_left = 1;
-                if (ev.button.button == SDL_BUTTON_RIGHT) mouse_right = 1;
+
+                if (ui_enabled && (is_left || is_right)) {
+                    pr_ui_hit_t hit = pr_ui_hit_test(&L, pw->sim, inv_open, craft_scroll,
+                                                     mouse_sx, mouse_sy);
+                    SDL_Keymod mods = SDL_GetModState();
+                    int shift = (mods & KMOD_SHIFT) ? 1 : 0;
+
+                    if (hit.kind != PR_HIT_NONE) {
+                        ui_consumed_click = 1;
+                        if (hit.kind == PR_HIT_INV) {
+                            if (!inv_open) {
+                                selected_slot = hit.index;
+                            } else if (shift && is_left) {
+                                ui_shift_quick_move(pw->sim, &pw->sim->players[0], hit.index,
+                                                    &trash_item, toast, sizeof(toast));
+                                if (toast[0]) toast_ttl = 120;
+                                refresh_recipes(pw->sim);
+                            } else {
+                                ui_slot_click(&pw->sim->players[0].inventory[hit.index],
+                                              &cursor_item, is_right);
+                                refresh_recipes(pw->sim);
+                            }
+                        } else if (hit.kind == PR_HIT_TRASH) {
+                            if (cursor_item.type > 0 && cursor_item.stack > 0) {
+                                trash_item = cursor_item;
+                                ui_item_clear(&cursor_item);
+                            } else if (trash_item.type > 0 && trash_item.stack > 0) {
+                                cursor_item = trash_item;
+                                ui_item_clear(&trash_item);
+                            }
+                        } else if (hit.kind == PR_HIT_ARMOR && is_left) {
+                            ui_armor_click(pw->sim, &pw->sim->players[0], hit.index, &cursor_item);
+                        } else if (hit.kind == PR_HIT_CRAFT && is_left) {
+                            if (ui_craft_recipe_at(pw->sim, hit.index, toast, sizeof(toast)))
+                                toast_ttl = 150;
+                        } else if (hit.kind == PR_HIT_CRAFT_UP && is_left) {
+                            if (craft_scroll > 0) craft_scroll--;
+                        } else if (hit.kind == PR_HIT_CRAFT_DN && is_left) {
+                            int max_rows = (pw->sim->world.num_available_recipes + L.craft_cols - 1)
+                                           / L.craft_cols;
+                            if (craft_scroll + L.craft_rows < max_rows) craft_scroll++;
+                        } else if (hit.kind == PR_HIT_CHEST) {
+                            ui_chest_click(pw->sim, &pw->sim->players[0], hit.index,
+                                           &cursor_item, is_right);
+                            refresh_recipes(pw->sim);
+                        } else if (hit.kind == PR_HIT_CHEST_LOOT && is_left) {
+                            ui_chest_loot_all(pw->sim, &pw->sim->players[0]);
+                            refresh_recipes(pw->sim);
+                            snprintf(toast, sizeof(toast), "Looted chest!");
+                            toast_ttl = 90;
+                        } else if (hit.kind == PR_HIT_CHEST_DEP && is_left) {
+                            ui_chest_deposit_all(pw->sim, &pw->sim->players[0]);
+                            refresh_recipes(pw->sim);
+                            snprintf(toast, sizeof(toast), "Deposited inventory!");
+                            toast_ttl = 90;
+                        } else if (hit.kind == PR_HIT_CHEST_CLOSE && is_left) {
+                            pw->sim->players[0].chest = -1;
+                        }
+                    } else if (is_right) {
+                        /* Right-click in world: check friendly Town NPC dialogue first */
+                        float wx = pr->cam_x + (float)mouse_sx;
+                        float wy = pr->cam_y + (float)mouse_sy;
+                        if (ui_try_talk_npc(pw->sim, wx, wy,
+                                            npc_talk_name, sizeof(npc_talk_name),
+                                            npc_talk_text, sizeof(npc_talk_text))) {
+                            ui_consumed_click = 1;
+                        } else {
+                            npc_talk_name[0] = '\0';
+                            npc_talk_text[0] = '\0';
+                        }
+                    }
+                }
+
+                if (!ui_consumed_click) {
+                    if (is_left && cursor_item.type <= 0) mouse_left = 1;
+                    if (is_right) mouse_right = 1;
+                }
             } else if (ev.type == SDL_MOUSEBUTTONUP) {
                 mouse_sx = ev.button.x;
                 mouse_sy = ev.button.y;
                 if (ev.button.button == SDL_BUTTON_LEFT) mouse_left = 0;
                 if (ev.button.button == SDL_BUTTON_RIGHT) mouse_right = 0;
             } else if (ev.type == SDL_MOUSEWHEEL) {
-                if (ev.wheel.y > 0)
-                    selected_slot = (selected_slot + 9) % 10;
-                else if (ev.wheel.y < 0)
-                    selected_slot = (selected_slot + 1) % 10;
+                if (ui_enabled && inv_open
+                    && pr_in_rect(mouse_sx, mouse_sy, L.craft_x - 6, L.craft_y - 22,
+                                  L.craft_cols * L.craft_pitch + 12,
+                                  L.craft_rows * L.craft_pitch + 28)) {
+                    int max_rows = (pw->sim->world.num_available_recipes + L.craft_cols - 1)
+                                   / L.craft_cols;
+                    if (ev.wheel.y > 0 && craft_scroll > 0)
+                        craft_scroll--;
+                    else if (ev.wheel.y < 0 && craft_scroll + L.craft_rows < max_rows)
+                        craft_scroll++;
+                } else {
+                    if (ev.wheel.y > 0)
+                        selected_slot = (selected_slot + 9) % 10;
+                    else if (ev.wheel.y < 0)
+                        selected_slot = (selected_slot + 1) % 10;
+                }
             } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 SDL_Keycode sym = ev.key.keysym.sym;
-                if (sym == SDLK_ESCAPE) {
+                SDL_Keymod mods = ev.key.keysym.mod;
+                if (sym == SDLK_F10
+                    || (sym == SDLK_q && (mods & (KMOD_GUI | KMOD_CTRL)))) {
                     running = 0;
+                } else if (sym == SDLK_ESCAPE || sym == SDLK_i || sym == SDLK_TAB) {
+                    if (!ui_enabled) {
+                        if (sym == SDLK_ESCAPE) running = 0;
+                    } else if (npc_talk_name[0]) {
+                        npc_talk_name[0] = '\0';
+                        npc_talk_text[0] = '\0';
+                    } else {
+                        inv_open = !inv_open;
+                        if (inv_open) {
+                            refresh_recipes(pw->sim);
+                            craft_scroll = 0;
+                        } else {
+                            /* Return held cursor item to inventory on close */
+                            if (cursor_item.type > 0 && cursor_item.stack > 0) {
+                                int32_t rem = ui_add_to_inv(pw->sim, &pw->sim->players[0],
+                                                            cursor_item.type, cursor_item.stack);
+                                if (rem <= 0) ui_item_clear(&cursor_item);
+                                else cursor_item.stack = rem;
+                            }
+                            pw->sim->players[0].chest = -1;
+                        }
+                    }
+                } else if (sym == SDLK_m && ui_enabled) {
+                    show_minimap = !show_minimap;
                 } else if (sym == SDLK_F3) {
                     show_f3 = !show_f3;
                 } else if (sym >= SDLK_1 && sym <= SDLK_9) {
@@ -598,6 +1055,11 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
                     selected_slot = pw->sim->players[0].selected_item;
                     if (selected_slot < 0 || selected_slot > 9)
                         selected_slot = 0;
+                    ui_item_clear(&cursor_item);
+                    ui_item_clear(&trash_item);
+                    inv_open = 0;
+                    npc_talk_name[0] = '\0';
+                    npc_talk_text[0] = '\0';
                     pr->cam_init = 0;
                     pr_update_camera(pr, pw->sim, 1);
                     snprintf(toast, sizeof(toast), "World Reset!");
@@ -635,6 +1097,13 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
             break;
         }
 
+        /* Auto-open inventory when player interacts with a world chest */
+        if (ui_enabled && pw->sim->players[0].chest >= 0 && prev_chest < 0) {
+            inv_open = 1;
+            refresh_recipes(pw->sim);
+        }
+        prev_chest = pw->sim->players[0].chest;
+
         if ((pw->tick % 15) == 0)
             refresh_recipes(pw->sim);
         if (toast_ttl > 0)
@@ -653,13 +1122,21 @@ static int run_interactive_sdl(const play_cfg_t *cfg, play_world_t *pw, pr_state
         hud.fps = fps_ema;
         hud.tick_us = pw->prof.ticks > 0
             ? (double)pw->prof.total_ns / (double)pw->prof.ticks / 1000.0 : 0.0;
+        hud.ui_enabled = ui_enabled;
         hud.show_f3 = show_f3;
+        hud.inv_open = inv_open;
+        hud.show_minimap = show_minimap;
+        hud.craft_scroll = craft_scroll;
         hud.mouse_sx = mouse_sx;
         hud.mouse_sy = mouse_sy;
         hud.client_on = cfg->client;
         hud.prof = &pw->prof;
         hud.toast_msg = toast;
         hud.toast_ttl = toast_ttl;
+        hud.cursor_item = &cursor_item;
+        hud.trash_item = &trash_item;
+        hud.npc_talk_name = npc_talk_name;
+        hud.npc_talk_text = npc_talk_text;
         fill_hud_milestones(pw->sim, &hud);
 
         pr_render_frame(pr, pw->sim, &hud);
@@ -705,8 +1182,12 @@ int main(int argc, char **argv)
     cfg.height = 540;
     cfg.scale = 1;
     cfg.client = 1;
-    cfg.show_f3 = 1;
+    cfg.ui_enabled = 1;
+    cfg.show_f3 = 0;
+    cfg.show_minimap = 1;
+    cfg.audio_enabled = 0;
     cfg.headless_frames = 0;
+    cfg.headless_ui = "none";
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--scenario") == 0 && i + 1 < argc) {
@@ -723,10 +1204,18 @@ int main(int argc, char **argv)
             cfg.scale = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--client") == 0 && i + 1 < argc) {
             cfg.client = atoi(argv[++i]) ? 1 : 0;
+        } else if (strcmp(argv[i], "--ui") == 0 && i + 1 < argc) {
+            cfg.ui_enabled = atoi(argv[++i]) ? 1 : 0;
         } else if (strcmp(argv[i], "--hud") == 0 && i + 1 < argc) {
             cfg.show_f3 = atoi(argv[++i]) ? 1 : 0;
+        } else if (strcmp(argv[i], "--minimap") == 0 && i + 1 < argc) {
+            cfg.show_minimap = atoi(argv[++i]) ? 1 : 0;
+        } else if (strcmp(argv[i], "--audio") == 0 && i + 1 < argc) {
+            cfg.audio_enabled = atoi(argv[++i]) ? 1 : 0;
         } else if (strcmp(argv[i], "--headless-frames") == 0 && i + 1 < argc) {
             cfg.headless_frames = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--headless-ui") == 0 && i + 1 < argc) {
+            cfg.headless_ui = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage();
             return 0;
