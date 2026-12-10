@@ -215,6 +215,15 @@ include fuzz.mk
 CFLAGS +=-DLUMINITE_ROOT='"$(LUMINITE_ROOT)"'
 SAN_CFLAGS += -DLUMINITE_ROOT='"$(LUMINITE_ROOT)"'
 -include tick.mk
+# C table generators (defined before tables/*.mk so prerequisites expand).
+GENFLAT := $(OUT)/genflat
+TILE_SETS_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/tile_sets.jsonl
+GEN_NPC_HELPER := $(OUT)/gen_npc_helper
+GEN_PLAYER_HELPER := $(OUT)/gen_player_helper
+GEN_SMALL_TABLES := $(OUT)/gen_small_tables
+GENTABLE := $(OUT)/gentable
+GEN_TBP := $(OUT)/gen_tod_buff_prefix
+
 TABLE_CHECKS :=
 ifneq ($(wildcard $(LUMINITE_ROOT)/out/cs/tables),)
 include $(wildcard tables/*.mk)
@@ -222,12 +231,6 @@ endif
 
 .PHONY: tables-check
 tables-check: $(TABLE_CHECKS)
-
-# C generator for the flat JSONL tables (replaces gen_collision_tile_tables.py,
-# gen_tile_solid.py and gen_tile_query_fuzz_inc.py). Netherite-style: a C tool
-# reads the oracle dump and emits .inc; output is byte-identical.
-GENFLAT := $(OUT)/genflat
-TILE_SETS_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/tile_sets.jsonl
 
 $(GENFLAT): tools/genflat.c
 	@mkdir -p $(dir $@)
@@ -240,28 +243,27 @@ gen-flat: $(GENFLAT)
 
 .PHONY: gen-flat
 
-# Byte-equivalence gate for the C generators against the tracked .inc outputs.
-GEN_NPC_HELPER := $(OUT)/gen_npc_helper
 $(GEN_NPC_HELPER): tools/gen_npc_helper.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
-GEN_PLAYER_HELPER := $(OUT)/gen_player_helper
 $(GEN_PLAYER_HELPER): tools/gen_player_helper.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
-GEN_SMALL_TABLES := $(OUT)/gen_small_tables
 $(GEN_SMALL_TABLES): tools/gen_small_tables.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ $<
 
-GENTABLE := $(OUT)/gentable
 $(GENTABLE): tools/gentable.c tools/jdom.h
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gentable.c -lcrypto $(DARWIN_LDLIBS)
 
-gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE)
+$(GEN_TBP): tools/gen_tod_buff_prefix.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_tod_buff_prefix.c -lcrypto $(DARWIN_LDLIBS)
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE) $(GEN_TBP)
 	bash tests/gen_equiv.sh $(OUT)
 
 .PHONY: gen-equiv

@@ -57,4 +57,16 @@ for t in tile_sets wall_sets npc_sets proj_sets item_sets; do
   check "$TMP/$t.c" "$ROOT/sim/tables/$t.c"
   check "$TMP/tables_${t}_dump.c" "$ROOT/tests/tables_${t}_dump.c"
 done
+"$OUT/gen_tod_buff_prefix" tile-object-data --dump "$D/dump_tile_object/tile_object_data.jsonl" \
+  --out-c "$TMP/tile_object_data.c" --out-h "$TMP/tile_object_data.h"
+check "$TMP/tile_object_data.h" "$ROOT/include/terraria/tables/tile_object_data.h"
+check "$TMP/tile_object_data.c" "$ROOT/sim/tables/tile_object_data.c"
+"$OUT/gen_tod_buff_prefix" buff --dump "$D/dump_entities/buff.jsonl" \
+  --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/buff.c" --out-h "$TMP/buff.h"
+check "$TMP/buff.h" "$ROOT/include/terraria/tables/buff.h"
+check "$TMP/buff.c" "$ROOT/sim/tables/buff.c"
+"$OUT/gen_tod_buff_prefix" prefix --dump "$D/dump_entities/prefix.jsonl" \
+  --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/prefix.c" --out-h "$TMP/prefix.h"
+check "$TMP/prefix.h" "$ROOT/include/terraria/tables/prefix.h"
+check "$TMP/prefix.c" "$ROOT/sim/tables/prefix.c"
 exit $fail

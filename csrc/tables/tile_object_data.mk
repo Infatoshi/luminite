@@ -5,18 +5,15 @@
 # `make tables-tile_object_data-check`.
 
 TILE_OBJECT_DATA_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_tile_object/tile_object_data.jsonl
-TILE_OBJECT_DATA_GEN := tools/tables/gen_tile_object_data.py
-
-ifeq ($(origin UV_PYTHON),undefined)
-UV_PYTHON := uv run --no-project python
-endif
+TILE_OBJECT_DATA_C := sim/tables/tile_object_data.c
+TILE_OBJECT_DATA_H := include/terraria/tables/tile_object_data.h
 
 .PHONY: tables-tile_object_data-gen tables-tile_object_data-check
 
 TABLE_CHECKS += tables-tile_object_data-check
 
-tables-tile_object_data-gen: $(TILE_OBJECT_DATA_GEN) tools/tables/tablegen.py
-	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(TILE_OBJECT_DATA_GEN) --dump $(TILE_OBJECT_DATA_DUMP)
+tables-tile_object_data-gen: $(GEN_TBP)
+	$(GEN_TBP) tile-object-data --dump $(TILE_OBJECT_DATA_DUMP) --out-c $(TILE_OBJECT_DATA_C) --out-h $(TILE_OBJECT_DATA_H)
 
-tables-tile_object_data-check: $(TILE_OBJECT_DATA_GEN) tools/tables/tablegen.py
-	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(TILE_OBJECT_DATA_GEN) --dump $(TILE_OBJECT_DATA_DUMP) --check
+tables-tile_object_data-check: $(GEN_TBP)
+	$(GEN_TBP) tile-object-data --dump $(TILE_OBJECT_DATA_DUMP) --out-c $(TILE_OBJECT_DATA_C) --out-h $(TILE_OBJECT_DATA_H) --check

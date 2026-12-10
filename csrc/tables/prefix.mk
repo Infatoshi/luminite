@@ -3,12 +3,10 @@
 
 PREFIX_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/prefix.jsonl
 PREFIX_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/manifest.json
-PREFIX_GEN := tools/tables/gen_prefix.py
 PREFIX_SRC := sim/tables/prefix.c
 PREFIX_HDR := include/terraria/tables/prefix.h
 PREFIX_DUMP_BIN := $(OUT)/tables_prefix_dump
 TABLES_PREFIX_TEST := $(OUT)/tables_prefix_test
-PREFIX_CHECK := tools/tables/check_prefix.py
 
 ifeq ($(origin UV_PYTHON),undefined)
 UV_PYTHON := uv run --no-project python
@@ -32,8 +30,8 @@ endif
 
 .PHONY: tables-prefix-gen tables-prefix-check
 
-$(OUT)/stamps/tables-prefix.gen: $(PREFIX_GEN) $(wildcard $(PREFIX_DUMP)) $(PREFIX_MANIFEST) tools/tables/tablegen.py
-	$(UV_PYTHON) -B $(PREFIX_GEN) --dump $(PREFIX_DUMP) --manifest $(PREFIX_MANIFEST) \
+$(OUT)/stamps/tables-prefix.gen: $(GEN_TBP) $(wildcard $(PREFIX_DUMP)) $(PREFIX_MANIFEST)
+	$(GEN_TBP) prefix --dump $(PREFIX_DUMP) --manifest $(PREFIX_MANIFEST) \
 		--out-c $(PREFIX_SRC) --out-h $(PREFIX_HDR)
 	@mkdir -p $(@D) && touch $@
 
@@ -53,7 +51,7 @@ $(TABLES_PREFIX_TEST): tests/tables_prefix_test.c $(PREFIX_HDR) $(LIB)
 	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_prefix_test.c \
 		$(WHOLE_LIB) $(LDLIBS)
 
-tables-prefix-check: $(PREFIX_DUMP_BIN)
-	$(UV_PYTHON) -B $(PREFIX_CHECK) --dump $(PREFIX_DUMP) --bin $(PREFIX_DUMP_BIN) --gen $(PREFIX_GEN)
+tables-prefix-check: $(PREFIX_DUMP_BIN) $(GENTABLE)
+	$(GENTABLE) --table prefix --dump $(PREFIX_DUMP) --check-bin $(abspath $(PREFIX_DUMP_BIN))
 
 TABLE_CHECKS += tables-prefix-check

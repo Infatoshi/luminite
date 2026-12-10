@@ -3,12 +3,10 @@
 
 BUFF_DUMP ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/buff.jsonl
 BUFF_MANIFEST ?= $(LUMINITE_ROOT)/out/cs/tables/dump_entities/manifest.json
-BUFF_GEN := tools/tables/gen_buff.py
 BUFF_SRC := sim/tables/buff.c
 BUFF_HDR := include/terraria/tables/buff.h
 BUFF_DUMP_BIN := $(OUT)/tables_buff_dump
 TABLES_BUFF_TEST := $(OUT)/tables_buff_test
-BUFF_CHECK := tools/tables/check_buff.py
 
 ifeq ($(origin UV_PYTHON),undefined)
 UV_PYTHON := uv run --no-project python
@@ -32,8 +30,8 @@ endif
 
 .PHONY: tables-buff-gen tables-buff-check
 
-$(OUT)/stamps/tables-buff.gen: $(BUFF_GEN) $(wildcard $(BUFF_DUMP)) $(BUFF_MANIFEST) tools/tables/tablegen.py
-	$(UV_PYTHON) -B $(BUFF_GEN) --dump $(BUFF_DUMP) --manifest $(BUFF_MANIFEST) \
+$(OUT)/stamps/tables-buff.gen: $(GEN_TBP) $(wildcard $(BUFF_DUMP)) $(BUFF_MANIFEST)
+	$(GEN_TBP) buff --dump $(BUFF_DUMP) --manifest $(BUFF_MANIFEST) \
 		--out-c $(BUFF_SRC) --out-h $(BUFF_HDR)
 	@mkdir -p $(@D) && touch $@
 
@@ -53,7 +51,7 @@ $(TABLES_BUFF_TEST): tests/tables_buff_test.c $(BUFF_HDR) $(LIB)
 	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_buff_test.c \
 		$(WHOLE_LIB) $(LDLIBS)
 
-tables-buff-check: $(BUFF_DUMP_BIN)
-	$(UV_PYTHON) -B $(BUFF_CHECK) --dump $(BUFF_DUMP) --bin $(BUFF_DUMP_BIN) --gen $(BUFF_GEN)
+tables-buff-check: $(BUFF_DUMP_BIN) $(GENTABLE)
+	$(GENTABLE) --table buff --dump $(BUFF_DUMP) --check-bin $(abspath $(BUFF_DUMP_BIN))
 
 TABLE_CHECKS += tables-buff-check
