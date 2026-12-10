@@ -24,7 +24,7 @@ import os as _os
 LUMINITE_ROOT = _os.environ.get("LUMINITE_ROOT") or _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "../../.."))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_common import fail, load_jsonl, write_if_changed  # noqa: E402
+from tablegen import fail, load_jsonl, write_if_changed  # noqa: E402
 
 DEFAULT_DUMP = LUMINITE_ROOT + "/out/cs/tables/dump_tile_object/tile_object_data.jsonl"
 

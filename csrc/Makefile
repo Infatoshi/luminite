@@ -256,7 +256,12 @@ $(GEN_SMALL_TABLES): tools/gen_small_tables.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ $<
 
-gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES)
+GENTABLE := $(OUT)/gentable
+$(GENTABLE): tools/gentable.c tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gentable.c -lcrypto $(DARWIN_LDLIBS)
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE)
 	bash tests/gen_equiv.sh $(OUT)
 
 .PHONY: gen-equiv

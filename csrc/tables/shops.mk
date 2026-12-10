@@ -42,7 +42,7 @@ tables-shops-gen:
 		--source $(SHOPS_SRC) \
 		--dump-c $(SHOPS_DUMP_SRC)
 
-$(OUT)/stamps/tables-shops.gen: $(SHOPS_GEN) $(wildcard $(SHOPS_DUMP)) $(SHOPS_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-shops.gen: $(SHOPS_GEN) $(wildcard $(SHOPS_DUMP)) $(SHOPS_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(SHOPS_GEN) \
 		--dump $(SHOPS_DUMP) \
 		--manifest $(SHOPS_MANIFEST) \

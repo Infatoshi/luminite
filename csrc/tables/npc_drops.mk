@@ -40,7 +40,7 @@ tables-npc_drops-gen:
 		--header $(NPC_DROPS_HDR) \
 		--source $(NPC_DROPS_SRC)
 
-$(OUT)/stamps/tables-npc_drops.gen: $(NPC_DROPS_GEN) $(wildcard $(NPC_DROPS_DUMP)) $(NPC_DROPS_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-npc_drops.gen: $(NPC_DROPS_GEN) $(wildcard $(NPC_DROPS_DUMP)) $(NPC_DROPS_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(NPC_DROPS_GEN) \
 		--dump $(NPC_DROPS_DUMP) \
 		--manifest $(NPC_DROPS_MANIFEST) \

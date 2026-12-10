@@ -43,7 +43,7 @@ tables-main_static-gen:
 		--dump-c $(MAIN_STATIC_DUMP_SRC)
 
 $(OUT)/stamps/tables-main_static.gen: \
-		$(MAIN_STATIC_GEN) $(MAIN_STATIC_DUMP) $(MAIN_STATIC_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+		$(MAIN_STATIC_GEN) $(MAIN_STATIC_DUMP) $(MAIN_STATIC_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(MAIN_STATIC_GEN) \
 		--dump $(MAIN_STATIC_DUMP) \
 		--manifest $(MAIN_STATIC_MANIFEST) \

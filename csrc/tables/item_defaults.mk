@@ -36,7 +36,7 @@ ITEM_DEFAULTS_TEST_BIN := $(OUT)/tables_item_defaults_test
 
 tables-item_defaults-gen: $(ITEM_DEFAULTS_SRC) $(ITEM_DEFAULTS_HDR)
 
-$(OUT)/stamps/tables-item_defaults.gen: $(ITEM_DEFAULTS_GEN) $(wildcard $(ITEM_DEFAULTS_JSONL)) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-item_defaults.gen: $(ITEM_DEFAULTS_GEN) $(wildcard $(ITEM_DEFAULTS_JSONL)) tools/tables/tablegen.py
 	@mkdir -p sim/tables include/terraria/tables
 	$(UV_PYTHON) -B $(ITEM_DEFAULTS_GEN) \
 		--dump $(ITEM_DEFAULTS_JSONL) \

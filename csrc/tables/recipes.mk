@@ -40,7 +40,7 @@ tables-recipes-gen:
 		--header $(RECIPES_HDR) \
 		--source $(RECIPES_SRC)
 
-$(OUT)/stamps/tables-recipes.gen: $(RECIPES_GEN) $(wildcard $(RECIPES_DUMP)) $(RECIPES_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-recipes.gen: $(RECIPES_GEN) $(wildcard $(RECIPES_DUMP)) $(RECIPES_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(RECIPES_GEN) \
 		--dump $(RECIPES_DUMP) \
 		--manifest $(RECIPES_MANIFEST) \

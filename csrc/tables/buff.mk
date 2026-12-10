@@ -32,7 +32,7 @@ endif
 
 .PHONY: tables-buff-gen tables-buff-check
 
-$(OUT)/stamps/tables-buff.gen: $(BUFF_GEN) $(wildcard $(BUFF_DUMP)) $(BUFF_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-buff.gen: $(BUFF_GEN) $(wildcard $(BUFF_DUMP)) $(BUFF_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(BUFF_GEN) --dump $(BUFF_DUMP) --manifest $(BUFF_MANIFEST) \
 		--out-c $(BUFF_SRC) --out-h $(BUFF_HDR)
 	@mkdir -p $(@D) && touch $@

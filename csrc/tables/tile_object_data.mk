@@ -15,8 +15,8 @@ endif
 
 TABLE_CHECKS += tables-tile_object_data-check
 
-tables-tile_object_data-gen: $(TILE_OBJECT_DATA_GEN) tools/tables/gen_common.py
+tables-tile_object_data-gen: $(TILE_OBJECT_DATA_GEN) tools/tables/tablegen.py
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(TILE_OBJECT_DATA_GEN) --dump $(TILE_OBJECT_DATA_DUMP)
 
-tables-tile_object_data-check: $(TILE_OBJECT_DATA_GEN) tools/tables/gen_common.py
+tables-tile_object_data-check: $(TILE_OBJECT_DATA_GEN) tools/tables/tablegen.py
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(TILE_OBJECT_DATA_GEN) --dump $(TILE_OBJECT_DATA_DUMP) --check

@@ -50,4 +50,11 @@ if [ -r "$ROOT/../out/hellstone/assets/asset_meta.jsonl" ] && [ -r "$ROOT/../out
 fi
 "$OUT/gen_small_tables" mount-data --dump "$D/dump_mount/mount_data.jsonl" --out "$TMP/mount_data.inc"
 check "$TMP/mount_data.inc" "$ROOT/sim/player/mount_data.inc"
+for t in tile_sets wall_sets npc_sets proj_sets item_sets; do
+  "$OUT/gentable" --table "$t" --dump "$D/dump_world/$t.jsonl" \
+    --out-c "$TMP/$t.c" --out-h "$TMP/$t.h" --out-dump "$TMP/tables_${t}_dump.c" >/dev/null
+  check "$TMP/$t.h" "$ROOT/include/terraria/tables/$t.h"
+  check "$TMP/$t.c" "$ROOT/sim/tables/$t.c"
+  check "$TMP/tables_${t}_dump.c" "$ROOT/tests/tables_${t}_dump.c"
+done
 exit $fail

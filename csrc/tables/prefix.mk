@@ -32,7 +32,7 @@ endif
 
 .PHONY: tables-prefix-gen tables-prefix-check
 
-$(OUT)/stamps/tables-prefix.gen: $(PREFIX_GEN) $(wildcard $(PREFIX_DUMP)) $(PREFIX_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
+$(OUT)/stamps/tables-prefix.gen: $(PREFIX_GEN) $(wildcard $(PREFIX_DUMP)) $(PREFIX_MANIFEST) tools/tables/tablegen.py
 	$(UV_PYTHON) -B $(PREFIX_GEN) --dump $(PREFIX_DUMP) --manifest $(PREFIX_MANIFEST) \
 		--out-c $(PREFIX_SRC) --out-h $(PREFIX_HDR)
 	@mkdir -p $(@D) && touch $@
