@@ -99,6 +99,28 @@ static void print_row(int row)
     json_i32(tr_recipes_create_item_type(row));
     putchar(',');
 
+    fputs("\"custom_shimmer_results\":[", stdout);
+    n = tr_recipes_custom_shimmer_results_count(row);
+    for (i = 0; i < n; i++) {
+        if (i > 0)
+            putchar(',');
+        fputs("{\"stack\":", stdout);
+        json_i32(tr_recipes_custom_shimmer_results_stack(row, i));
+        fputs(",\"type\":", stdout);
+        json_i32(tr_recipes_custom_shimmer_results_type(row, i));
+        putchar('}');
+    }
+    fputs("],", stdout);
+
+    fputs("\"decraft_condition_names\":[", stdout);
+    n = tr_recipes_decraft_condition_names_count(row);
+    for (i = 0; i < n; i++) {
+        if (i > 0)
+            putchar(',');
+        json_string(tr_recipes_decraft_condition_names_at(row, i));
+    }
+    fputs("],", stdout);
+
     fputs("\"disabled\":", stdout);
     json_bool(tr_recipes_disabled(row));
     putchar(',');
@@ -125,6 +147,10 @@ static void print_row(int row)
 
     fputs("\"need_water\":", stdout);
     json_bool(tr_recipes_need_water(row));
+    putchar(',');
+
+    fputs("\"not_decraftable\":", stdout);
+    json_bool(tr_recipes_not_decraftable(row));
     putchar(',');
 
     fputs("\"required_item\":[", stdout);

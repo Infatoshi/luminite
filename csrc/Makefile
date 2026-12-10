@@ -223,6 +223,9 @@ GEN_PLAYER_HELPER := $(OUT)/gen_player_helper
 GEN_SMALL_TABLES := $(OUT)/gen_small_tables
 GENTABLE := $(OUT)/gentable
 GEN_TBP := $(OUT)/gen_tod_buff_prefix
+GEN_WORLD_TABLES := $(OUT)/gen_world_tables
+GEN_PROJ_ITEM := $(OUT)/gen_proj_item
+GEN_SHOPS_NPC := $(OUT)/gen_shops_npc
 
 TABLE_CHECKS :=
 ifneq ($(wildcard $(LUMINITE_ROOT)/out/cs/tables),)
@@ -263,7 +266,19 @@ $(GEN_TBP): tools/gen_tod_buff_prefix.c tools/tg_util.h tools/jdom.h
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_tod_buff_prefix.c -lcrypto $(DARWIN_LDLIBS)
 
-gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE) $(GEN_TBP)
+$(GEN_WORLD_TABLES): tools/gen_world_tables.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_world_tables.c -lcrypto $(DARWIN_LDLIBS)
+
+$(GEN_PROJ_ITEM): tools/gen_proj_item.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_proj_item.c -lcrypto $(DARWIN_LDLIBS)
+
+$(GEN_SHOPS_NPC): tools/gen_shops_npc.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_shops_npc.c -lcrypto $(DARWIN_LDLIBS)
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE) $(GEN_TBP) $(GEN_WORLD_TABLES) $(GEN_PROJ_ITEM) $(GEN_SHOPS_NPC)
 	bash tests/gen_equiv.sh $(OUT)
 
 .PHONY: gen-equiv

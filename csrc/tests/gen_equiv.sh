@@ -69,4 +69,42 @@ check "$TMP/buff.c" "$ROOT/sim/tables/buff.c"
   --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/prefix.c" --out-h "$TMP/prefix.h"
 check "$TMP/prefix.h" "$ROOT/include/terraria/tables/prefix.h"
 check "$TMP/prefix.c" "$ROOT/sim/tables/prefix.c"
+"$OUT/gen_world_tables" recipes --dump "$D/dump_world_0098/recipes.jsonl" \
+  --manifest "$D/dump_world_0098/manifest.json" --out-c "$TMP/recipes.c" --out-h "$TMP/recipes.h" >/dev/null
+check "$TMP/recipes.h" "$ROOT/include/terraria/tables/recipes.h"
+check "$TMP/recipes.c" "$ROOT/sim/tables/recipes.c"
+"$OUT/gen_world_tables" main-static --dump "$D/dump_world/main_static.jsonl" \
+  --manifest "$D/dump_world/manifest.json" --out-c "$TMP/main_static.c" --out-h "$TMP/main_static.h" \
+  --out-dump "$TMP/tables_main_static_dump.c" >/dev/null
+check "$TMP/main_static.h" "$ROOT/include/terraria/tables/main_static.h"
+check "$TMP/main_static.c" "$ROOT/sim/tables/main_static.c"
+check "$TMP/tables_main_static_dump.c" "$ROOT/tests/tables_main_static_dump.c"
+"$OUT/gen_world_tables" npc-drops --dump "$D/dump_world/npc_drops.jsonl" \
+  --manifest "$D/dump_world/manifest.json" --out-c "$TMP/npc_drops.c" --out-h "$TMP/npc_drops.h" >/dev/null
+check "$TMP/npc_drops.h" "$ROOT/include/terraria/tables/npc_drops.h"
+check "$TMP/npc_drops.c" "$ROOT/sim/tables/npc_drops.c"
+"$OUT/gen_proj_item" projectile-defaults --dump "$D/dump_entities/projectile_defaults.jsonl" \
+  --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/projectile_defaults.c" --out-h "$TMP/projectile_defaults.h" \
+  --out-dump-c "$TMP/tables_projectile_defaults_dump.c" >/dev/null
+check "$TMP/projectile_defaults.h" "$ROOT/include/terraria/tables/projectile_defaults.h"
+check "$TMP/projectile_defaults.c" "$ROOT/sim/tables/projectile_defaults.c"
+check "$TMP/tables_projectile_defaults_dump.c" "$ROOT/tests/tables_projectile_defaults_dump.c"
+"$OUT/gen_proj_item" item-defaults --dump "$D/dump_entities/item_defaults.jsonl" \
+  --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/item_defaults.c" --out-h "$TMP/item_defaults.h" \
+  --out-dump-c "$TMP/tables_item_defaults_dump.c" >/dev/null
+check "$TMP/item_defaults.h" "$ROOT/include/terraria/tables/item_defaults.h"
+check "$TMP/item_defaults.c" "$ROOT/sim/tables/item_defaults.c"
+check "$TMP/tables_item_defaults_dump.c" "$ROOT/tests/tables_item_defaults_dump.c"
+"$OUT/gen_shops_npc" shops --dump "$D/dump_world/shops.jsonl" \
+  --manifest "$D/dump_world/manifest.json" --out-c "$TMP/shops.c" --out-h "$TMP/shops.h" \
+  --out-dump "$TMP/tables_shops_dump.c" >/dev/null
+check "$TMP/shops.h" "$ROOT/include/terraria/tables/shops.h"
+check "$TMP/shops.c" "$ROOT/sim/tables/shops.c"
+check "$TMP/tables_shops_dump.c" "$ROOT/tests/tables_shops_dump.c"
+"$OUT/gen_shops_npc" npc-defaults --dump "$D/dump_entities/npc_defaults.jsonl" \
+  --manifest "$D/dump_entities/manifest.json" --out-c "$TMP/npc_defaults.c" --out-h "$TMP/npc_defaults.h" \
+  --out-dump "$TMP/tables_npc_defaults_dump.c" >/dev/null
+check "$TMP/npc_defaults.h" "$ROOT/include/terraria/tables/npc_defaults.h"
+check "$TMP/npc_defaults.c" "$ROOT/sim/tables/npc_defaults.c"
+check "$TMP/tables_npc_defaults_dump.c" "$ROOT/tests/tables_npc_defaults_dump.c"
 exit $fail
