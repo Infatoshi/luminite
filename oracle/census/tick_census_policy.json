@@ -2,8 +2,8 @@
   "policy_status": "reviewed",
   "schema_version": 1,
   "scope": {
-    "project_path": "cs/tModLoader/src/tModLoader/Terraria/Terraria.csproj",
-    "oracle_root": "cs/tModLoader/src/tModLoader/Terraria",
+    "project_path": "oracle/decompiled/src/tModLoader/Terraria/Terraria.csproj",
+    "oracle_root": "oracle/decompiled/src/tModLoader/Terraria",
     "parse_symbols": [
       "CLIENT",
       "FNA",
@@ -11,26 +11,26 @@
       "JETBRAINS_ANNOTATIONS"
     ],
     "source_globs": [
-      "cs/tModLoader/src/tModLoader/Terraria/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ID/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/Utilities/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/DataStructures/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/Enums/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/GameContent/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/GameContent/Events/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ObjectData/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/Physics/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/GameInput/*.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/Audio/SoundEngine.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/Audio/SoundEngine.TML.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/NPCLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/ProjectileLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/PlayerLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/ItemLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/SystemLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/GoreLoader.cs",
-      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/DustLoader.cs"
+      "oracle/decompiled/src/tModLoader/Terraria/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ID/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/Utilities/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/DataStructures/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/Enums/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/GameContent/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/GameContent/Events/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ObjectData/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/Physics/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/WorldBuilding/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/GameInput/*.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/Audio/SoundEngine.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/Audio/SoundEngine.TML.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/NPCLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/ProjectileLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/PlayerLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/ItemLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/SystemLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/GoreLoader.cs",
+      "oracle/decompiled/src/tModLoader/Terraria/ModLoader/DustLoader.cs"
     ],
     "exclude_names": [
       "MessageBuffer.cs",
@@ -67,7 +67,7 @@
       "parameter_types": [
         "System.Diagnostics.Stopwatch"
       ],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Main.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/Main.cs"
     },
     "player_update": {
       "type": "Terraria.Player",
@@ -75,7 +75,7 @@
       "parameter_types": [
         "System.Int32"
       ],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Player.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/Player.cs"
     },
     "npc_update": {
       "type": "Terraria.NPC",
@@ -83,19 +83,19 @@
       "parameter_types": [
         "System.Int32"
       ],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/NPC.cs"
     },
     "npc_ai": {
       "type": "Terraria.NPC",
       "method": "VanillaAI_Inner",
       "parameter_types": [],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/NPC.cs"
     },
     "projectile_ai": {
       "type": "Terraria.Projectile",
       "method": "VanillaAI",
       "parameter_types": [],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/Projectile.cs"
     },
     "npc_defaults": {
       "type": "Terraria.NPC",
@@ -104,7 +104,7 @@
         "System.Int32",
         "Terraria.NPCSpawnParams"
       ],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/NPC.cs"
     },
     "projectile_defaults": {
       "type": "Terraria.Projectile",
@@ -112,7 +112,7 @@
       "parameter_types": [
         "System.Int32"
       ],
-      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs"
+      "source_path": "oracle/decompiled/src/tModLoader/Terraria/Projectile.cs"
     }
   },
   "aliases": {

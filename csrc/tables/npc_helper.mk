@@ -1,7 +1,7 @@
 # NPC helper UsesNewTargetting table and focused unit test.
 # Does not prove type D parity. The stream gate is `make fuzz GROUP=npc_helper`.
 
-NPC_HELPER_SETS_GEN := sim/sim/gen_npc_helper_sets.py
+NPC_HELPER_SETS_TOOL := $(OUT)/gen_npc_helper
 NPC_HELPER_SETS_INC := sim/sim/npc_helper_sets.inc
 NPC_HELPER_TEST := $(OUT)/npc_helper_test
 NPC_HELPER_TEST_SAN := $(OUT)/npc_helper_test-asan
@@ -9,8 +9,8 @@ NPC_HELPER_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/npc_sets.jsonl
 
 .PHONY: npc-helper-sets npc-helper-test
 
-npc-helper-sets:
-	$(UV_PYTHON) $(NPC_HELPER_SETS_GEN) --dump $(NPC_HELPER_DUMP) --out $(NPC_HELPER_SETS_INC)
+npc-helper-sets: $(NPC_HELPER_SETS_TOOL)
+	$(NPC_HELPER_SETS_TOOL) --dump $(NPC_HELPER_DUMP) --out $(NPC_HELPER_SETS_INC)
 
 $(NPC_HELPER_TEST): tests/npc_helper_test.c sim/sim/npc_helper.c sim/sim/sim.c \
 		sim/numeric/numeric.c sim/unified_random/unified_random.c \

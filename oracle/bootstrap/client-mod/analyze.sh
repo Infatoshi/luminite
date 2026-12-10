@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # analyze.sh CLIENT_RUN ORACLE_STATELOG: rngcmp + firstdiv into logs/an-CLIENT_RUN-*.txt
-S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
+S=$(cd "$(dirname "$0")" && pwd)  # sources: oracle/bootstrap/client-mod in the repo
 export S
 HERE=${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}  # work dir: tml copy, runs, logs
 cd $HERE

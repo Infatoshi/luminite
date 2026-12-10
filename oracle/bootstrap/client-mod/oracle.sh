@@ -2,7 +2,7 @@
 # oracle.sh NAME ORACLE_RUN [key=value ...] [-- launch args]: re-run an oracle tape with the
 # client-mod build in tape mode (same harness; e.g. -- -luminitereseed 5000000).
 # Writes oracle-runs/NAME/{run.conf,statelog,oracle.log}. Never touches the live oracle.
-S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
+S=$(cd "$(dirname "$0")" && pwd)  # sources: oracle/bootstrap/client-mod in the repo
 export S
 set -euo pipefail
 HERE=${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}  # work dir: tml copy, runs, logs

@@ -223,6 +223,39 @@ endif
 .PHONY: tables-check
 tables-check: $(TABLE_CHECKS)
 
+# C generator for the flat JSONL tables (replaces gen_collision_tile_tables.py,
+# gen_tile_solid.py and gen_tile_query_fuzz_inc.py). Netherite-style: a C tool
+# reads the oracle dump and emits .inc; output is byte-identical.
+GENFLAT := $(OUT)/genflat
+TILE_SETS_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/tile_sets.jsonl
+
+$(GENFLAT): tools/genflat.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ $< -lcrypto $(DARWIN_LDLIBS)
+
+gen-flat: $(GENFLAT)
+	$(GENFLAT) tile-solid --dump $(TILE_SETS_DUMP) --out-dir sim/collision
+	$(GENFLAT) collision-tile-tables --dump $(TILE_SETS_DUMP) --out sim/collision/collision_tile_tables.inc
+	$(GENFLAT) tile-query-fuzz --dump $(TILE_SETS_DUMP) --out sim/worldgen/tile_query_fuzz_platforms.inc
+
+.PHONY: gen-flat
+
+# Byte-equivalence gate for the C generators against the tracked .inc outputs.
+GEN_NPC_HELPER := $(OUT)/gen_npc_helper
+$(GEN_NPC_HELPER): tools/gen_npc_helper.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+
+GEN_PLAYER_HELPER := $(OUT)/gen_player_helper
+$(GEN_PLAYER_HELPER): tools/gen_player_helper.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER)
+	bash tests/gen_equiv.sh $(OUT)
+
+.PHONY: gen-equiv
+
 .PHONY: all test-build test schema-inc schema-wg schema-wg-check pilot pilot-san test-san \
 	accept-fast accept-inspect accept-exact accept accept-san clean FORCE
 

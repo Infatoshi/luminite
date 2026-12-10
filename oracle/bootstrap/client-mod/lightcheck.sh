@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lightcheck.sh NAME ORACLE_RUN_DIR: client run (llvmpipe) on the oracle run's conf, then light diff
 # (S/P/B), world RNG verdict and state groups outside ${IGNORE:-ignore-presentation-0088.re}.
-S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
+S=$(cd "$(dirname "$0")" && pwd)  # sources: oracle/bootstrap/client-mod in the repo
 export S
 cd ${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}
 N=$1; B=$2

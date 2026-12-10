@@ -54,7 +54,7 @@ golden:
 	oracle/golden/run.sh
 
 assets:
-	$(MAKE) -C oracle/cs assets TERRARIA_CONTENT="$(TERRARIA_CONTENT)"
+	$(MAKE) -C oracle/bootstrap assets TERRARIA_CONTENT="$(TERRARIA_CONTENT)"
 
 clean:
 	$(MAKE) -C csrc clean

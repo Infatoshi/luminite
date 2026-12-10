@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # portlight.sh RUN ORACLE_RUN_DIR [MAXTICKS]: replay statelog-dev/runs/RUN's tape with the client-world
 # tick_tape and light_log=2, then diff its light.zst against ORACLE_RUN_DIR/statelog (S, P, B).
-S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
+S=$(cd "$(dirname "$0")" && pwd)  # sources: oracle/bootstrap/client-mod in the repo
 export S
 D=${LUMINITE_ROOT:-$HOME/dev/luminite}/out/cs/statelog-dev
 L=$HOME/dev/luminite-lanes/client-world

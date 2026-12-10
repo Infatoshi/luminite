@@ -8,23 +8,22 @@ the final checkpoint plus the cold-storage list, `GOAL.md` is the goal.
 
 A from-scratch C port of Terraria 1.4.4.9, hash-verified against the
 decompiled C# game (the oracle), with a batched CPU environment and a PPO
-trainer. Trees:
+trainer. Four tracked trees:
 
-- `cs/` - oracle workspace: bootstrap and strip-patch scripts, the oracle
-  runner scripts, the client harness (`cs/client-mod`). The decompiled
-  trees (`cs/tModLoader/`, `cs/src/`, `cs/src.raw/`, `cs/decomp/`) and the
-  strip patches (`cs/strip/`, they carry decompiled context lines) are
-  gitignored and live in cold storage.
-- `hellstone/` - the C port: worldgen passes, the tick (`src/tick`,
-  `src/npc`, `src/player`, `src/item`, `src/world`, ...), generated tables,
-  tests and gate tools (`tick_accept`, `tick_tape`, `tick_env`).
-- `stardust/` - the RL tier: `train/` (PyTorch PPO over `tick_env`).
-- `verify/` - parity suite (`parity/`, UV-managed Python), census
-  scanners, fuzz harnesses, and `golden/` (oracle runs replayed by
-  `make test`).
-- `scripts/` - whole-cache sweep, lanes, coverage map, statelog reader,
-  tick-gc. Most need the oracle data under `out/`.
-- `out/` - all generated output and the restored oracle data. Ignored.
+- `csrc/` - everything native: `sim/` (tick, worldgen, light),
+  `render/` (shared renderer and atlas packer), `nn/` (C/CUDA forward,
+  backward and RL env), `cli/`, `tests/`, `tables/`, `include/`.
+- `oracle/` - the C# reference and its checks: `bootstrap/` (decompile
+  and strip-patch scripts, client harness under `bootstrap/client-mod`),
+  `decompiled/` (ignored link to the cold decompiled tree),
+  `golden/`, `parity/`, `visual_flywheel/` and `census/`.
+- `configs/` - YAML run, shape and training configs.
+- `docs/` - setup and demo media.
+- `out/` - all generated output and restored oracle data. Ignored.
+
+Decompiled C# source, strip patches and game assets are never committed.
+The strip patches carry decompiled context lines and live in
+`oracle/bootstrap/strip/` (gitignored), restored from cold storage.
 
 ## Build and test
 
@@ -32,80 +31,74 @@ Linux x86-64 with gcc or clang, make, OpenSSL and zstd development headers,
 `zstd`, Python 3 and `uv`.
 
 ```bash
-make test TOWN_NAMES_JSON=/path/to/Town.json   # about 475 tests and the golden replay, about 40 s at -j8
-make golden                                    # only the oracle golden replay (about 5 s)
-make -C hellstone tick-env                     # out/hellstone/tick_env, after one make test
+make -j$(nproc)                # csrc CLI
+make -j$(nproc) viewer         # out/csrc/luminite_viewer
+make -j$(nproc) nn             # csrc/nn/_C*.so trainer binding
+make test TOWN_NAMES_JSON=/path/to/Town.json   # C tests plus golden replay
+make golden                    # only the oracle golden replay
 ```
 
 `Town.json` (tModLoader's `Terraria/Localization/Content/en-US/Town.json`)
 is game text and never committed; the build fails closed without it.
-`verify/golden/testdata.sh` (run by `make test`) unpacks the committed
-oracle data into `out/` without overwriting anything already there: the
-table dumps, tick schema, codec selftest checkpoints, asset metadata
-(`testdata.tar.zst.part*`), the standard world's whole worldgen capture
-(`worldgen-standard.tar.zst.part*`), and points the checkpoint manifests at
-their unpacked chunk stores. `verify/golden/run.sh` then replays three
-oracle tick runs. The parity pytest suite skips (26) until `cs/` is
-bootstrapped. Unpacking the cold data (next section) under `out/` enables
-the whole-cache sweep and the tick fixture gates. Data paths start at the
-repo root:
-`hellstone/Makefile` passes `LUMINITE_ROOT` (default: the checkout) to C,
+`oracle/golden/testdata.sh` (run by `make test`) unpacks the committed
+oracle data into `out/` without overwriting anything already there, and
+`oracle/golden/run.sh` replays three oracle tick runs. The parity pytest
+suite under `oracle/parity` runs with `uv run pytest` and skips until the
+oracle is bootstrapped. Data paths start at the repo root:
+`csrc/Makefile` passes `LUMINITE_ROOT` (default: the checkout) to C,
 Python finds it from `__file__` or `LUMINITE_ROOT`, shell scripts default
 to `${LUMINITE_ROOT:-$HOME/dev/luminite}`, and tick gate confs name
 fixtures as `out/cs/tick/...`.
 
 ## Cold data
 
-The oracle fixtures, the recorded oracle runs, the decompiled oracle tree
-and the lane outputs are not in git. They are packed in one restic
-repository on the 4-GPU box (restic 0.19 or newer, no password; 102 GB for
-2.8 TB of files), and that pack is the only copy. The project's bulk folder
-is `/data/luminite`, reached from the checkout as `data` (an ignored link).
-While the project is parked that folder sits on the box's cold SATA drive,
-`/mnt/sata-bulk/data/luminite`, with `/data/luminite` linking to it:
+The oracle fixtures, recorded oracle runs, decompiled oracle tree and lane
+outputs are not in git. They are packed in one restic repository on the
+4-GPU box (restic 0.19 or newer, no password; 102 GB for 2.8 TB of files),
+and that pack is the only copy. It lives at `/data/luminite` (a link to
+`/mnt/sata-bulk/data/luminite` on the cold SATA drive) and nothing in the
+build reads it. Address it by absolute path; there is no `data` link in
+the checkout.
 
 ```
-data/pack/        the restic repository
-data/manifests/   sha256 and metadata lists of every packed file, per snapshot
-data/verify.txt   the check record
-data/logs/        the scripts that made and checked the pack, sweep tables
-data/mnt/         empty; where the pack is mounted
+/data/luminite/pack/        the restic repository
+/data/luminite/manifests/   sha256 and metadata lists of every packed file
+/data/luminite/verify.txt   the check record
+/data/luminite/logs/        the scripts that made and checked the pack
+/data/luminite/mnt/         where the pack is mounted
 ```
 
 The recordings name their inputs by absolute path, so the checkout goes at
-`~/dev/luminite`. After one `make test`:
+`~/dev/luminite`. Mounting the cold tree and linking the oracle:
 
 ```bash
-ln -sfn /data/luminite data                                 # once per clone
-export RESTIC_REPOSITORY=$PWD/data/pack
-restic --insecure-no-password mount data/mnt &              # read-only; files are decompressed as they are read
+export RESTIC_REPOSITORY=/data/luminite/pack
+restic --insecure-no-password mount /data/luminite/mnt &   # read-only
 sleep 10
-M=$PWD/data/mnt/tags
-rm -rf out/cs/tick out/cs/schema-v2-20260827                # the small copies make test unpacked
+M=/data/luminite/mnt/tags
+ln -sfn $M/cold/latest/cs/tModLoader oracle/decompiled
+ln -sfn $M/cold/latest/luminite-lanes ~/dev/luminite-lanes
+# after one make test, replace the small unpacked copies with the full ones:
+rm -rf out/cs/tick out/cs/schema-v2-20260827
 ln -s $M/tick-image/latest out/cs/tick
 ln -s $M/cs-image/latest/schema-v2-20260827 out/cs/schema-v2-20260827
-ln -s $M/cold/latest/luminite-lanes ~/dev/luminite-lanes
-# the sweep writes beside the recorded runs, so those go to the scratch drive (115 GB, 2 minutes):
-W=~/scratch/luminite; mkdir -p $W
-restic --insecure-no-password restore latest --tag cs-image --target $W \
-    --include /statelog-dev --include /oracle-determinism
-ln -s $W/statelog-dev out/cs/statelog-dev
-ln -s $W/oracle-determinism out/oracle-determinism
-restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
-JOBS=16 scripts/run-sweep.sh $PWD
 ```
 
-Measured this way on 2026-11-10 with the pack on the cold drive: 2,102 runs
-in 451 s, 2,061 clean, 0 FAIL (DEVLOG.md "Cold storage" has the 41 other
-rows). The sweep writes its table and per-run logs to
-`~/dev/out-runsweep/luminite`. When done, `fusermount -u data/mnt`, remove
-the five links, `rm -rf ~/scratch/luminite ~/dev/out-runsweep out`, and
-`git clean -fdX cs` (the restored patches). Never
-`restic restore` the whole `tick-image` snapshot (2.33 TB as plain files),
-never write into the repository by hand, and never run `forget` or `prune`
-on it. DEVLOG.md "Cold storage" lists every snapshot, how the pack was made
-and checked, how to restore one fixture family for a checkout elsewhere,
-and how to recheck a restore against the sha256 lists.
+`oracle/bootstrap/tModLoader` is a relative link to `../decompiled`, so
+the bootstrap scripts need no extra setup. Strip patches restore into
+`oracle/bootstrap/strip/`:
+
+```bash
+restic --insecure-no-password restore latest --tag cold --target . --include /cs/strip
+```
+
+Then move the restored tree to `oracle/bootstrap/strip/` if the snapshot
+still uses the old path. Unmount with `fusermount -u /data/luminite/mnt`.
+The old whole-cache sweep lived in `scripts/` and was removed in the
+2026-12-10 restructure; DEVLOG.md "Cold storage" keeps its measured record
+and lists every snapshot. Never `restic restore` the whole `tick-image`
+snapshot (2.33 TB as plain files), never write into the repository by hand,
+and never run `forget` or `prune` on the pack.
 
 ## Gates
 

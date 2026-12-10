@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cs/bootstrap.sh - decompile the local Steam Terraria via the tModLoader
 # 1.4.4 pipeline and build it. Default: vanilla baseline. --strip: apply the
-# strip patch series from cs/strip/ (gitignored; lives in the private archive)
+# strip patch series from oracle/bootstrap/strip/ (gitignored; lives in the private archive)
 # and build the offline autoplay variant.
 # Everything this produces under cs/ is gitignored. See SPEC.md (appendix "Bootstrap the oracle").
 
@@ -79,7 +79,7 @@ fi
 [[ -f "$TARGET_PROJ" ]] || fail "expected $TARGET_PROJ after decompile, missing"
 
 # Apply strip patches (only in --strip mode). Patches carry decompiled
-# context lines and live in the gitignored cs/strip/ (source: private
+# context lines and live in the gitignored oracle/bootstrap/strip/ (source: private
 # archive terra-rl/strip/).
 PATCHES=()
 STRIP_PREAPPLIED=0
@@ -88,7 +88,7 @@ if [[ "$MODE" == "strip" ]]; then
 	PATCHES=("$ROOT"/strip/*.patch)
   shopt -u nullglob
   if (( ${#PATCHES[@]} == 0 )); then
-    fail "--strip requested but cs/strip/ is empty (copy the series from the private archive)"
+    fail "--strip requested but oracle/bootstrap/strip/ is empty (copy the series from the private archive)"
   fi
 	# Later patches edit files created by earlier patches. Individual reverse
 	# checks cannot identify that complete state. Use the final series marker.
@@ -140,7 +140,7 @@ if [[ -d "$NATIVE_DIR" ]]; then
 fi
 
 log "launch with: cd \"$BIN_DIR\" && dotnet tModLoader.dll"
-log "autoplay: cs/play.sh (config: cs/autoplay.yaml)"
+log "autoplay: oracle/bootstrap/play.sh (config: oracle/bootstrap/autoplay.yaml)"
 
 # Reverse-apply strip patches to keep the tree clean for the next run
 # (src/ is gitignored; patches re-apply cleanly next time).

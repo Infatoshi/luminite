@@ -1,4 +1,4 @@
-# luminite oracle autoplay config (consumed by cs/play.sh).
+# luminite oracle autoplay config (consumed by oracle/bootstrap/play.sh).
 # Pins every launch input that affects world state so replays start from an
 # identical world: same seed, size, evil, difficulty, player, and window.
 # The window size is gameplay-relevant: NPC spawn ranges derive from the

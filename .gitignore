@@ -12,16 +12,17 @@ train/bc
 
 # Decompiled game source: NEVER commit (legal). Regenerate from your own
 # Steam install; see SPEC.md (appendix "Bootstrap the oracle").
-cs/tModLoader/
-cs/src/
-cs/src.raw/
-cs/decomp/
-cs/fna/
-cs/relogic/
+oracle/decompiled
+oracle/bootstrap/tModLoader
+oracle/bootstrap/src/
+oracle/bootstrap/src.raw/
+oracle/bootstrap/decomp/
+oracle/bootstrap/fna/
+oracle/bootstrap/relogic/
 
 # Oracle build outputs and game content: never commit.
-cs/runner/bin/
-cs/runner/obj/
+oracle/bootstrap/runner/bin/
+oracle/bootstrap/runner/obj/
 **/Content/
 *.xnb
 assets/
@@ -29,7 +30,7 @@ assets/
 
 # Strip patches carry decompiled context lines; they live in the private
 # archive (research/terraria-worldmodel-archive/terra-rl/strip/), not here.
-cs/strip/
+oracle/bootstrap/strip/
 
 # Native build artifacts
 *.o
@@ -51,3 +52,8 @@ out-runsweep/
 
 # Link to the bulk folder /data/luminite (the packed cold data); see AGENTS.md "Cold data".
 /data
+
+# Generated table sources and .NET build output
+csrc/src/
+oracle/census/**/bin/
+oracle/census/**/obj/

@@ -16,9 +16,9 @@ DOTNET ?= $(shell if command -v dotnet >/dev/null 2>&1; then \
 bootstrap-oracle:
 	bash bootstrap.sh
 
-# Offline autoplay variant: apply cs/strip/ series (gitignored, from the
-# private archive) and build. Then `bash cs/play.sh` drops into a world per
-# cs/autoplay.yaml.
+# Offline autoplay variant: apply oracle/bootstrap/strip/ series (gitignored, from the
+# private archive) and build. Then `bash oracle/bootstrap/play.sh` drops into a world per
+# oracle/bootstrap/autoplay.yaml.
 strip-oracle:
 	bash bootstrap.sh --strip
 
@@ -43,4 +43,4 @@ assets:
 		--input "$(TERRARIA_CONTENT)" --output ../out/cs/assets
 
 clean:
-	@true   # decompiled trees are disposable; remove cs/tModLoader by hand if needed
+	@true   # decompiled trees are disposable; remove oracle/decompiled by hand if needed

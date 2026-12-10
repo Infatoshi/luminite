@@ -161,7 +161,7 @@ namespace TickCensusScanner
 		{
 			string cwd = Directory.GetCurrentDirectory();
 			string repo = Path.GetFullPath(Conf(conf, "repo", cwd));
-			string policyPath = Path.GetFullPath(Conf(conf, "policy", Path.Combine(repo, "verify/tick_census_policy.json")));
+			string policyPath = Path.GetFullPath(Conf(conf, "policy", Path.Combine(repo, "oracle/census/tick_census_policy.json")));
 			string outputDir = Path.GetFullPath(Conf(conf, "output_dir", Path.Combine(repo, "out/cs/tick/census-v1")));
 			string dotnetPath = Path.GetFullPath(Conf(conf, "dotnet", Path.Combine(Environment.GetEnvironmentVariable("HOME") ?? "/", "dotnet/dotnet")));
 			if (!File.Exists(policyPath))
@@ -235,8 +235,8 @@ namespace TickCensusScanner
 			if (!Directory.Exists(directory))
 				throw new InvalidOperationException("missing net8.0 reference pack: " + directory);
 			List<string> files = new List<string>(Directory.GetFiles(directory, "*.dll"));
-			string fna = Path.Combine(repoRoot, "cs/tModLoader/FNA/bin/Release/net8.0/FNA.dll");
-			string reLogic = Path.Combine(repoRoot, "cs/tModLoader/src/tModLoader/ReLogic/bin/Release/net8.0/ReLogic.dll");
+			string fna = Path.Combine(repoRoot, "oracle/decompiled/FNA/bin/Release/net8.0/FNA.dll");
+			string reLogic = Path.Combine(repoRoot, "oracle/decompiled/src/tModLoader/ReLogic/bin/Release/net8.0/ReLogic.dll");
 			if (File.Exists(fna))
 				files.Add(fna);
 			if (File.Exists(reLogic))

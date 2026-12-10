@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gpurun.sh NAME ORACLE_RUN [client keys]: one NVIDIA EGL client run under an overnight-compute gpu1 lease.
-S=$(cd "$(dirname "$0")" && pwd)  # sources: cs/client-mod in the repo
+S=$(cd "$(dirname "$0")" && pwd)  # sources: oracle/bootstrap/client-mod in the repo
 export S
 HERE=${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}  # work dir: tml copy, runs, logs
 nvidia-smi --query-gpu=index,utilization.gpu,memory.used --format=csv,noheader
