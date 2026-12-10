@@ -251,7 +251,12 @@ $(GEN_PLAYER_HELPER): tools/gen_player_helper.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
-gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER)
+GEN_SMALL_TABLES := $(OUT)/gen_small_tables
+$(GEN_SMALL_TABLES): tools/gen_small_tables.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ $<
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES)
 	bash tests/gen_equiv.sh $(OUT)
 
 .PHONY: gen-equiv
