@@ -576,13 +576,15 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
         for (y = 0; y < fb->h; y++) {
             float t = (float)y / (float)fb->h;
             la_fill(fb, 0, y, fb->w, 1,
-                    pr_lerp_i(38, 185, t), pr_lerp_i(10, 58, t), pr_lerp_i(12, 18, t), 255);
+                    pr_lerp_i(18, 145, t), pr_lerp_i(6, 38, t), pr_lerp_i(10, 14, t), 255);
         }
         for (li = 0; li < sizeof(k_uw_layers) / sizeof(k_uw_layers[0]); li++) {
             const la_sprite_t *uw = pr_spr(pr, "Underworld_%d", k_uw_layers[li]);
             if (uw) {
-                float par = 0.08f + 0.03f * (float)li;
-                int top_y = fb->h - uw->h;
+                float par = 0.05f + 0.04f * (float)li;
+                int top_y = (fb->h / 2) - (uw->h / 2) + 24;
+                if (k_uw_layers[li] <= 2)
+                    top_y = fb->h - uw->h;
                 pr_draw_bg_layer(fb, uw, top_y, (int)(pr->cam_x * par), 1.0f, fb->h, 255, 255, 255, 0);
             }
         }
@@ -605,15 +607,15 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
         }
     }
 
-    top_r = pr_lerp_i(56, 10, night);
-    top_g = pr_lerp_i(118, 15, night);
-    top_b = pr_lerp_i(242, 40, night);
-    mid_r = pr_lerp_i(108, 16, night);
-    mid_g = pr_lerp_i(176, 25, night);
-    mid_b = pr_lerp_i(252, 58, night);
-    bot_r = pr_lerp_i(178, 28, night);
-    bot_g = pr_lerp_i(228, 42, night);
-    bot_b = pr_lerp_i(255, 84, night);
+    top_r = pr_lerp_i(74, 8, night);
+    top_g = pr_lerp_i(102, 11, night);
+    top_b = pr_lerp_i(252, 28, night);
+    mid_r = pr_lerp_i(118, 12, night);
+    mid_g = pr_lerp_i(158, 17, night);
+    mid_b = pr_lerp_i(255, 40, night);
+    bot_r = pr_lerp_i(170, 18, night);
+    bot_g = pr_lerp_i(208, 25, night);
+    bot_b = pr_lerp_i(255, 56, night);
 
     if (dawn > 0.0f) {
         top_r = pr_lerp_i(top_r, 64, dawn * 0.7f);
@@ -657,7 +659,7 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
             if (bg0 && bg0->px && night < 0.4f) {
                 int sy0 = (int)(f * (float)(bg0->h - 1));
                 const uint8_t *sp = bg0->px + ((size_t)sy0 * (size_t)bg0->w + (size_t)(bg0->w / 2)) * 4u;
-                float bw = 0.25f * (1.0f - night) * (1.0f - dawn * 0.6f) * (1.0f - dusk * 0.6f);
+                float bw = 0.85f * (1.0f - night) * (1.0f - dawn * 0.7f) * (1.0f - dusk * 0.7f);
                 cr = pr_lerp_i(cr, sp[0], bw);
                 cg = pr_lerp_i(cg, sp[1], bw);
                 cb = pr_lerp_i(cb, sp[2], bw);
@@ -716,17 +718,18 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
     if (surf_clip > 0) {
         double len = sim->world.day_time ? 54000.0 : 32400.0;
         double f = sim->world.time / len;
-        float sx = (float)(f * (double)(fb->w + 120)) - 60.0f;
-        float sy = (float)((double)fb->h * 0.44 - sin(f * 3.14159265) * (double)fb->h * 0.35);
+        float sx = (float)(f * (double)(fb->w + 160)) - 80.0f;
+        float sy = (float)((double)fb->h * 0.34 - sin(f * 3.14159265) * (double)fb->h * 0.24);
         if (sy < (float)surf_clip + 40.0f) {
             if (sim->world.day_time) {
                 const la_sprite_t *s = pr_spr(pr, "Sun", 0);
                 if (s)
                     la_blit_rot(fb, s, 0, 0, s->w, s->h, sx, sy,
                                 (float)s->w * 0.5f, (float)s->h * 0.5f,
-                                0.0f, 0.72f, 0, 255, 255, 245, 255);
+                                0.0f, 1.0f, 0, 255, 255, 245, 255);
             } else {
-                const la_sprite_t *s = pr_spr(pr, "Moon_%d", 0);
+                const la_sprite_t *s = pr_spr(pr, "Moon_%d", sim->world.moon_type);
+                if (!s) s = pr_spr(pr, "Moon_%d", 0);
                 if (s) {
                     int ph = sim->world.moon_phase & 7;
                     la_blit_rot(fb, s, 0, ph * 50, 50, 50, sx, sy,
@@ -736,28 +739,65 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
         }
     }
 
-    /* Parallax mountain & forest layers anchored to surface horizon */
+    /* Biome-driven parallax mountain & hill layers anchored to surface horizon */
     if (surf_clip > 0) {
         float h0 = (float)fb->h * 0.56f;
         float horizon_y = (float)(grass_y - (double)pr->cam_y);
         float bg_scale_h = (float)fb->h / 540.0f;
-        const la_sprite_t *mtn = pr_spr(pr, "Background_%d", 7);
-        if (mtn) {
-            float msc = 0.78f * (bg_scale_h < 0.75f ? 0.75f : bg_scale_h);
-            int mtop = (int)(h0 + (horizon_y - h0) * 0.24f - 210.0f * msc);
-            int mr = pr_lerp_i(175, 42, night);
-            int mg = pr_lerp_i(205, 56, night);
-            int mb = pr_lerp_i(235, 92, night);
-            pr_draw_bg_layer(fb, mtn, mtop, (int)(pr->cam_x * 0.14f), msc, surf_clip, mr, mg, mb, 1);
+        int far_id = 7, mid_id = 8, near_id = 9;
+        switch (sim->world.bg_style) {
+        case 1: far_id = 14; mid_id = 15; near_id = 16; break; /* Corruption */
+        case 2: far_id = 21; mid_id = 22; near_id = 23; break; /* Desert */
+        case 3: far_id = 24; mid_id = 25; near_id = 26; break; /* Jungle */
+        case 6: far_id = 38; mid_id = 39; near_id = 40; break; /* Hallow */
+        case 7: far_id = 32; mid_id = 33; near_id = 34; break; /* Snow */
+        case 8: far_id = 17; mid_id = 18; near_id = 19; break; /* Crimson */
+        default: {
+            static const int k_far[] = { 7, 174, 177, 180, 183, 186, 189, 192 };
+            static const int k_mid[] = { 8, 175, 178, 181, 184, 187, 190, 193 };
+            static const int k_near[] = { 9, 176, 179, 182, 185, 188, 191, 194 };
+            int st = sim->world.world_gen_tree_bg1;
+            if (st < 0 || st >= 8) st = 0;
+            far_id = k_far[st];
+            mid_id = k_mid[st];
+            near_id = k_near[st];
+            break;
         }
-        const la_sprite_t *forest = pr_spr(pr, "Background_%d", 55);
-        if (forest) {
-            float fsc = 0.64f * (bg_scale_h < 0.72f ? 0.72f : bg_scale_h);
-            int ftop = (int)(h0 + (horizon_y - h0) * 0.42f - 332.0f * fsc);
-            int fr = pr_lerp_i(212, 34, night);
-            int fg = pr_lerp_i(230, 46, night);
-            int fb_c = pr_lerp_i(220, 70, night);
-            pr_draw_bg_layer(fb, forest, ftop, (int)(pr->cam_x * 0.30f), fsc, surf_clip, fr, fg, fb_c, 1);
+        }
+        {
+            const la_sprite_t *mtn = pr_spr(pr, "Background_%d", far_id);
+            if (!mtn) mtn = pr_spr(pr, "Background_%d", 7);
+            if (mtn) {
+                float msc = 0.85f * (bg_scale_h < 0.75f ? 0.75f : bg_scale_h);
+                int mtop = (int)(h0 + (horizon_y - h0) * 0.22f - 180.0f * msc);
+                int mr = pr_lerp_i(185, 14, night);
+                int mg = pr_lerp_i(210, 18, night);
+                int mb = pr_lerp_i(242, 30, night);
+                pr_draw_bg_layer(fb, mtn, mtop, (int)(pr->cam_x * 0.12f), msc, surf_clip, mr, mg, mb, 1);
+            }
+        }
+        {
+            const la_sprite_t *mid = pr_spr(pr, "Background_%d", mid_id);
+            if (!mid) mid = pr_spr(pr, "Background_%d", 8);
+            if (mid) {
+                float msc = 0.82f * (bg_scale_h < 0.75f ? 0.75f : bg_scale_h);
+                int mtop = (int)(h0 + (horizon_y - h0) * 0.36f - 110.0f * msc);
+                int mr = pr_lerp_i(205, 14, night);
+                int mg = pr_lerp_i(225, 18, night);
+                int mb = pr_lerp_i(238, 28, night);
+                pr_draw_bg_layer(fb, mid, mtop, (int)(pr->cam_x * 0.22f), msc, surf_clip, mr, mg, mb, 1);
+            }
+        }
+        {
+            const la_sprite_t *near_bg = pr_spr(pr, "Background_%d", near_id);
+            if (near_bg) {
+                float msc = 0.80f * (bg_scale_h < 0.75f ? 0.75f : bg_scale_h);
+                int mtop = (int)(h0 + (horizon_y - h0) * 0.50f - 40.0f * msc);
+                int mr = pr_lerp_i(215, 12, night);
+                int mg = pr_lerp_i(232, 16, night);
+                int mb = pr_lerp_i(228, 26, night);
+                pr_draw_bg_layer(fb, near_bg, mtop, (int)(pr->cam_x * 0.34f), msc, surf_clip, mr, mg, mb, 1);
+            }
         }
     }
 }
@@ -770,6 +810,92 @@ static int pr_slope_keep(int slope, int px, int py)
     case 3: return py <= 15 - px;
     case 4: return py <= px;
     default: return 1;
+    }
+}
+
+static inline uint8_t pr_max4_u8(uint8_t a, uint8_t b, uint8_t c, uint8_t d)
+{
+    uint8_t m = a > b ? a : b;
+    if (c > m) m = c;
+    if (d > m) m = d;
+    return m;
+}
+
+/* Smooth 4-corner tile lighting matching Terraria's Lighting.GetCornerColors:
+ * each corner takes the peak light from the 4 tiles meeting at that vertex so
+ * exposed surface tiles receive full sunlight instead of solid-decay dimming. */
+static void pr_tile_corner_light(const tr_tick_sim_t *sim, int32_t tx, int32_t ty,
+                                 uint8_t out_r[4], uint8_t out_g[4], uint8_t out_b[4])
+{
+    uint8_t cr[9], cg[9], cb[9];
+    int dx, dy, k = 0;
+    if (!sim->client.on) {
+        for (k = 0; k < 4; k++) { out_r[k] = 200; out_g[k] = 200; out_b[k] = 200; }
+        return;
+    }
+    for (dy = -1; dy <= 1; dy++) {
+        for (dx = -1; dx <= 1; dx++) {
+            tr_light_get_color_rgb(sim, tx + dx, ty + dy, &cr[k], &cg[k], &cb[k]);
+            k++;
+        }
+    }
+    /* Grid indices: 0=UL 1=U 2=UR / 3=L 4=C 5=R / 6=DL 7=D 8=DR */
+    out_r[0] = pr_max4_u8(cr[4], cr[3], cr[1], cr[0]);
+    out_g[0] = pr_max4_u8(cg[4], cg[3], cg[1], cg[0]);
+    out_b[0] = pr_max4_u8(cb[4], cb[3], cb[1], cb[0]);
+
+    out_r[1] = pr_max4_u8(cr[4], cr[5], cr[1], cr[2]);
+    out_g[1] = pr_max4_u8(cg[4], cg[5], cg[1], cg[2]);
+    out_b[1] = pr_max4_u8(cb[4], cb[5], cb[1], cb[2]);
+
+    out_r[2] = pr_max4_u8(cr[4], cr[3], cr[7], cr[6]);
+    out_g[2] = pr_max4_u8(cg[4], cg[3], cg[7], cg[6]);
+    out_b[2] = pr_max4_u8(cb[4], cb[3], cb[7], cb[6]);
+
+    out_r[3] = pr_max4_u8(cr[4], cr[5], cr[7], cr[8]);
+    out_g[3] = pr_max4_u8(cg[4], cg[5], cg[7], cg[8]);
+    out_b[3] = pr_max4_u8(cb[4], cb[5], cb[7], cb[8]);
+}
+
+static void pr_blit_tile_4c(la_fb_t *fb, const la_sprite_t *s, int fx, int fy,
+                            int dx, int dy, int half, int slope,
+                            const uint8_t lr[4], const uint8_t lg[4], const uint8_t lb[4])
+{
+    int x, y;
+    if (!s)
+        return;
+    for (y = 0; y < 16; y++) {
+        int sy = fy + y, oy = dy + y;
+        int wy0 = 15 - y, wy1 = y;
+        int rl = ((int)lr[0] * wy0 + (int)lr[2] * wy1) / 15;
+        int gl = ((int)lg[0] * wy0 + (int)lg[2] * wy1) / 15;
+        int bl = ((int)lb[0] * wy0 + (int)lb[2] * wy1) / 15;
+        int rr = ((int)lr[1] * wy0 + (int)lr[3] * wy1) / 15;
+        int gr = ((int)lg[1] * wy0 + (int)lg[3] * wy1) / 15;
+        int br = ((int)lb[1] * wy0 + (int)lb[3] * wy1) / 15;
+        if (half) {
+            if (y < 8) continue;
+            sy = fy + y - 8;
+        }
+        if (oy < 0 || oy >= fb->h || sy < 0 || sy >= s->h)
+            continue;
+        for (x = 0; x < 16; x++) {
+            int sx = fx + x, ox = dx + x;
+            const uint8_t *p;
+            if (ox < 0 || ox >= fb->w || sx < 0 || sx >= s->w)
+                continue;
+            if (slope && !pr_slope_keep(slope, x, y))
+                continue;
+            p = s->px + ((size_t)sy * (size_t)s->w + (size_t)sx) * 4u;
+            if (p[3]) {
+                int wx0 = 15 - x, wx1 = x;
+                int cr = (rl * wx0 + rr * wx1) / 15;
+                int cg = (gl * wx0 + gr * wx1) / 15;
+                int cb = (bl * wx0 + br * wx1) / 15;
+                la_blend(fb->px + ((size_t)oy * (size_t)fb->w + (size_t)ox) * 4u,
+                         p[0] * cr / 255, p[1] * cg / 255, p[2] * cb / 255, p[3]);
+            }
+        }
     }
 }
 
@@ -928,18 +1054,38 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
     int pass;
     int32_t surf = (int32_t)sim->world.world_surface;
 
-    /* Underground backdrop (not in Underworld, which has its own lava-lake parallax) */
-    for (tx = tx0; tx <= tx1; tx++) {
-        for (ty = ty0; ty <= ty1; ty++) {
-            uint8_t lr = 160, lg = 160, lb = 160;
-            if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height
-                || ty < surf || ty >= sim->world.max_tiles_y - 200)
-                continue;
-            if (sim->client.on)
-                tr_light_get_color_rgb(sim, tx, ty, &lr, &lg, &lb);
-            la_fill(fb, (int)floorf((float)tx * 16.0f - pr->cam_x),
-                    (int)floorf((float)ty * 16.0f - pr->cam_y), 16, 16,
-                    74 * (int)lr / 255, 54 * (int)lg / 255, 40 * (int)lb / 255, 255);
+    /* Underground cave wall backdrop (seamless dirt/rock fill, not Underworld) */
+    {
+        const la_sprite_t *ug_dirt = pr_spr(pr, "Background_%d", 1);
+        const la_sprite_t *ug_rock = pr_spr(pr, "Background_%d", 3);
+        int32_t rock_y = (int32_t)sim->world.rock_layer;
+        for (tx = tx0; tx <= tx1; tx++) {
+            for (ty = ty0; ty <= ty1; ty++) {
+                uint8_t lr = 160, lg = 160, lb = 160;
+                const la_sprite_t *bg;
+                int dx, dy;
+                if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height
+                    || ty < surf || ty >= sim->world.max_tiles_y - 200)
+                    continue;
+                if (sim->client.on)
+                    tr_light_get_color_rgb(sim, tx, ty, &lr, &lg, &lb);
+                if (lr == 0 && lg == 0 && lb == 0)
+                    continue;
+                dx = (int)floorf((float)tx * 16.0f - pr->cam_x);
+                dy = (int)floorf((float)ty * 16.0f - pr->cam_y);
+                bg = (ty < rock_y) ? ug_dirt : ug_rock;
+                if (bg && bg->w >= 32 && bg->h >= 32 && (bg->w % 16) == 0 && (bg->h % 16) == 0) {
+                    int sx = ((tx * 16) % bg->w + bg->w) % bg->w;
+                    int sy = ((ty * 16) % bg->h + bg->h) % bg->h;
+                    la_blit(fb, bg, sx, sy, 16, 16, dx, dy, 0, (int)lr, (int)lg, (int)lb, 255);
+                } else {
+                    int br = (ty < rock_y) ? 74 : 52;
+                    int bgc = (ty < rock_y) ? 54 : 52;
+                    int bb = (ty < rock_y) ? 40 : 58;
+                    la_fill(fb, dx, dy, 16, 16,
+                            br * (int)lr / 255, bgc * (int)lg / 255, bb * (int)lb / 255, 255);
+                }
+            }
         }
     }
 
@@ -1029,10 +1175,23 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
                         fy += 36 * sim->world.tile_frame[t];
                 }
                 if (s) {
-                    pr_blit_tile(fb, s, fx, fy, dx, dy,
-                                 (int)((bits >> 24) & 1u),
-                                 (int)((bits >> 25) & 7u),
-                                 (int)lr, (int)lg, (int)lb);
+                    if (pass == 1) {
+                        uint8_t clr[4], clg[4], clb[4];
+                        pr_tile_corner_light(sim, tx, ty, clr, clg, clb);
+                        if (w->visibility && (w->visibility[id] & TR_VIS_TILE_FULLBRIGHT)) {
+                            int ci;
+                            for (ci = 0; ci < 4; ci++) { clr[ci] = 255; clg[ci] = 255; clb[ci] = 255; }
+                        }
+                        pr_blit_tile_4c(fb, s, fx, fy, dx, dy,
+                                        (int)((bits >> 24) & 1u),
+                                        (int)((bits >> 25) & 7u),
+                                        clr, clg, clb);
+                    } else {
+                        pr_blit_tile(fb, s, fx, fy, dx, dy,
+                                     (int)((bits >> 24) & 1u),
+                                     (int)((bits >> 25) & 7u),
+                                     (int)lr, (int)lg, (int)lb);
+                    }
                     if (t == 5 && fy >= 198) {
                         int style = (fy - 198) / 22;
                         const la_sprite_t *tp;
@@ -1124,7 +1283,7 @@ static void pr_draw_liquids(pr_state_t *pr, const tr_tick_sim_t *sim)
                 lb = 255;
                 a = 185;
             } else {
-                a = (w->wall_type[id] > 0) ? 165 : 210;
+                a = (w->wall_type[id] > 0) ? 135 : 205;
             }
             if (lt == 3 && (!s || s == pr_spr(pr, "Liquid_%d", 0))) {
                 la_fill(fb, dx, dy, 16, hpx, lr, lg, lb, a);

@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageStat
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/dev/luminite/out/cs/assets/Images')
 out = sys.argv[2] if len(sys.argv) > 2 else '/tmp/luminite_renders/sprites.atlas'
 keep = re.compile(r'^(Tiles_\d+|Wall_\d+|NPC_\d+|Projectile_\d+|Item_\d+|Gore_\d+|Player_0_\d+|Player_Hair_\d+'
-                  r'|Armor_(Head|Legs)_[1-5]?\d|Armor/Armor_[1-5]?\d|Tree_(Tops|Branches)_\d+|Liquid_\d+|Dust|Heart2?'
-                  r'|Mana|Inventory_Back\d*|Sun|Moon_\d+|Background_(0|1|2|7|55|56|57|58|59|60)|Extra_(39|58)|Chain\d*'
+                  r'|Armor_(Head|Legs)_\d+|Armor/Armor_\d+|Tree_(Tops|Branches)_\d+|Liquid_\d+|Dust|Heart2?'
+                  r'|Mana|Inventory_Back\d*|Sun|Moon_\d+|Background_\d+|Backgrounds/Underworld \d+|Extra_(39|58)|Chain\d*'
                   r'|WallOfFlesh|WallOfFlesh_Eye|NPC_Head_Boss_\d+|Wires|Flame_\d+)\.png$')
 names = sorted(os.path.relpath(os.path.join(d, f), src) for d, _, fs in os.walk(src) for f in fs)
 entries = []
@@ -22,7 +22,8 @@ for rel in names:
     if not keep.match(rel):
         continue
     im = Image.open(os.path.join(src, rel)).convert('RGBA')
-    entries.append((rel[:-4].replace('Armor/Armor_', 'Armor_Body_'), im))
+    key = rel[:-4].replace('Armor/Armor_', 'Armor_Body_').replace('Backgrounds/Underworld ', 'Underworld_')
+    entries.append((key, im))
 font = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 for px in (9, 10, 16, 28, 44):
     f = ImageFont.truetype(font, px)

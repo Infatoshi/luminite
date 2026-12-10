@@ -173,12 +173,30 @@ internal static class VisualOracleProgram
                 }
                 restoreMethod.Invoke(null, new object[] { captured });
                 TMain.sectionManager = new WorldSections(w / 200, h / 150);
+                game.LoadBackground(0);
                 game.LoadBackground(TMain.background);
-                TMain.Assets.TransferCompletedAssets();
+                game.LoadTiles(5);
+                for (int wait = 0; wait < 40; wait++)
+                {
+                    TMain.Assets.TransferCompletedAssets();
+                    if (Terraria.GameContent.TextureAssets.Background[0].IsLoaded)
+                        break;
+                    System.Threading.Thread.Sleep(5);
+                }
                 for (int bi = 0; bi < TMain.backgroundWidth.Length; bi++)
-                    if (TMain.backgroundWidth[bi] <= 0) TMain.backgroundWidth[bi] = 1024;
-                for (int bi = 0; bi < TMain.backgroundHeight.Length; bi++)
-                    if (TMain.backgroundHeight[bi] <= 0) TMain.backgroundHeight[bi] = 1024;
+                {
+                    if (bi < Terraria.GameContent.TextureAssets.Background.Length
+                        && Terraria.GameContent.TextureAssets.Background[bi]?.IsLoaded == true)
+                    {
+                        TMain.backgroundWidth[bi] = Terraria.GameContent.TextureAssets.Background[bi].Width();
+                        TMain.backgroundHeight[bi] = Terraria.GameContent.TextureAssets.Background[bi].Height();
+                    }
+                    else
+                    {
+                        if (TMain.backgroundWidth[bi] <= 0) TMain.backgroundWidth[bi] = 1024;
+                        if (TMain.backgroundHeight[bi] <= 0) TMain.backgroundHeight[bi] = 1024;
+                    }
+                }
                 TMain.bgAlphaFrontLayer[0] = 1f;
                 TMain.bgAlphaFarBackLayer[0] = 1f;
 
@@ -208,7 +226,7 @@ internal static class VisualOracleProgram
                 TMain.hideUI = true;
                 TMain.myPlayer = 0;
 
-                // Only frame non-frameImportant tiles (so trees/chests/furniture stay intact)
+                // Load visible tile & wall textures synchronously so trees/furniture never miss frame 0
                 int tx0 = Math.Max(5, (int)(cx / 16f) - 8);
                 int ty0 = Math.Max(5, (int)(cy / 16f) - 8);
                 int tx1 = Math.Min(TMain.maxTilesX - 6, tx0 + width / 16 + 20);
@@ -218,9 +236,21 @@ internal static class VisualOracleProgram
                     for (int ty = ty0; ty <= ty1; ty++)
                     {
                         var tile = TMain.tile[tx, ty];
-                        if (tile.HasTile && !TMain.tileFrameImportant[tile.TileType])
-                            WorldGen.TileFrame(tx, ty, false, false);
+                        if (tile.HasTile)
+                        {
+                            game.LoadTiles(tile.TileType);
+                            if (tile.TileType != 5 && tile.TileType != 323 && tile.TileType != 72
+                                && !TMain.tileFrameImportant[tile.TileType])
+                                WorldGen.TileFrame(tx, ty, false, false);
+                        }
+                        if (tile.WallType > 0)
+                            game.LoadWall(tile.WallType);
                     }
+                }
+                for (int wait = 0; wait < 60; wait++)
+                {
+                    TMain.Assets.TransferCompletedAssets();
+                    System.Threading.Thread.Sleep(5);
                 }
 
                 Terraria.Lighting.Mode = Terraria.Graphics.Light.LightMode.Retro;
@@ -231,7 +261,7 @@ internal static class VisualOracleProgram
                 for (int li = 0; li < 8; li++)
                     Terraria.Lighting.LightTiles(tx0, tx1, ty0, ty1);
 
-                for (int f = 0; f < 2; f++)
+                for (int f = 0; f < 3; f++)
                 {
                     TMain.screenPosition = new Vector2(cx, cy);
                     TMain.screenLastPosition = TMain.screenPosition;
@@ -275,7 +305,7 @@ internal static class VisualOracleProgram
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"VisualOracle FAIL | {item.name}: {ex.InnerException?.Message ?? ex.Message}");
+                Console.Error.WriteLine($"VisualOracle FAIL | {item.name}: {ex.InnerException ?? ex}");
             }
         }
 
