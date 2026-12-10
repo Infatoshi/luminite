@@ -1,13 +1,12 @@
-# Root command surface. Forwards to owners. See SPEC.md.
+# Root command surface for Luminite (four tracked dirs: csrc/, oracle/, configs/, docs/).
 
-.PHONY: all cli train-build test golden assets clean
+.PHONY: all cli viewer nn test golden assets clean
 
 TOWN_ARG := $(if $(TOWN_NAMES_JSON),TOWN_NAMES_JSON="$(TOWN_NAMES_JSON)",$(if $(wildcard out/Town.json),TOWN_NAMES_JSON="$(CURDIR)/out/Town.json",))
 
 all: cli
-	$(MAKE) -C hellstone $(TOWN_ARG)
+	$(MAKE) -C csrc $(TOWN_ARG)
 
-# Build the unified top-level CLI launcher (out/bin/luminite).
 cli:
 	@mkdir -p out/bin
 	@printf '%s\n' \
@@ -27,33 +26,36 @@ cli:
 		'    fi' \
 		'fi' \
 		'if [ -z "$$PY" ]; then PY="$$(command -v python3)"; fi' \
-		'exec "$$PY" "$$ROOT/tools/luminite_cli.py" "$$@"' \
+		'exec "$$PY" "$$ROOT/csrc/cli/luminite_cli.py" "$$@"' \
 		> out/bin/luminite
 	@chmod +x out/bin/luminite
 	@echo "built out/bin/luminite"
 
-# Build libhellstone_env.so and the self-contained native C/CUDA trainer inside train/.
-train-build:
-	$(MAKE) -C hellstone $(TOWN_ARG) mt-env-lib
-	bash train/build_trainer.sh
+# Modular renderer + viewer (pass WITH_SDL=1 WITH_UI=1 WITH_F3=1 for interactive build).
+viewer:
+	$(MAKE) -C csrc $(TOWN_ARG) viewer \
+		WITH_UI=$(or $(WITH_UI),0) \
+		WITH_F3=$(or $(WITH_F3),0) \
+		WITH_SDL=$(or $(WITH_SDL),0)
 
-# Native tests plus the oracle golden replay. Must finish under 180s.
-# testdata.sh first unpacks the small oracle inputs the tests read into out/
-# (it never overwrites a restored data root).
+# Build libluminite_env.so and the C/CUDA RL trainer inside csrc/nn/.
+nn:
+	$(MAKE) -C csrc $(TOWN_ARG) mt-env-lib
+	bash csrc/nn/build_trainer.sh
+
 test:
-	verify/golden/testdata.sh
-	$(MAKE) -C hellstone $(TOWN_ARG) test
-	$(MAKE) -C verify test
-	verify/golden/run.sh
-	verify/golden/progression.sh
+	oracle/golden/testdata.sh
+	$(MAKE) -C csrc $(TOWN_ARG) test
+	$(MAKE) -C oracle test
+	oracle/golden/run.sh
+	oracle/golden/progression.sh
 
-# Replay the committed oracle runs (verify/golden) with the native tick.
 golden:
-	verify/golden/run.sh
+	oracle/golden/run.sh
 
 assets:
-	$(MAKE) -C cs assets TERRARIA_CONTENT="$(TERRARIA_CONTENT)"
+	$(MAKE) -C oracle/cs assets TERRARIA_CONTENT="$(TERRARIA_CONTENT)"
 
 clean:
-	$(MAKE) -C hellstone clean
-	rm -rf train/build train/_C*.so train/bc out/bin/luminite
+	$(MAKE) -C csrc clean
+	rm -rf csrc/nn/build csrc/nn/_C*.so csrc/nn/bc out/bin/luminite
