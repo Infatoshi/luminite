@@ -4,8 +4,8 @@
 TICK_SCHEMA_JSON ?= $(LUMINITE_ROOT)/out/cs/tick/schema-v3/luminite-tick.schema.json
 TICK_PACKED ?= $(LUMINITE_ROOT)/out/cs/tick/selftest-tick_codec/a/sections
 TICK_FIXTURES ?= $(LUMINITE_ROOT)/out/cs/tick/selftest-tick_codec
-TICK_GEN := sim/tick/gen_tick_schema_inc.py
-TICK_SIM_GEN := sim/tick/gen_tick_sim_inc.py
+TICK_GEN := $(OUT)/gen_tick_schema
+TICK_SIM_GEN := $(OUT)/gen_tick_sim
 TICK_SCHEMA_INC := sim/tick/tick_schema_header.inc sim/tick/tick_schema_fields.inc \
 	sim/tick/tick_schema_layouts.inc
 TICK_SIM_INC := sim/tick/tick_sim_layout.inc sim/tick/tick_sim_bind.inc
@@ -780,48 +780,48 @@ $(TICK_DRIVER_OBJ_DIR)/sim/npc/npc_new.o $(TICK_DRIVER_SAN_OBJ_DIR)/sim/npc/npc_
 .PHONY: tick-schema tick-schema-check tick-sim-inc tick-sim-inc-check \
 	tick-rewrite-check tick-accept-fast tick-accept-inspect tick-tape-fast
 
-tick-schema:
+tick-schema: $(TICK_GEN)
 	@mkdir -p $(OUT)/tick-schema-a $(OUT)/tick-schema-b
-	$(UV_PYTHON) $(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-a $(TICK_PACKED)
-	$(UV_PYTHON) $(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-b $(TICK_PACKED)
+	$(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-a $(TICK_PACKED)
+	$(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-b $(TICK_PACKED)
 	@for f in tick_schema_header.inc tick_schema_fields.inc tick_schema_layouts.inc; do \
 		cmp -s $(OUT)/tick-schema-a/$$f $(OUT)/tick-schema-b/$$f || { echo "FAIL tick-schema $$f not byte-identical"; exit 1; }; \
 		cp $(OUT)/tick-schema-a/$$f sim/tick/$$f; \
 	done
-	$(UV_PYTHON) $(TICK_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	$(TICK_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
 	@echo "PASS tick-schema byte-identical regenerate"
 
-tick-schema-check:
+tick-schema-check: $(TICK_GEN)
 	@mkdir -p $(OUT)/tick-schema-check-a $(OUT)/tick-schema-check-b
-	$(UV_PYTHON) $(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-check-a $(TICK_PACKED)
-	$(UV_PYTHON) $(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-check-b $(TICK_PACKED)
+	$(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-check-a $(TICK_PACKED)
+	$(TICK_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-schema-check-b $(TICK_PACKED)
 	@for f in tick_schema_header.inc tick_schema_fields.inc tick_schema_layouts.inc; do \
 		cmp -s $(OUT)/tick-schema-check-a/$$f $(OUT)/tick-schema-check-b/$$f || { echo "FAIL tick-schema-check $$f not byte-identical"; exit 1; }; \
 		cmp -s $(OUT)/tick-schema-check-a/$$f sim/tick/$$f || { echo "FAIL tick-schema-check stale sim/tick/$$f; run make tick-schema"; exit 1; }; \
 	done
-	$(UV_PYTHON) $(TICK_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	$(TICK_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
 	@echo "PASS tick-schema-check generated files current"
 
-tick-sim-inc:
+tick-sim-inc: $(TICK_SIM_GEN)
 	@mkdir -p $(OUT)/tick-sim-inc-a $(OUT)/tick-sim-inc-b
-	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-a $(TICK_PACKED)
-	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-b $(TICK_PACKED)
+	$(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-a $(TICK_PACKED)
+	$(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-b $(TICK_PACKED)
 	@for f in tick_sim_layout.inc tick_sim_bind.inc; do \
 		cmp -s $(OUT)/tick-sim-inc-a/$$f $(OUT)/tick-sim-inc-b/$$f || { echo "FAIL tick-sim-inc $$f not byte-identical"; exit 1; }; \
 		cp $(OUT)/tick-sim-inc-a/$$f sim/tick/$$f; \
 	done
-	$(UV_PYTHON) $(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	$(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
 	@echo "PASS tick-sim-inc byte-identical regenerate"
 
-tick-sim-inc-check:
+tick-sim-inc-check: $(TICK_SIM_GEN)
 	@mkdir -p $(OUT)/tick-sim-inc-check-a $(OUT)/tick-sim-inc-check-b
-	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-a $(TICK_PACKED)
-	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-b $(TICK_PACKED)
+	$(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-a $(TICK_PACKED)
+	$(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-b $(TICK_PACKED)
 	@for f in tick_sim_layout.inc tick_sim_bind.inc; do \
 		cmp -s $(OUT)/tick-sim-inc-check-a/$$f $(OUT)/tick-sim-inc-check-b/$$f || { echo "FAIL tick-sim-inc-check $$f not byte-identical"; exit 1; }; \
 		cmp -s $(OUT)/tick-sim-inc-check-a/$$f sim/tick/$$f || { echo "FAIL tick-sim-inc-check stale sim/tick/$$f; run make tick-sim-inc"; exit 1; }; \
 	done
-	$(UV_PYTHON) $(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	$(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
 	@echo "PASS tick-sim-inc-check generated files current"
 
 $(TICK_CHECKPOINT_TEST): tests/tick_checkpoint_test.c $(TICK_LINK_SRCS) \

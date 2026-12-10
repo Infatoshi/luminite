@@ -107,4 +107,38 @@ check "$TMP/tables_shops_dump.c" "$ROOT/tests/tables_shops_dump.c"
 check "$TMP/npc_defaults.h" "$ROOT/include/terraria/tables/npc_defaults.h"
 check "$TMP/npc_defaults.c" "$ROOT/sim/tables/npc_defaults.c"
 check "$TMP/tables_npc_defaults_dump.c" "$ROOT/tests/tables_npc_defaults_dump.c"
+LAYOUT="$ROOT/sim/tick/tick_sim_layout.inc"
+"$OUT/gen_light" set-back-color --cs "$DECOMP/Main.cs" --layout "$LAYOUT" --first-line 55115 --out "$TMP/set_back_color.inc"
+check "$TMP/set_back_color.inc" "$ROOT/sim/tick/set_back_color.inc"
+"$OUT/gen_light" proj-light --cs "$DECOMP/Projectile.cs" --layout "$LAYOUT" --out "$TMP/proj_light.inc"
+check "$TMP/proj_light.inc" "$ROOT/sim/projectile/proj_light.inc"
+"$OUT/gen_light" item-light --cs "$DECOMP/Item.cs" --layout "$LAYOUT" --out "$TMP/item_visual.inc"
+check "$TMP/item_visual.inc" "$ROOT/sim/item/item_visual.inc"
+"$OUT/gen_light" tile-light --cs "$DECOMP/Graphics/Light/TileLightScanner.cs" --layout "$LAYOUT" --out "$TMP/light_tiles.inc"
+check "$TMP/light_tiles.inc" "$ROOT/sim/tick/light_tiles.inc"
+WG_SCHEMA_BIN="/data/luminite/mnt/ids/af903067/schema-v2-20260827/schema-a/schema/luminite-checkpoint.schema.bin"
+WG_PACKED="/data/luminite/mnt/ids/af903067/schema-v2-20260827/standard/capture-a/b000/sections"
+if [ -r "$WG_SCHEMA_BIN" ] && [ -d "$WG_PACKED" ]; then
+  mkdir -p "$TMP/wg"
+  "$OUT/gen_wg_schema" "$ROOT/sim/worldgen/schema_map.json" "$WG_SCHEMA_BIN" "$TMP/wg" "$WG_PACKED" >/dev/null
+  for f in schema_bind.inc schema_writable.inc schema_unobserved_writable.inc schema_invariant.inc; do
+    check "$TMP/wg/$f" "$ROOT/sim/worldgen/$f"
+  done
+  "$OUT/gen_wg_schema" selftest "$ROOT/sim/worldgen/schema_map.json" "$WG_SCHEMA_BIN" "$WG_PACKED" >/dev/null
+fi
+TICK_SCHEMA="/data/luminite/mnt/ids/b66262be/schema-v3/luminite-tick.schema.json"
+TICK_PACK="/data/luminite/mnt/ids/b66262be/selftest-tick_codec/a/sections"
+if [ -r "$TICK_SCHEMA" ] && [ -d "$TICK_PACK" ]; then
+  mkdir -p "$TMP/ts" "$TMP/tsim"
+  "$OUT/gen_tick_schema" "$TICK_SCHEMA" "$TMP/ts" "$TICK_PACK" >/dev/null
+  for f in tick_schema_header.inc tick_schema_fields.inc tick_schema_layouts.inc; do
+    check "$TMP/ts/$f" "$ROOT/sim/tick/$f"
+  done
+  "$OUT/gen_tick_schema" selftest "$TICK_SCHEMA" "$TICK_PACK" >/dev/null
+  "$OUT/gen_tick_sim" "$TICK_SCHEMA" "$TMP/tsim" "$TICK_PACK" >/dev/null
+  for f in tick_sim_layout.inc tick_sim_bind.inc; do
+    check "$TMP/tsim/$f" "$ROOT/sim/tick/$f"
+  done
+  "$OUT/gen_tick_sim" selftest "$TICK_SCHEMA" "$TICK_PACK" >/dev/null
+fi
 exit $fail

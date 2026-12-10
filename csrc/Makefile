@@ -61,7 +61,7 @@ COLLISION_QUERY_TEST := $(OUT)/collision_query_test
 SIM_POOL_TEST := $(OUT)/sim_pool_test
 CHECKPOINT_TEST := $(OUT)/checkpoint_test
 GEN_SECTION_FIELDS := $(OUT)/gen_section_fields
-GEN_SCHEMA_INC := sim/worldgen/gen_schema_inc.py
+GEN_SCHEMA_INC := $(OUT)/gen_wg_schema
 WG_SCHEMA_MAP := sim/worldgen/schema_map.json
 UV_PYTHON := uv run --no-project python
 HARDENED_SCHEMA := $(LUMINITE_ROOT)/out/cs/schema-v2-20260827/schema-a/schema/luminite-checkpoint.schema.bin
@@ -226,6 +226,7 @@ GEN_TBP := $(OUT)/gen_tod_buff_prefix
 GEN_WORLD_TABLES := $(OUT)/gen_world_tables
 GEN_PROJ_ITEM := $(OUT)/gen_proj_item
 GEN_SHOPS_NPC := $(OUT)/gen_shops_npc
+GEN_LIGHT := $(OUT)/gen_light
 
 TABLE_CHECKS :=
 ifneq ($(wildcard $(LUMINITE_ROOT)/out/cs/tables),)
@@ -278,7 +279,23 @@ $(GEN_SHOPS_NPC): tools/gen_shops_npc.c tools/tg_util.h tools/jdom.h
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_shops_npc.c -lcrypto $(DARWIN_LDLIBS)
 
-gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE) $(GEN_TBP) $(GEN_WORLD_TABLES) $(GEN_PROJ_ITEM) $(GEN_SHOPS_NPC)
+$(GEN_LIGHT): tools/gen_light.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ tools/gen_light.c
+
+$(GEN_SCHEMA_INC): tools/gen_wg_schema.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_wg_schema.c -lcrypto $(DARWIN_LDLIBS)
+
+$(TICK_GEN): tools/gen_tick_schema.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_tick_schema.c -lcrypto $(DARWIN_LDLIBS)
+
+$(TICK_SIM_GEN): tools/gen_tick_sim.c tools/tg_util.h tools/jdom.h
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -Itools $(filter -I%,$(CFLAGS)) -o $@ tools/gen_tick_sim.c -lcrypto $(DARWIN_LDLIBS)
+
+gen-equiv: $(GENFLAT) $(GEN_NPC_HELPER) $(GEN_PLAYER_HELPER) $(GEN_SMALL_TABLES) $(GENTABLE) $(GEN_TBP) $(GEN_WORLD_TABLES) $(GEN_PROJ_ITEM) $(GEN_SHOPS_NPC) $(GEN_LIGHT) $(GEN_SCHEMA_INC) $(TICK_GEN) $(TICK_SIM_GEN)
 	bash tests/gen_equiv.sh $(OUT)
 
 .PHONY: gen-equiv
@@ -402,26 +419,26 @@ schema-inc: $(GEN_SECTION_FIELDS)
 	$(GEN_SECTION_FIELDS) $(HARDENED_SCHEMA) $(HARDENED_PACKED) sim/checkpoint/section_fields.inc
 
 # schema_*.inc are generated from schema_map.json. Never hand-edit them.
-schema-wg:
+schema-wg: $(GEN_SCHEMA_INC)
 	@mkdir -p $(OUT)/schema-wg-a $(OUT)/schema-wg-b
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-a $(HARDENED_PACKED)
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-b $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-a $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-b $(HARDENED_PACKED)
 	@for f in schema_bind.inc schema_writable.inc schema_unobserved_writable.inc schema_invariant.inc; do \
 		cmp -s $(OUT)/schema-wg-a/$$f $(OUT)/schema-wg-b/$$f || { echo "FAIL schema-wg $$f not byte-identical"; exit 1; }; \
 		cp $(OUT)/schema-wg-a/$$f sim/worldgen/$$f; \
 	done
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) selftest $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) selftest $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(HARDENED_PACKED)
 	@echo "PASS schema-wg byte-identical regenerate"
 
-schema-wg-check:
+schema-wg-check: $(GEN_SCHEMA_INC)
 	@mkdir -p $(OUT)/schema-wg-check-a $(OUT)/schema-wg-check-b
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-check-a $(HARDENED_PACKED)
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-check-b $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-check-a $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(OUT)/schema-wg-check-b $(HARDENED_PACKED)
 	@for f in schema_bind.inc schema_writable.inc schema_unobserved_writable.inc schema_invariant.inc; do \
 		cmp -s $(OUT)/schema-wg-check-a/$$f $(OUT)/schema-wg-check-b/$$f || { echo "FAIL schema-wg-check $$f not byte-identical"; exit 1; }; \
 		cmp -s $(OUT)/schema-wg-check-a/$$f sim/worldgen/$$f || { echo "FAIL schema-wg-check stale sim/worldgen/$$f; run make schema-wg"; exit 1; }; \
 	done
-	$(UV_PYTHON) $(GEN_SCHEMA_INC) selftest $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(HARDENED_PACKED)
+	$(GEN_SCHEMA_INC) selftest $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(HARDENED_PACKED)
 	@echo "PASS schema-wg-check generated files current"
 
 $(WORLDGEN_DRIVER_TEST): tests/worldgen_driver_test.c $(LIB) $(WG_SCHEMA)
