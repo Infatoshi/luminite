@@ -48,7 +48,7 @@ from nn.config_bridge import (  # noqa: E402
 
 def build_eval_config(args):
     default_cfg = os.path.join(
-        REPO_ROOT, "configs", "boss_eoc.yaml" if args.env_mode == 2 else "prog_t0.yaml"
+        REPO_ROOT, "configs", "boss_eoc.cfg" if args.env_mode == 2 else "prog_t0.cfg"
     )
     cfg_path = args.config or default_cfg
     sections, _meta = load_config_sections(cfg_path, repo_root=REPO_ROOT)
@@ -507,7 +507,7 @@ def main():
     ap.add_argument("--env-mode", type=int, choices=[0, 1, 2], default=0,
                     help="0=combat, 1=progression, 2=boss gauntlet")
     ap.add_argument("--config", default="",
-                    help="Env YAML or INI config (default configs/prog_t0.yaml, configs/boss_eoc.yaml for --env-mode 2)")
+                    help="Env YAML or INI config (default configs/prog_t0.cfg, configs/boss_eoc.cfg for --env-mode 2)")
     ap.add_argument("--boss-type", type=int, default=50,
                     help="env_mode 2 boss NPC type (50 King Slime, 4 EoC, 222 Queen Bee, 113 WoF)")
     ap.add_argument("--zero-obs", type=int, choices=[0, 1], default=0,

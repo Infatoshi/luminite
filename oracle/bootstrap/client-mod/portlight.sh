@@ -14,5 +14,5 @@ echo "tick_tape rc=$? $(grep -m1 -E 'UNIMPLEMENTED|^FAIL' $O/c.log | cut -c1-200
 cd ${CLIENT_MOD_WORK:-${LUMINITE_ROOT:-$HOME/dev/luminite}/out/client-mod}
 for s in S P B; do uv run -q --no-project --with zstandard --with numpy python $S/lightlog.py diff $B/statelog $O/statelog --stage $s --show 3 | tail -4; done
 cd $D
-uv run -q --no-project --with zstandard python statelog.py diff $B/statelog $O/statelog --max 1 --keys 25 --limit 40 | grep -v "_advancedShadows\[\|SeedArray\[" | head -12
-uv run -q --no-project --with zstandard python statelog.py rng $B/statelog $O/statelog --context 3 | head -10
+uv run -q --no-project --with zstandard python ../../parity/statelog.py diff $B/statelog $O/statelog --max 1 --keys 25 --limit 40 | grep -v "_advancedShadows\[\|SeedArray\[" | head -12
+uv run -q --no-project --with zstandard python ../../parity/statelog.py rng $B/statelog $O/statelog --context 3 | head -10

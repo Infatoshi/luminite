@@ -80,48 +80,34 @@ def parse_ini(path):
     return out
 
 
-def load_yaml_file(path):
-    """Load a YAML config file using PyYAML."""
-    try:
-        import yaml
-    except ImportError as exc:
-        raise RuntimeError(
-            "PyYAML is required to load .yaml configs (install pyyaml or run via repo .venv)"
-        ) from exc
-    with open(path, "r", encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected mapping at top level of {path}")
-    return data
-
-
 def load_config_sections(path, repo_root=REPO_ROOT):
-    """Load a .yaml/.yml or .ini config merged on top of train/config/default.ini.
+    """Load a flat key=value .cfg/.ini config merged on top of csrc/nn/config/default.ini.
 
     Returns (sections_dict, meta_dict) where sections_dict contains INI sections
-    (base, vec, env, policy, train, torch) and meta_dict holds top-level YAML metadata
-    (name, description, mode, eval, boss, bc, etc.).
+    (base, vec, env, policy, train, torch) and meta_dict holds metadata from [meta]
+    plus any extra sections (eval, boss, bc, etc.). Zero PyYAML dependency.
     """
     if not os.path.isabs(path):
         cand = os.path.join(repo_root, path)
         if os.path.exists(cand):
             path = cand
+    if not os.path.exists(path) and path.endswith((".yaml", ".yml")):
+        alt = os.path.splitext(path)[0] + ".cfg"
+        if os.path.exists(alt):
+            path = alt
     if not os.path.exists(path):
         raise FileNotFoundError(f"Config file not found: {path}")
 
     sections = parse_ini(DEFAULT_INI) if os.path.exists(DEFAULT_INI) else {}
     meta = {}
 
-    if path.endswith((".yaml", ".yml")):
-        raw = load_yaml_file(path)
-        for k, v in raw.items():
-            if k in _INI_SECTIONS and isinstance(v, dict):
-                sections.setdefault(k, {}).update(v)
-            else:
-                meta[k] = v
-    else:
-        for sec, d in parse_ini(path).items():
+    for sec, d in parse_ini(path).items():
+        if sec in _INI_SECTIONS:
             sections.setdefault(sec, {}).update(d)
+        elif sec == "meta":
+            meta.update(d)
+        else:
+            meta[sec] = d
 
     env_sec = sections.setdefault("env", {})
     for pk in _PATH_KEYS:

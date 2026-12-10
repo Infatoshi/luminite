@@ -1146,6 +1146,13 @@ $(OUT)/render/%.o: render/%.c render/render.h render/atlas.h
 $(OUT)/luminite_viewer: $(RENDER_OBJS) $(TICK_DRIVER_OBJS)
 	$(CC) $(RENDER_CFLAGS) -o $@ $(RENDER_OBJS) $(TICK_DRIVER_OBJS) $(DARWIN_LDLIBS) $(LDLIBS) $(SDL_LIBS) -lz -lpthread
 
-.PHONY: viewer
+.PHONY: viewer pack-atlas
 viewer: $(OUT)/luminite_viewer
 	@echo "built $(OUT)/luminite_viewer (ui=$(WITH_UI) f3=$(WITH_F3) sdl=$(WITH_SDL))"
+
+$(OUT)/pack_atlas: render/pack_atlas.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) -std=c11 -O2 -Wall -Wextra -Werror -o $@ $< -lz
+
+pack-atlas: $(OUT)/pack_atlas
+	@echo "built $(OUT)/pack_atlas"

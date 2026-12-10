@@ -181,7 +181,7 @@ def holdout_key(res):
 
 def main():
     ap = argparse.ArgumentParser(description="Boss Gauntlet (env_mode=2) trainer + full-fidelity holdout eval")
-    ap.add_argument("--config", default="configs/boss_eoc.yaml")
+    ap.add_argument("--config", default="configs/boss_eoc.cfg")
     ap.add_argument("--device", default="cuda:0",
                     help="CUDA device; an inherited CUDA_VISIBLE_DEVICES wins (then cuda:0 = that GPU)")
     ap.add_argument("--out-dir", default=os.path.join(REPO_ROOT, "out", "train", "boss"))

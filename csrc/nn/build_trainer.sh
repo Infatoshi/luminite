@@ -194,13 +194,15 @@ echo "[nn] linking $OUTPUT..."
     -Bsymbolic-functions -Wl,--gc-sections \
     -o "$OUTPUT"
 
-echo "[nn] compiling standalone LBC1 recorder / C bench ($BUILD_DIR/luminite_record)..."
+echo "[nn] compiling standalone LBC1 recorder / C bench ($BUILD_DIR/luminite_record) and merge_lbc..."
 "${CC_CMD[@]}" -O3 -Wall -Wextra -Werror \
     "${ENV_INCLUDES[@]}" \
     "$NN_DIR/env/luminite.c" "${EXTRA_OBJS[@]}" \
     "${ENV_LDFLAGS[@]}" \
     -lm -lpthread \
     -o "$BUILD_DIR/luminite_record"
+"${CC_CMD[@]}" -std=c11 -O2 -Wall -Wextra -Werror \
+    "$NN_DIR/merge_lbc.c" -o "$BUILD_DIR/merge_lbc"
 
 # Emit thin executable wrapper csrc/nn/bc invoking bc.py (backed by compiled bc.cu)
 cat_bc_wrapper() {

@@ -36,7 +36,7 @@ from nn.config_bridge import (  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser(description="Native C/CUDA behavioral cloning (LBC1) for Luminite")
-    ap.add_argument("--config", default="configs/prog_t0.yaml", help="YAML or INI config path")
+    ap.add_argument("--config", default="configs/prog_t0.cfg", help="YAML or INI config path")
     ap.add_argument("--data", required=True, help="Path to LBC1 trajectory dataset (.lbc)")
     ap.add_argument("--out", required=True, help="Output weights path (.bin)")
     ap.add_argument("--init", default="", help="Optional initial weights (.bin)")

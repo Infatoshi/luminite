@@ -454,7 +454,7 @@ def main():
     ap = argparse.ArgumentParser(
         description="Multi-seed Go-Explore progression trainer + full-fidelity holdout eval runner"
     )
-    ap.add_argument("--config", default="configs/prog_t0.yaml", help="YAML or INI config path")
+    ap.add_argument("--config", default="configs/prog_t0.cfg", help="YAML or INI config path")
     ap.add_argument("--device", default="cuda:0", help="CUDA device (e.g. cuda:0)")
     ap.add_argument("--total-timesteps", type=int, default=None)
     ap.add_argument("--num-envs", type=int, default=None, help="Override vec.total_agents (default: config)")
