@@ -47,6 +47,7 @@ typedef struct {
     float cam_x;
     float cam_y;
     int cam_init;
+    int cam_locked;
     float walk_acc;
     pr_spr_entry_t cache[PR_SPR_CACHE_N];
 } pr_state_t;
@@ -470,6 +471,8 @@ static void pr_light_at(const tr_tick_sim_t *sim, float wx, float wy,
 
 static void pr_update_camera(pr_state_t *pr, const tr_tick_sim_t *sim, int instant)
 {
+    if (pr->cam_locked)
+        return;
     const tr_tick_player_t *p = &sim->players[0];
     const tr_world_t *w = &sim->ck->world;
     float tx = p->position.x + (float)p->width * 0.5f - (float)pr->fb.w * 0.5f;
@@ -565,6 +568,26 @@ static void pr_draw_sky(pr_state_t *pr, const tr_tick_sim_t *sim)
     float dawn = 0.0f, dusk = 0.0f, night = 0.0f;
     int top_r, top_g, top_b, mid_r, mid_g, mid_b, bot_r, bot_g, bot_b;
     int x, y;
+
+    /* Underworld parallax background when camera is in Hell (bottom 230 tiles) */
+    if ((pr->cam_y + (float)fb->h * 0.5f) / 16.0f > (float)(sim->world.max_tiles_y - 230)) {
+        static const int k_uw_layers[] = { 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
+        size_t li;
+        for (y = 0; y < fb->h; y++) {
+            float t = (float)y / (float)fb->h;
+            la_fill(fb, 0, y, fb->w, 1,
+                    pr_lerp_i(38, 185, t), pr_lerp_i(10, 58, t), pr_lerp_i(12, 18, t), 255);
+        }
+        for (li = 0; li < sizeof(k_uw_layers) / sizeof(k_uw_layers[0]); li++) {
+            const la_sprite_t *uw = pr_spr(pr, "Underworld_%d", k_uw_layers[li]);
+            if (uw) {
+                float par = 0.08f + 0.03f * (float)li;
+                int top_y = fb->h - uw->h;
+                pr_draw_bg_layer(fb, uw, top_y, (int)(pr->cam_x * par), 1.0f, fb->h, 255, 255, 255, 0);
+            }
+        }
+        return;
+    }
 
     if (sim->world.day_time) {
         if (sim->world.time < 7200.0)
@@ -905,11 +928,12 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
     int pass;
     int32_t surf = (int32_t)sim->world.world_surface;
 
-    /* Underground backdrop */
+    /* Underground backdrop (not in Underworld, which has its own lava-lake parallax) */
     for (tx = tx0; tx <= tx1; tx++) {
         for (ty = ty0; ty <= ty1; ty++) {
             uint8_t lr = 160, lg = 160, lb = 160;
-            if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height || ty < surf)
+            if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height
+                || ty < surf || ty >= sim->world.max_tiles_y - 200)
                 continue;
             if (sim->client.on)
                 tr_light_get_color_rgb(sim, tx, ty, &lr, &lg, &lb);
@@ -994,7 +1018,9 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
                 s = pr_spr(pr, "Tiles_%d", (int)t);
                 fx = (int)w->state[id].frame_x;
                 fy = (int)w->state[id].frame_y;
-                if (fx < 0 || fy < 0)
+                if (fx < 0 || fy < 0
+                    || (fx == 0 && fy == 0 && t < 699
+                        && sim->world.tile_solid[t] && !sim->world.tile_frame_important[t]))
                     pr_autotile_frame(w, sim, tx, ty, &fx, &fy);
                 if (t < 699 && sim->world.tile_frame[t] > 0) {
                     if (t == 17 || t == 77 || t == 133)
@@ -1036,8 +1062,18 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
             }
         }
     }
+}
 
-    /* Liquids */
+static void pr_draw_liquids(pr_state_t *pr, const tr_tick_sim_t *sim)
+{
+    const tr_world_t *w = &sim->ck->world;
+    la_fb_t *fb = &pr->fb;
+    int32_t tx0 = (int32_t)floorf(pr->cam_x / 16.0f) - 2;
+    int32_t ty0 = (int32_t)floorf(pr->cam_y / 16.0f) - 2;
+    int32_t tx1 = tx0 + fb->w / 16 + 5;
+    int32_t ty1 = ty0 + fb->h / 16 + 5;
+    int32_t tx, ty;
+
     for (tx = tx0; tx <= tx1; tx++) {
         for (ty = ty0; ty <= ty1; ty++) {
             size_t id;
@@ -1072,16 +1108,29 @@ static void pr_draw_world(pr_state_t *pr, const tr_tick_sim_t *sim)
             dy = (int)floorf((float)ty * 16.0f - pr->cam_y) + 16 - hpx;
             if (sim->client.on)
                 tr_light_get_color_rgb(sim, tx, ty, &lr, &lg, &lb);
-            s = pr_spr(pr, "Liquid_%d", lt == 1 ? 1 : (lt == 2 ? 11 : 0));
+            s = pr_spr(pr, "Liquid_%d", lt == 1 ? 1 : (lt == 2 ? 11 : (lt == 3 ? 14 : 0)));
             if (!s)
                 s = pr_spr(pr, "Liquid_%d", 0);
             if (lt == 1) {
                 lr = 255; lg = 255; lb = 255;
+                a = 240;
+            } else if (lt == 2) {
                 a = 235;
+            } else if (lt == 3) {
+                /* Shimmer: smooth horizontal iridescent lavender-violet band */
+                float ph = sinf((float)tx * 0.25f) * 0.5f + 0.5f;
+                lr = (uint8_t)(185 + (int)(50.0f * ph));
+                lg = (uint8_t)(140 + (int)(45.0f * ph));
+                lb = 255;
+                a = 185;
             } else {
-                a = 175;
+                a = (w->wall_type[id] > 0) ? 165 : 210;
             }
-            if (s)
+            if (lt == 3 && (!s || s == pr_spr(pr, "Liquid_%d", 0))) {
+                la_fill(fb, dx, dy, 16, hpx, lr, lg, lb, a);
+                if (is_surface)
+                    la_fill(fb, dx, dy, 16, hpx < 3 ? hpx : 3, 240, 215, 255, 235);
+            } else if (s)
                 pr_blit_liquid(fb, s, dx, dy, hpx, is_surface, solid_slope, (int)lr, (int)lg, (int)lb, a);
             else if (lt == 1)
                 la_fill(fb, dx, dy, 16, hpx, 240, 90, 20, a);
@@ -2304,6 +2353,7 @@ static void pr_render_frame(pr_state_t *pr, const tr_tick_sim_t *sim, const pr_h
     pr_draw_gore(pr, sim);
     pr_draw_npcs(pr, sim);
     pr_draw_player(pr, sim, 0);
+    pr_draw_liquids(pr, sim);
     pr_draw_projectiles(pr, sim);
     pr_draw_dust(pr, sim);
     if (h && h->ui_enabled)

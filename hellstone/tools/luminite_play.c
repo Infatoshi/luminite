@@ -66,6 +66,10 @@ typedef struct {
     int show_minimap;
     int audio_enabled;
     int headless_frames;
+    int headless_static;
+    int has_cam_override;
+    float cam_x_override;
+    float cam_y_override;
 } play_cfg_t;
 
 typedef struct {
@@ -753,10 +757,12 @@ static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
         tr_tick_action_idle(&act);
         act.selected_item = pw->sim->players[0].selected_item;
         /* Brief gentle walk right for 20 ticks so animation & lighting update. */
-        if (f >= 10 && f < 30)
-            act.right = 1;
-        if (f == 20)
-            act.jump = 1;
+        if (!cfg->headless_static) {
+            if (f >= 10 && f < 30)
+                act.right = 1;
+            if (f == 20)
+                act.jump = 1;
+        }
         act.mouse_x = (int32_t)floorf(pw->sim->players[0].position.x + 48.0f);
         act.mouse_y = (int32_t)floorf(pw->sim->players[0].position.y + 16.0f);
         rc = world_step(pw, cfg->client, &act, 0, 0);
@@ -766,6 +772,13 @@ static int run_headless(const play_cfg_t *cfg, play_world_t *pw, pr_state_t *pr)
             return 1;
         }
         pr_update_camera(pr, pw->sim, 0);
+    }
+
+    if (cfg->has_cam_override) {
+        pr->cam_x = cfg->cam_x_override;
+        pr->cam_y = cfg->cam_y_override;
+        pr->cam_init = 1;
+        pr->cam_locked = 1;
     }
 
     refresh_recipes(pw->sim);
@@ -1216,6 +1229,14 @@ int main(int argc, char **argv)
             cfg.headless_frames = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--headless-ui") == 0 && i + 1 < argc) {
             cfg.headless_ui = argv[++i];
+        } else if (strcmp(argv[i], "--headless-static") == 0) {
+            cfg.headless_static = 1;
+        } else if (strcmp(argv[i], "--cam-x") == 0 && i + 1 < argc) {
+            cfg.cam_x_override = (float)atof(argv[++i]);
+            cfg.has_cam_override = 1;
+        } else if (strcmp(argv[i], "--cam-y") == 0 && i + 1 < argc) {
+            cfg.cam_y_override = (float)atof(argv[++i]);
+            cfg.has_cam_override = 1;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage();
             return 0;
