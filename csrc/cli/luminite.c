@@ -1117,10 +1117,14 @@ static int cmd_setup(int argc, char **argv) {
         ArgVec av;
         av_init(&av);
         av_push(&av, pack_atlas_bin);
+        av_push(&av, "setup");
         if (terraria[0] != '\0') {
             char abs_terr[PATH_MAX];
             abs_path(terraria, abs_terr, sizeof(abs_terr));
             av_push_kv(&av, "--terraria", abs_terr);
+        }
+        if (is_file(out_town)) {
+            av_push_kv(&av, "--town-json", out_town);
         }
         int rc = run_cmd(&av, g_repo_root);
         av_free(&av);

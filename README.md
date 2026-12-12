@@ -4,7 +4,7 @@ Bit-exact C11 port of Terraria 1.4.4.9 paired with a self-contained native C/CUD
 
 ![Luminite 8v8 unseen blind control vs zero-cheat full-obs Eye of Cthulhu kills](docs/demo.gif)
 
-Every world-generation pass (all 107 passes), entity AI, projectile, liquid, lighting, recipe, and RNG draw is verified bit-for-bit against the decompiled C# 1.4.4.9 game.
+Every world-generation pass (all 107 passes), entity AI, projectile, liquid, lighting, recipe, and RNG draw is verified bit-for-bit against the decompiled C# 1.4.4.9 game. Zero Python in the build or engine; zero Terraria assets bundled.
 
 ## Zero-Divergence Verification
 
@@ -15,38 +15,45 @@ Every world-generation pass (all 107 passes), entity AI, projectile, liquid, lig
 | Terraria ID probe | 9,936 / 9,936 | 0 unimpl across items, NPCs, tiles |
 | Native test suite | 482 / 482 | Unit, worldgen, 3x golden replays |
 
-## Quickstart
+## Quickstart (Remote Linux Rig from Steam Terraria)
 
-You must own Terraria 1.4.4.9 on Steam. No game sprites, sounds, text, or decompiled C# files are committed to this repository; see [docs/SETUP.md](docs/SETUP.md) for asset extraction details.
+You must own Terraria 1.4.4.9 on Steam. Copy your Steam `Terraria/Content` folder to your Linux box (or install via `steamcmd +app_update 105600`) and supply `out/Town.json`; see [docs/SETUP.md](docs/SETUP.md) for full step-by-step instructions.
 
 ```bash
-# 1. Extract your Steam Terraria sprites/SFX + Town.json and build everything
-make cli
-out/bin/luminite setup --terraria "/path/to/Terraria"
+# 1. Build the pure-C CLI and LATL sprite atlas packer (zero Python)
+make -j$(nproc) cli pack-atlas
 
-# 2. Verify native tests and golden oracle replays
+# 2. Unpack Steam .xnb sprites/SFX, pack out/sprites.atlas, and build engine + trainer
+out/bin/luminite setup --terraria "$HOME/steam-terraria" --town-json "$PWD/out/Town.json"
+
+# 3. Verify native tests and golden oracle replays
 out/bin/luminite gate --quick
 
-# 3. Profile single-thread and multi-thread tick breakdown
-out/bin/luminite profile --client 1 --ticks 200 --threads 1,8
+# 4. Benchmark 128-env headless and client-faithful throughput
+out/bin/luminite profile --envs 128 --client 0 --steps 200
+out/bin/luminite profile --envs 128 --client 1 --steps 200
 
-# 4. Play Terraria 1.4.4.9 live in pure C (Linux x86-64 and Apple Silicon macOS)
-out/bin/luminite play
+# 5. Optional: interactive playable C client (Linux x86_64 and Apple Silicon macOS)
+make -j$(nproc) viewer WITH_SDL=1 WITH_UI=1 WITH_F3=1
+out/bin/luminite play --seed 42
 ```
 
 ![Luminite live playable C client with F3 parity HUD](docs/play_hud.png)
 
 ## Training, Evaluation, and Rendering
 
-All RL training, behavioral cloning, and full-fidelity evaluation live inside `train/` with YAML configs in `configs/` and zero external repository dependencies:
+All native C/CUDA RL training, behavioral cloning, and full-fidelity evaluation live in `csrc/nn/` with flat `key=value` configs in `configs/`:
 
 ```bash
+# Build the C/CUDA trainer (requires minimal .venv with numpy + pybind11)
+make -j$(nproc) nn
+
 # Train t=0 progression RL + Go-Explore on GPU 0
-out/bin/luminite train configs/prog_t0_anvil.yaml --gpu 0
+out/bin/luminite train configs/prog_t0.cfg --gpu 0
 
 # Strict full-fidelity eval (client=1, zero fast paths) + blind zero-obs control
-out/bin/luminite eval configs/prog_t0_anvil.yaml WEIGHTS.bin --episodes 64 --client 1 --gpu 0
-out/bin/luminite eval configs/prog_t0_anvil.yaml WEIGHTS.bin --episodes 32 --client 1 --zero-obs 1 --gpu 0
+out/bin/luminite eval configs/prog_t0_anvil.cfg WEIGHTS.bin --episodes 64 --client 1 --gpu 0
+out/bin/luminite eval configs/prog_t0_anvil.cfg WEIGHTS.bin --episodes 32 --client 1 --zero-obs 1 --gpu 0
 
 # Render a recorded trace at 960x540 (or 1080p60) with real Terraria WAV SFX
 out/bin/luminite render TRACE.json --out out/demo.mp4 --sfx
@@ -54,10 +61,10 @@ out/bin/luminite render TRACE.json --out out/demo.mp4 --sfx
 
 ### Run Configs
 
-- `configs/prog_t0.yaml`: 159-world fresh-spawn (`t=0`) progression RL with Go-Explore warmstart.
-- `configs/prog_t0_anvil.yaml`: high-Anvil progression RL from calibrated BC soup.
-- `configs/boss_eoc.yaml`: Eye of Cthulhu zero-cheat combat RL on unseen holdout worlds.
-- `configs/boss_gauntlet.yaml`: 4-boss combat gauntlet (King Slime, Eye of Cthulhu, Queen Bee, Wall of Flesh).
+- `configs/prog_t0.cfg`: 159-world fresh-spawn (`t=0`) progression RL with Go-Explore warmstart.
+- `configs/prog_t0_anvil.cfg`: High-Anvil progression RL from calibrated BC soup.
+- `configs/boss_eoc.cfg`: Eye of Cthulhu zero-cheat combat RL on unseen holdout worlds.
+- `configs/boss_gauntlet.cfg`: 4-boss combat gauntlet (King Slime, Eye of Cthulhu, Queen Bee, Wall of Flesh).
 
 ## Engine Throughput and Profiler
 
@@ -82,13 +89,11 @@ All results below are evaluated on strictly disjoint unseen procedural worlds (`
 
 ## Repository Layout
 
-- `hellstone/`: C11 Terraria 1.4.4.9 engine (worldgen, tick, collision, AI, liquids, lighting), `libhellstone_env.so`, `terraria_render`, `luminite_profile`, and `luminite_play`.
-- `train/`: self-contained native C/CUDA RL trainer (`pufferlib.cu`, `bc.cu`, `MinGRU`, asymmetric critic, Go-Explore) and Python launch/eval scripts.
-- `configs/`: YAML configs for progression and boss training/evaluation.
-- `tools/`: unified `out/bin/luminite` CLI driver.
-- `scripts/`: legal Steam asset unpacker (`setup_assets.py`), automated render checker (`check_render.py`), mosaic/SFX tools, and build scripts.
-- `verify/`: golden oracle replay fixtures and parity verification harnesses.
-- `docs/`: [SETUP.md](docs/SETUP.md) asset extraction guide and rendered demo media.
-- `assets/`: gitignored user-extracted Terraria PNG sprites and WAV sound effects.
+Four tracked top-level directories:
 
-Project contracts and history live in [AGENTS.md](AGENTS.md), [SPEC.md](SPEC.md), [GOAL.md](GOAL.md), and [DEVLOG.md](DEVLOG.md).
+- `csrc/`: pure-C11 Terraria 1.4.4.9 engine (`sim/`, `wg/`, `tables/`), native CLI (`cli/luminite.c`), C sprite renderer/atlas packer (`render/`), pure-C table & schema generators (`tools/`), native C/CUDA RL/BC trainer (`nn/`), and unit tests (`tests/`).
+- `oracle/`: C# 1.4.4.9 parity harness, golden replay fixtures (`golden/`), and Steam XNB/tModLoader bootstrap tooling (`bootstrap/`).
+- `configs/`: flat `key=value` `.cfg` run configs for progression and boss training/evaluation.
+- `docs/`: [SETUP.md](docs/SETUP.md) remote-Linux Steam setup guide and demo media.
+
+Gitignored runtime outputs live under `out/` and user-extracted sprites/SFX under `assets/`. Project contracts and history live in [AGENTS.md](AGENTS.md), [SPEC.md](SPEC.md), [GOAL.md](GOAL.md), and [DEVLOG.md](DEVLOG.md).

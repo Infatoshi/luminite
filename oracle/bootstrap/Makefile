@@ -40,7 +40,7 @@ assets:
 		exit 2; \
 	fi
 	"$(DOTNET)" run --project tools/XnbDump/XnbDump.csproj -- \
-		--input "$(TERRARIA_CONTENT)" --output ../out/cs/assets
+		--input "$(TERRARIA_CONTENT)" --output ../../out/cs/assets
 
 clean:
 	@true   # decompiled trees are disposable; remove oracle/decompiled by hand if needed
