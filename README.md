@@ -4,7 +4,7 @@ Bit-exact C11 port of Terraria 1.4.4.9 paired with a self-contained native C/CUD
 
 ![Luminite 8v8 unseen blind control vs zero-cheat full-obs Eye of Cthulhu kills](docs/demo.gif)
 
-Every world-generation pass (all 107 passes), entity AI, projectile, liquid, lighting, recipe, and RNG draw is verified bit-for-bit against the decompiled C# 1.4.4.9 game. Zero Python in the build or engine; zero Terraria assets bundled.
+Every world-generation pass (all 107 passes), entity AI, projectile, liquid, lighting, recipe, and RNG draw is verified bit-for-bit against the decompiled C# 1.4.4.9 game. Zero Python in the build, engine, or RL/BC trainer; zero Terraria assets bundled.
 
 ## Zero-Divergence Verification
 
@@ -45,7 +45,7 @@ out/bin/luminite play --seed 42
 All native C/CUDA RL training, behavioral cloning, and full-fidelity evaluation live in `csrc/nn/` with flat `key=value` configs in `configs/`:
 
 ```bash
-# Build the C/CUDA trainer (requires minimal .venv with numpy + pybind11)
+# Build the standalone C/CUDA trainer/eval/BC binary (out/csrc/luminite_nn, zero Python)
 make -j$(nproc) nn
 
 # Train t=0 progression RL + Go-Explore on GPU 0

@@ -17,7 +17,7 @@ sudo apt-get install -y \
 ```
 
 - `dotnet-sdk-8.0` is only needed to unpack `.xnb` sprites/SFX from Steam `Terraria/Content` (via `oracle/bootstrap/tools/XnbDump`) or to run the optional C# oracle.
-- For GPU RL training (`make nn`), install the NVIDIA CUDA Toolkit (`nvcc`), `cuDNN`, and `NCCL` (or pip-provided `nvidia-cudnn-cu12` / `nvidia-nccl-cu12` inside `.venv`).
+- For GPU RL training (`make nn`), install the NVIDIA CUDA Toolkit (`nvcc`), `libcudnn9-dev` (cuDNN), and `libnccl-dev` (NCCL). No Python, `.venv`, `numpy`, or `pybind11` is required.
 - For interactive desktop play (`WITH_SDL=1`), also install `libsdl2-dev` (on macOS: `brew install sdl2 zstd openssl`).
 
 ### Step B: Bring your Steam Terraria 1.4.4.9 files to the Linux rig
@@ -88,20 +88,16 @@ make -j$(nproc) TOWN_NAMES_JSON="$PWD/out/Town.json"
 make -j$(nproc) viewer TOWN_NAMES_JSON="$PWD/out/Town.json"
 ```
 
-### Step E: Build the native C/CUDA RL trainer (Linux GPU)
+### Step E: Build the native C/CUDA RL trainer (Linux GPU, zero Python)
 
-The RL/BC outer-loop launchers in `csrc/nn/` use a minimal `.venv` with `numpy` and `pybind11` (zero `PyYAML`, zero `Pillow`).
+Training, evaluation, behavioral cloning, and DAgger all compile into one standalone native C/CUDA binary (`out/csrc/luminite_nn`) invoked directly by `out/bin/luminite`. No Python or `.venv` is needed.
 
 ```bash
-uv venv .venv --python 3.12
-uv pip install --python .venv/bin/python numpy pybind11
-
-# Optional if cuDNN/NCCL are not installed system-wide:
-uv pip install --python .venv/bin/python nvidia-cudnn-cu12 nvidia-nccl-cu12
-
-# Build out/csrc/libluminite_env.so + csrc/nn/_C*.so + csrc/nn/bc
+# Build out/csrc/libluminite_env.so + out/csrc/luminite_nn + out/csrc/luminite_record + out/csrc/merge_lbc
 make -j$(nproc) nn TOWN_NAMES_JSON="$PWD/out/Town.json"
 ```
+
+If cuDNN or NCCL live in custom prefixes rather than `/usr/include` or `/usr/local/cuda`, pass `CUDNN_DIR=/path/to/cudnn NCCL_DIR=/path/to/nccl`.
 
 ### Step F: Verify the build
 
@@ -186,4 +182,4 @@ make -j$(nproc) -C csrc gen-equiv tables-check
 
 ## 5. Git Hygiene
 
-Never commit Terraria assets (`assets/`, `*.png`, `*.wav`, `*.xnb`), `out/`, `Town.json`, `sprites.atlas`, decompiled C# trees (`oracle/bootstrap/tModLoader/`, `oracle/decompiled/`), `.venv/`, compiled trainer binaries (`csrc/nn/_C*.so`, `csrc/nn/build/`, `csrc/nn/bc`), or checkpoints over 50 MB. All of these are ignored in `.gitignore`.
+Never commit Terraria assets (`assets/`, `*.png`, `*.wav`, `*.xnb`), `out/`, `Town.json`, `sprites.atlas`, decompiled C# trees (`oracle/bootstrap/tModLoader/`, `oracle/decompiled/`), compiled trainer objects (`csrc/nn/build/`), or checkpoints over 50 MB. All of these are ignored in `.gitignore`.

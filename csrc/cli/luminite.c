@@ -526,25 +526,6 @@ static void resolve_data_path(const char *path_str, char *out, size_t out_sz) {
     abs_path(cand, out, out_sz);
 }
 
-static void find_python(char *out, size_t out_sz) {
-    const char *env_py = getenv("PYTHON_BIN");
-    if (env_py && env_py[0] != '\0' && is_exec(env_py)) {
-        copy_str(out, out_sz, env_py);
-        return;
-    }
-    char cand[PATH_MAX];
-    if (join_path(cand, sizeof(cand), g_repo_root, ".venv/bin/python") && is_exec(cand)) {
-        copy_str(out, out_sz, cand);
-        return;
-    }
-    resolve_data_path(".venv/bin/python", cand, sizeof(cand));
-    if (is_exec(cand)) {
-        copy_str(out, out_sz, cand);
-        return;
-    }
-    copy_str(out, out_sz, "python3");
-}
-
 static bool find_town_json(const char *explicit_path, char *out, size_t out_sz) {
     if (explicit_path && explicit_path[0] != '\0') {
         abs_path(explicit_path, out, out_sz);
@@ -632,23 +613,6 @@ static void apply_gpu_env(const char *gpu_arg, char *device_out, size_t device_s
     if (starts_with_ci(g, "cuda:")) g += 5;
     setenv("CUDA_VISIBLE_DEVICES", g, 1);
     copy_str(device_out, device_sz, "cuda:0");
-}
-
-static void set_pythonpath_csrc(void) {
-    char csrc_dir[PATH_MAX];
-    join_path(csrc_dir, sizeof(csrc_dir), g_repo_root, "csrc");
-    const char *existing = getenv("PYTHONPATH");
-    if (existing && existing[0] != '\0') {
-        size_t need = strlen(csrc_dir) + 1 + strlen(existing) + 1;
-        char *buf = malloc(need);
-        if (buf) {
-            snprintf(buf, need, "%s:%s", csrc_dir, existing);
-            setenv("PYTHONPATH", buf, 1);
-            free(buf);
-            return;
-        }
-    }
-    setenv("PYTHONPATH", csrc_dir, 1);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1504,16 +1468,17 @@ static int cmd_train(int argc, char **argv) {
     }
     mkdir_p(out_dir);
 
-    char device[64], py[PATH_MAX];
+    char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    set_pythonpath_csrc();
-    find_python(py, sizeof(py));
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    if (!is_exec(nn_bin)) {
+        fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
+        return 1;
+    }
 
     int eff_seed = has_seed ? seed : meta.seed;
 
     if (str_ieq(meta.mode, "boss")) {
-        char script[PATH_MAX];
-        join_path(script, sizeof(script), g_repo_root, "csrc/nn/scripts/train_boss.py");
 
         GauntletStage single_stage;
         GauntletStage *stages = NULL;
@@ -1565,9 +1530,8 @@ static int cmd_train(int argc, char **argv) {
 
             ArgVec av;
             av_init(&av);
-            av_push(&av, py);
-            av_push(&av, "-u");
-            av_push(&av, script);
+            av_push(&av, nn_bin);
+            av_push(&av, "train-boss");
             av_push_kv(&av, "--config", cfg_abs);
             av_push_kv(&av, "--device", device);
             av_push_kv(&av, "--out-dir", stage_out);
@@ -1609,14 +1573,10 @@ static int cmd_train(int argc, char **argv) {
     }
 
     /* Progression RL + Go-Explore (env_mode=1) */
-    char script[PATH_MAX];
-    join_path(script, sizeof(script), g_repo_root, "csrc/nn/scripts/train_prog.py");
-
     ArgVec av;
     av_init(&av);
-    av_push(&av, py);
-    av_push(&av, "-u");
-    av_push(&av, script);
+    av_push(&av, nn_bin);
+    av_push(&av, "train-prog");
     av_push_kv(&av, "--config", cfg_abs);
     av_push_kv(&av, "--device", device);
     av_push_kv(&av, "--out-dir", out_dir);
@@ -1768,17 +1728,18 @@ static int cmd_eval(int argc, char **argv) {
     if (eff_bufs < 1) eff_bufs = 1;
     while (eff_bufs > 1 && (eff_envs % eff_bufs) != 0) eff_bufs--;
 
-    char device[64], py[PATH_MAX], script[PATH_MAX];
+    char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    set_pythonpath_csrc();
-    find_python(py, sizeof(py));
-    join_path(script, sizeof(script), g_repo_root, "csrc/nn/scripts/eval_full_fidelity.py");
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    if (!is_exec(nn_bin)) {
+        fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
+        return 1;
+    }
 
     ArgVec av;
     av_init(&av);
-    av_push(&av, py);
-    av_push(&av, "-u");
-    av_push(&av, script);
+    av_push(&av, nn_bin);
+    av_push(&av, "eval");
     av_push_kv(&av, "--config", cfg_abs);
     av_push_kv(&av, "--checkpoint", weights_abs);
     av_push_kv_int(&av, "--env-mode", meta.env_mode);
@@ -1877,17 +1838,18 @@ static int cmd_bc(int argc, char **argv) {
     resolve_data_path(data_arg, data_abs, sizeof(data_abs));
     abs_path(out_arg, out_abs, sizeof(out_abs));
 
-    char device[64], py[PATH_MAX], script[PATH_MAX];
+    char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    set_pythonpath_csrc();
-    find_python(py, sizeof(py));
-    join_path(script, sizeof(script), g_repo_root, "csrc/nn/scripts/bc.py");
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    if (!is_exec(nn_bin)) {
+        fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
+        return 1;
+    }
 
     ArgVec av;
     av_init(&av);
-    av_push(&av, py);
-    av_push(&av, "-u");
-    av_push(&av, script);
+    av_push(&av, nn_bin);
+    av_push(&av, "bc");
     av_push_kv(&av, "--config", cfg_abs);
     av_push_kv(&av, "--data", data_abs);
     av_push_kv(&av, "--out", out_abs);

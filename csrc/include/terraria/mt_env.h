@@ -54,7 +54,7 @@ extern "C" {
 #define TR_MT_PROG_CRITIC_OBS 32
 #define TR_MT_INFO 24
 #define TR_MT_MAX_GROUPS 64
-#define TR_MT_MAX_SCENARIOS 64
+#define TR_MT_MAX_SCENARIOS 256
 #define TR_MT_HAS_FASTPATH 1
 #define TR_MT_HAS_SNAPSHOT 1
 #define TR_MT_HAS_SKIP_LIGHT 1

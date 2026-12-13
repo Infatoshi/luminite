@@ -44,4 +44,4 @@ assets:
 
 clean:
 	$(MAKE) -C csrc clean
-	rm -rf csrc/nn/build csrc/nn/_C*.so csrc/nn/bc out/bin/luminite
+	rm -rf csrc/nn/build out/csrc/luminite_nn out/csrc/luminite_record out/csrc/merge_lbc out/bin/luminite
