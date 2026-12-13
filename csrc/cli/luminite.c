@@ -1470,7 +1470,7 @@ static int cmd_train(int argc, char **argv) {
 
     char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/nn");
     if (!is_exec(nn_bin)) {
         fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
         return 1;
@@ -1730,7 +1730,7 @@ static int cmd_eval(int argc, char **argv) {
 
     char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/nn");
     if (!is_exec(nn_bin)) {
         fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
         return 1;
@@ -1840,7 +1840,7 @@ static int cmd_bc(int argc, char **argv) {
 
     char device[64], nn_bin[PATH_MAX];
     apply_gpu_env(gpu_arg, device, sizeof(device));
-    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/luminite_nn");
+    join_path(nn_bin, sizeof(nn_bin), g_repo_root, "out/csrc/nn");
     if (!is_exec(nn_bin)) {
         fprintf(stderr, "Error: %s not found; run 'make -j$(nproc) nn' first\n", nn_bin);
         return 1;

@@ -45,7 +45,7 @@ out/bin/luminite play --seed 42
 All native C/CUDA RL training, behavioral cloning, and full-fidelity evaluation live in `csrc/nn/` with flat `key=value` configs in `configs/`:
 
 ```bash
-# Build the standalone C/CUDA trainer/eval/BC binary (out/csrc/luminite_nn, zero Python)
+# Build the standalone C/CUDA trainer/eval/BC binary (out/csrc/nn, zero Python)
 make -j$(nproc) nn
 
 # Train t=0 progression RL + Go-Explore on GPU 0

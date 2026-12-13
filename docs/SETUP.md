@@ -90,10 +90,10 @@ make -j$(nproc) viewer TOWN_NAMES_JSON="$PWD/out/Town.json"
 
 ### Step E: Build the native C/CUDA RL trainer (Linux GPU, zero Python)
 
-Training, evaluation, behavioral cloning, and DAgger all compile into one standalone native C/CUDA binary (`out/csrc/luminite_nn`) invoked directly by `out/bin/luminite`. No Python or `.venv` is needed.
+Training, evaluation, behavioral cloning, and DAgger all compile into one standalone native C/CUDA binary (`out/csrc/nn`) invoked directly by `out/bin/luminite`. No Python or `.venv` is needed.
 
 ```bash
-# Build out/csrc/libluminite_env.so + out/csrc/luminite_nn + out/csrc/luminite_record + out/csrc/merge_lbc
+# Build out/csrc/libluminite_env.so + out/csrc/nn + out/csrc/luminite_record + out/csrc/merge_lbc
 make -j$(nproc) nn TOWN_NAMES_JSON="$PWD/out/Town.json"
 ```
 

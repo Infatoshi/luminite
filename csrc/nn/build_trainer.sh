@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Luminite's standalone native C/CUDA trainer, eval, BC, and DAgger binary (out/csrc/luminite_nn).
+# Build Luminite's standalone native C/CUDA trainer, eval, BC, and DAgger binary (out/csrc/nn).
 # Zero Python, zero pybind11, zero numpy, zero .venv.
 set -euo pipefail
 
@@ -89,7 +89,7 @@ PRECISION="${PRECISION:--DPRECISION_BF16}"
 NVCC_OPT="-O3 --threads 0"
 
 BUILD_DIR="$NN_DIR/build"
-OUTPUT="$CSRC_LIB_DIR/luminite_nn"
+OUTPUT="$CSRC_LIB_DIR/nn"
 mkdir -p "$BUILD_DIR" "$CSRC_LIB_DIR"
 
 ENV_INCLUDES=(
@@ -126,11 +126,11 @@ echo "[nn] compiling standalone C++/CUDA trainer + eval + bc ($ARCH, zero Python
     -DENV_BINDING_SRC="\"$NN_DIR/env/binding.c\"" \
     -DENV_NAME=luminite \
     $PRECISION $NVCC_OPT \
-    "$NN_DIR/src/luminite_nn.cu" -o "$BUILD_DIR/luminite_nn.o"
+    "$NN_DIR/src/nn.cu" -o "$BUILD_DIR/nn.o"
 
 echo "[nn] linking $OUTPUT..."
 "$CXX_BIN" -fopenmp \
-    "$BUILD_DIR/luminite_nn.o" "${EXTRA_OBJS[@]}" \
+    "$BUILD_DIR/nn.o" "${EXTRA_OBJS[@]}" \
     "${ENV_LDFLAGS[@]}" \
     -L"$CUDA_HOME/lib64" -L"$CUDA_HOME/lib64/stubs" $CUDNN_LFLAG $NCCL_LFLAG \
     "${EXTRA_RPATH_FLAGS[@]}" \

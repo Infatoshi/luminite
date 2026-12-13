@@ -1,4 +1,4 @@
-// luminite_nn.cu - Standalone native C++/CUDA trainer, evaluator, BC, and DAgger runner.
+// nn.cu - Standalone native C++/CUDA trainer, evaluator, BC, and DAgger runner.
 // Zero Python, zero pybind11, zero numpy. Directly replaces bindings.cu + csrc/nn/*.py.
 
 #ifdef ENV_BINDING_SRC
@@ -212,7 +212,7 @@ static StateLoadInfo native_load_state(PuffeRL& pufferl, const std::string& path
     }
     cudaDeviceSynchronize();
 
-    fprintf(stderr, "[luminite_nn] load_state %s: restored (%llu B, ref=%s, saved_epoch=%lld, saved_step=%lld)\n",
+    fprintf(stderr, "[nn] load_state %s: restored (%llu B, ref=%s, saved_epoch=%lld, saved_step=%lld)\n",
             path.c_str(), (unsigned long long)wb_bytes, ref_restored ? "yes" : "no",
             (long long)h.epoch, (long long)h.global_step);
 
@@ -568,7 +568,7 @@ static int cmd_bc(int argc, char** argv) {
         else if (a == "--device") (void)need("--device");
         else if (a == "--json-out") json_out = need("--json-out");
         else if (a == "-h" || a == "--help") {
-            printf("usage: luminite_nn bc --data FILE.lbc --out WEIGHTS.bin [--config CFG] [--epochs N] [--lr F] [--init W.bin] [--device cuda:0]\n");
+            printf("usage: nn bc --data FILE.lbc --out WEIGHTS.bin [--config CFG] [--epochs N] [--lr F] [--init W.bin] [--device cuda:0]\n");
             return 0;
         } else {
             throw std::runtime_error("Unknown option for bc: " + a);
@@ -683,7 +683,7 @@ static int cmd_eval(int argc, char** argv) {
         else if (a == "--json-out") json_out = need("--json-out");
         else if (a == "--record-best-trace") record_best_trace = need("--record-best-trace");
         else if (a == "-h" || a == "--help") {
-            printf("usage: luminite_nn eval --config CFG --checkpoint W.bin [--episodes N] [--client 0|1] [--zero-obs 0|1] [--json-out FILE] [--record-best-trace FILE]\n");
+            printf("usage: nn eval --config CFG --checkpoint W.bin [--episodes N] [--client 0|1] [--zero-obs 0|1] [--json-out FILE] [--record-best-trace FILE]\n");
             return 0;
         } else {
             throw std::runtime_error("Unknown option for eval: " + a);
@@ -927,7 +927,7 @@ static int cmd_dagger(int argc, char** argv) {
         else if (a == "--seed") seed = std::stoi(need("--seed"));
         else if (a == "--device") (void)need("--device");
         else if (a == "-h" || a == "--help") {
-            printf("usage: luminite_nn dagger --config CFG --checkpoint W.bin --scenarios-file TXT --out OUT.lbc [--episodes N] [--beta F]\n");
+            printf("usage: nn dagger --config CFG --checkpoint W.bin --scenarios-file TXT --out OUT.lbc [--episodes N] [--beta F]\n");
             return 0;
         } else {
             throw std::runtime_error("Unknown option for dagger: " + a);
@@ -1322,7 +1322,7 @@ static int cmd_train_prog(int argc, char** argv) {
         else if (arg == "--seed-out-dir") a.seed_out_dir = need("--seed-out-dir");
         else if (arg == "--worker-json-out") a.worker_json_out = need("--worker-json-out");
         else if (arg == "-h" || arg == "--help") {
-            printf("usage: luminite_nn train-prog --config CFG [--total-timesteps N] [--out-dir DIR] [--device cuda:0]\n");
+            printf("usage: nn train-prog --config CFG [--total-timesteps N] [--out-dir DIR] [--device cuda:0]\n");
             return 0;
         } else {
             throw std::runtime_error("Unknown option for train-prog: " + arg);
@@ -1452,7 +1452,7 @@ static int cmd_train_boss(int argc, char** argv) {
         else if (a == "--ent-coef") ent_coef = std::stod(need("--ent-coef"));
         else if (a == "--ref-kl-coef") ref_kl_coef = std::stod(need("--ref-kl-coef"));
         else if (a == "-h" || a == "--help") {
-            printf("usage: luminite_nn train-boss --config CFG [--total-timesteps N] [--out-dir DIR] [--boss-type N] [--hp-schedule 100]\n");
+            printf("usage: nn train-boss --config CFG [--total-timesteps N] [--out-dir DIR] [--boss-type N] [--hp-schedule 100]\n");
             return 0;
         } else {
             throw std::runtime_error("Unknown option for train-boss: " + a);
@@ -1679,9 +1679,9 @@ static int cmd_train_boss(int argc, char** argv) {
 // ============================================================================
 
 static void print_usage() {
-    printf("luminite_nn - Standalone native C++/CUDA RL, BC, Eval, and DAgger runner (zero Python)\n\n"
+    printf("nn - Standalone native C++/CUDA RL, BC, Eval, and DAgger runner (zero Python)\n\n"
            "Usage:\n"
-           "  luminite_nn <subcommand> [options]\n\n"
+           "  nn <subcommand> [options]\n\n"
            "Subcommands:\n"
            "  train-prog   Progression RL + Go-Explore trainer\n"
            "  train-boss   Boss gauntlet RL trainer with reverse-HP curriculum\n"
@@ -1720,11 +1720,11 @@ int main(int argc, char** argv) {
         if (cmd == "eval")       return cmd_eval(argc - 2, argv + 2);
         if (cmd == "bc")         return cmd_bc(argc - 2, argv + 2);
         if (cmd == "dagger")     return cmd_dagger(argc - 2, argv + 2);
-        fprintf(stderr, "luminite_nn: unknown subcommand '%s'\n", cmd.c_str());
+        fprintf(stderr, "nn: unknown subcommand '%s'\n", cmd.c_str());
         print_usage();
         return 2;
     } catch (const std::exception& e) {
-        fprintf(stderr, "luminite_nn error: %s\n", e.what());
+        fprintf(stderr, "nn error: %s\n", e.what());
         return 1;
     }
 }
