@@ -96,4 +96,4 @@ Four tracked top-level directories:
 - `configs/`: flat `key=value` `.cfg` run configs for progression and boss training/evaluation.
 - `docs/`: [SETUP.md](docs/SETUP.md) remote-Linux Steam setup guide and demo media.
 
-Gitignored runtime outputs live under `out/` and user-extracted sprites/SFX under `assets/`. Project contracts and history live in [AGENTS.md](AGENTS.md), [SPEC.md](SPEC.md), [GOAL.md](GOAL.md), and [DEVLOG.md](DEVLOG.md).
+Gitignored runtime outputs live under `out/` and user-extracted sprites/SFX under `assets/`. Project contracts and history live in [AGENTS.md](AGENTS.md), [SPEC.md](SPEC.md), and [DEVLOG.md](DEVLOG.md).

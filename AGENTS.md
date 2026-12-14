@@ -2,7 +2,7 @@
 
 This file is the only agent entry. `SPEC.md` is the product contract (its
 appendix holds the gate, format and bootstrap references), `DEVLOG.md` is
-the final checkpoint plus the cold-storage list, `GOAL.md` is the goal.
+the final checkpoint plus the cold-storage list.
 
 ## What this repo is
 
