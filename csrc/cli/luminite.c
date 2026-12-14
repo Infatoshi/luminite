@@ -1164,13 +1164,14 @@ static int cmd_setup(int argc, char **argv) {
     }
 
     /* 5. Build native C/CUDA trainer inside csrc/nn/ */
-    char trainer_sh[PATH_MAX];
-    join_path(trainer_sh, sizeof(trainer_sh), g_repo_root, "csrc/nn/build_trainer.sh");
-    if (is_file(trainer_sh)) {
+    char nn_mk[PATH_MAX];
+    join_path(nn_mk, sizeof(nn_mk), g_repo_root, "csrc/nn/Makefile");
+    if (is_file(nn_mk)) {
         ArgVec av;
         av_init(&av);
-        av_push(&av, "bash");
-        av_push(&av, trainer_sh);
+        av_push(&av, "make");
+        av_push(&av, jobs_flag);
+        av_push_kv(&av, "-C", "csrc/nn");
         int rc = run_cmd(&av, g_repo_root);
         av_free(&av);
         return rc;

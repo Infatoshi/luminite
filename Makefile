@@ -27,7 +27,7 @@ viewer:
 # Build libluminite_env.so and the C/CUDA RL trainer inside csrc/nn/.
 nn:
 	$(MAKE) -C csrc $(TOWN_ARG) mt-env-lib
-	bash csrc/nn/build_trainer.sh
+	$(MAKE) -C csrc/nn
 
 test:
 	oracle/golden/testdata.sh
