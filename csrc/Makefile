@@ -215,6 +215,7 @@ include fuzz.mk
 CFLAGS +=-DLUMINITE_ROOT='"$(LUMINITE_ROOT)"'
 SAN_CFLAGS += -DLUMINITE_ROOT='"$(LUMINITE_ROOT)"'
 -include tick.mk
+include nn.mk
 # C table generators (defined before tables/*.mk so prerequisites expand).
 GENFLAT := $(OUT)/genflat
 TILE_SETS_DUMP := $(LUMINITE_ROOT)/out/cs/tables/dump_world/tile_sets.jsonl

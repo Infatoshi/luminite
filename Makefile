@@ -24,10 +24,9 @@ viewer:
 		WITH_F3=$(or $(WITH_F3),0) \
 		WITH_SDL=$(or $(WITH_SDL),0)
 
-# Build libluminite_env.so and the C/CUDA RL trainer inside csrc/nn/.
+# Build libluminite_env.so and the C/CUDA RL trainer (out/csrc/nn).
 nn:
-	$(MAKE) -C csrc $(TOWN_ARG) mt-env-lib
-	$(MAKE) -C csrc/nn
+	$(MAKE) -C csrc $(TOWN_ARG) nn
 
 test:
 	oracle/golden/testdata.sh
@@ -44,4 +43,4 @@ assets:
 
 clean:
 	$(MAKE) -C csrc clean
-	rm -rf csrc/nn/build out/csrc/nn out/csrc/luminite_record out/csrc/merge_lbc out/bin/luminite
+	rm -rf out/bin/luminite
