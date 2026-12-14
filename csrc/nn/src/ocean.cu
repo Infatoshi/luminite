@@ -1365,39 +1365,9 @@ static void* lum_encoder_create_weights(void* self) {
 static void lum_encoder_free_weights(void* weights) { free(weights); }
 static void lum_encoder_free_activations(void* activations) { free(activations); }
 
-// Override encoder vtable for known ocean environments. No-op for unknown envs.
+// Override encoder vtable for Luminite.
 static void create_custom_encoder(const std::string& env_name, Encoder* enc) {
-    if (env_name == "nmmo3") {
-        *enc = Encoder{
-            .forward = nmmo3_encoder_forward,
-            .backward = nmmo3_encoder_backward,
-            .init_weights = nmmo3_encoder_init_weights,
-            .reg_params = nmmo3_encoder_reg_params,
-            .reg_train = nmmo3_encoder_reg_train,
-            .reg_rollout = nmmo3_encoder_reg_rollout,
-            .create_weights = nmmo3_encoder_create_weights,
-            .free_weights = nmmo3_encoder_free_weights,
-            .free_activations = nmmo3_encoder_free_activations,
-            .in_dim = enc->in_dim, .out_dim = enc->out_dim,
-            .obs_stride = enc->obs_stride,
-            .activation_size = sizeof(NMMO3EncoderActivations),
-        };
-    } else if (env_name == "nsmbw") {
-        *enc = Encoder{
-            .forward = nsmbw_encoder_forward,
-            .backward = nsmbw_encoder_backward,
-            .init_weights = nsmbw_encoder_init_weights,
-            .reg_params = nsmbw_encoder_reg_params,
-            .reg_train = nsmbw_encoder_reg_train,
-            .reg_rollout = nsmbw_encoder_reg_rollout,
-            .create_weights = nsmbw_encoder_create_weights,
-            .free_weights = nsmbw_encoder_free_weights,
-            .free_activations = nsmbw_encoder_free_activations,
-            .in_dim = enc->in_dim, .out_dim = enc->out_dim,
-            .obs_stride = enc->obs_stride,
-            .activation_size = sizeof(NSMBWEncoderActivations),
-        };
-    } else if (env_name == "luminite") {
+    if (env_name == "luminite") {
         *enc = Encoder{
             .forward = lum_encoder_forward,
             .backward = lum_encoder_backward,
