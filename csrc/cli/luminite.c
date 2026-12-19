@@ -12,6 +12,7 @@
 #endif
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -72,13 +73,78 @@ static const char HELP_TEXT[] =
     "  play    [--scenario PATH] [--seed N]\n"
     "          Launch interactive playable C client (out/csrc/luminite_viewer).\n"
     "  help    [command]\n"
-    "          Show this summary or detailed help for a subcommand.\n"
-    "\n"
-    "Configs (configs/*.cfg or configs/*.yaml):\n"
-    "  configs/prog_t0.cfg        159-world t=0 progression RL + Go-Explore\n"
-    "  configs/prog_t0_anvil.cfg  High-Anvil RL from calibrated BC soup\n"
-    "  configs/boss_eoc.cfg       Eye of Cthulhu zero-cheat combat RL\n"
-    "  configs/boss_gauntlet.cfg  4-boss generalist combat RL gauntlet\n";
+    "          Show this summary or detailed help for a subcommand.\n";
+
+static int cmp_cfg_name(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static void read_cfg_description(const char *path, char *out, size_t out_sz) {
+    out[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char line[512];
+    int in_meta = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char *s = line;
+        while (*s && isspace((unsigned char)*s)) s++;
+        if (*s == '#' || *s == ';' || *s == '\0') continue;
+        if (*s == '[') {
+            in_meta = (strncmp(s, "[meta]", 6) == 0);
+            continue;
+        }
+        if (!in_meta) continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *ke = eq;
+        while (ke > s && isspace((unsigned char)ke[-1])) *--ke = '\0';
+        if (strcmp(s, "description") != 0) continue;
+        char *v = eq + 1;
+        while (*v && isspace((unsigned char)*v)) v++;
+        char *ve = v + strlen(v);
+        while (ve > v && isspace((unsigned char)ve[-1])) *--ve = '\0';
+        snprintf(out, out_sz, "%s", v);
+        break;
+    }
+    fclose(f);
+}
+
+static void print_help(FILE *fp) {
+    fputs(HELP_TEXT, fp);
+    char cfg_dir[PATH_MAX + 16];
+    snprintf(cfg_dir, sizeof(cfg_dir), "%s/configs", g_repo_root[0] ? g_repo_root : ".");
+    DIR *d = opendir(cfg_dir);
+    if (!d) return;
+    char *names[64];
+    int n = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL && n < 64) {
+        size_t len = strlen(de->d_name);
+        if (len <= 4 || strcmp(de->d_name + len - 4, ".cfg") != 0) continue;
+        if (strcmp(de->d_name, "default.cfg") == 0) continue;
+        names[n] = strdup(de->d_name);
+        if (names[n]) n++;
+    }
+    closedir(d);
+    if (n > 0) {
+        qsort(names, (size_t)n, sizeof(names[0]), cmp_cfg_name);
+        fputs("\nConfigs (configs/*.cfg):\n", fp);
+        for (int i = 0; i < n; i++) {
+            char full[PATH_MAX + 300], desc[256];
+            snprintf(full, sizeof(full), "%s/%s", cfg_dir, names[i]);
+            read_cfg_description(full, desc, sizeof(desc));
+            char label[300];
+            snprintf(label, sizeof(label), "configs/%s", names[i]);
+            if (desc[0]) {
+                fprintf(fp, "  %-26s %s\n", label, desc);
+            } else {
+                fprintf(fp, "  %s\n", label);
+            }
+            free(names[i]);
+        }
+    }
+}
 
 static int print_subcommand_help(const char *topic) {
     if (strcmp(topic, "setup") == 0) {
@@ -200,7 +266,7 @@ static int print_subcommand_help(const char *topic) {
               stdout);
         return 0;
     }
-    fputs(HELP_TEXT, stdout);
+    print_help(stdout);
     return 0;
 }
 
@@ -2102,14 +2168,14 @@ int main(int argc, char **argv) {
     init_repo_root(argc > 0 ? argv[0] : NULL);
 
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        fputs(HELP_TEXT, stdout);
+        print_help(stdout);
         return 0;
     }
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "help") == 0) {
         if (argc > 2) return print_subcommand_help(argv[2]);
-        fputs(HELP_TEXT, stdout);
+        print_help(stdout);
         return 0;
     }
     if (strcmp(cmd, "setup") == 0) return cmd_setup(argc - 2, argv + 2);
@@ -2122,6 +2188,6 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "play") == 0) return cmd_play(argc - 2, argv + 2);
 
     fprintf(stderr, "Error: unknown command '%s'\n\n", cmd);
-    fputs(HELP_TEXT, stderr);
+    print_help(stderr);
     return 2;
 }

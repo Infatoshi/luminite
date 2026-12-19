@@ -79,8 +79,8 @@ Env* my_vec_init(int* num_envs_out, int* buffer_env_starts, int* buffer_env_coun
     int spin_us      = (int)luminite_kw(env_kwargs, "spin_us", 0);
     int lock_slot0   = (int)luminite_kw(env_kwargs, "lock_slot0", 0);
     uint64_t seed    = (uint64_t)luminite_kw(env_kwargs, "seed", 42);
-    const char* tick_env = luminite_kw_str(env_kwargs, "tick_env", LUM_TICK_ENV);
-    const char* scenario = luminite_kw_str(env_kwargs, "scenario", LUM_SCENARIO);
+    const char* tick_env = luminite_kw_str(env_kwargs, "tick_env", "");
+    const char* scenario = luminite_kw_str(env_kwargs, "scenario", "");
     /* 1 = in-process libluminite_env.so (default), 0 = forked tick_env */
     int sim_backend  = (int)luminite_kw(env_kwargs, "sim_backend", 1);
     /* backend 1 threads per group incl. the buffer thread, 0 = min(agents_per_buffer, 64) */

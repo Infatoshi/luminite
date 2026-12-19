@@ -1,31 +1,120 @@
-/* ocean/luminite/luminite.c - Standalone C benchmark, parity dumper, and BC
- * trajectory recorder for ocean/luminite/luminite.h.
+/* csrc/nn/env/luminite.c - Standalone C benchmark, parity dumper, and BC
+ * trajectory recorder for csrc/nn/env/luminite.h.
  *
  * Build:
- *   ./build.sh luminite --fast
+ *   make -j$(nproc) nn
  *
  * Usage:
- *   ./luminite --bench --envs 128 --buffers 2 --steps 300 [--client 0] [--spin-us 0]
- *   ./luminite --parity-dump OUT.bin --envs 16 --steps 100 [--seed 7]
- *   ./luminite --record OUT.lbc --envs 64 --episodes 128 [--max-steps 400]
+ *   out/csrc/luminite_record --bench --envs 128 --buffers 2 --steps 300 [--client 0]
+ *   out/csrc/luminite_record --parity-dump OUT.bin --envs 16 --steps 100 [--seed 7]
+ *   out/csrc/luminite_record --record OUT.lbc --envs 64 --episodes 128 [--max-steps 400]
  */
 #include "luminite.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <pthread.h>
 
-/* Simulator backend for every pool this driver creates (--sim-backend,
- * --threads, --passthrough). */
-static int g_backend = 1;
-static int g_threads = 0;
-static int g_passthrough = 0;
-static int g_eval_mode = 0;
-static int g_liquid_radius = 0;
-static int g_skip_dust = 0;
-static int g_skip_dirty = 0;
-static int g_env_mode = 0;
-static const char* g_scenarios_file = NULL;
-/* --skip-light, --recycle-path, --recycle-min-stage, --recycle-max-eps, --trace-path */
-static LumExtraCfg g_xc = {0, "", 2, 256, 8, "", 50, 100, 0, 0, "", 0.0f, 0, 0};
+typedef struct {
+    int n_envs;
+    int n_steps;
+    int buffers;
+    int client;
+    int spin_us;
+    int tile_updates;
+    int arena;
+    int max_steps;
+    int n_eps;
+    uint64_t seed;
+    int backend;
+    int threads;
+    int passthrough;
+    int eval_mode;
+    int liquid_radius;
+    int skip_dust;
+    int skip_dirty;
+    int env_mode;
+    const char* scenarios_file;
+    char tick_env[1024];
+    char scenario[1024];
+    LumExtraCfg xc;
+} LumRunCfg;
+
+static void cfg_read_env_defaults(LumRunCfg* c, const char* cfg_path) {
+    FILE* f = fopen(cfg_path, "r");
+    if (!f) return;
+    char line[1024];
+    int in_env = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char* s = line;
+        while (*s && isspace((unsigned char)*s)) s++;
+        if (*s == '#' || *s == ';' || *s == '\0') continue;
+        if (*s == '[') {
+            in_env = (strncmp(s, "[env]", 5) == 0);
+            continue;
+        }
+        if (!in_env) continue;
+        char* eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char* k = s;
+        char* ke = eq;
+        while (ke > k && isspace((unsigned char)ke[-1])) *--ke = '\0';
+        char* v = eq + 1;
+        while (*v && isspace((unsigned char)*v)) v++;
+        char* ve = v + strlen(v);
+        while (ve > v && isspace((unsigned char)ve[-1])) *--ve = '\0';
+        if (strcmp(k, "tick_env") == 0 && !c->tick_env[0]) {
+            snprintf(c->tick_env, sizeof(c->tick_env), "%s", v);
+        } else if (strcmp(k, "scenario") == 0 && !c->scenario[0]) {
+            snprintf(c->scenario, sizeof(c->scenario), "%s", v);
+        }
+    }
+    fclose(f);
+}
+
+static LumRunCfg lum_run_cfg_defaults(void) {
+    LumRunCfg c = {
+        .n_envs = 64,
+        .n_steps = 300,
+        .buffers = 2,
+        .client = 0,
+        .spin_us = 0,
+        .tile_updates = 0,
+        .arena = 1,
+        .max_steps = 1000,
+        .n_eps = 128,
+        .seed = 7,
+        .backend = 1,
+        .threads = 0,
+        .passthrough = 0,
+        .eval_mode = 0,
+        .liquid_radius = 0,
+        .skip_dust = 0,
+        .skip_dirty = 0,
+        .env_mode = 0,
+        .scenarios_file = NULL,
+        .tick_env = "",
+        .scenario = "",
+        .xc = {
+            .skip_light = 0,
+            .recycle_path = "",
+            .recycle_min_stage = 2,
+            .recycle_max_eps = 256,
+            .recycle_flush_every = 8,
+            .trace_path = "",
+            .boss_type = TR_BOSS_KING_SLIME,
+            .boss_hp_pct = 100,
+            .zero_obs = 0,
+            .stall_steps = 0,
+            .dagger_path = "",
+            .dagger_beta = 0.0f,
+            .dagger_max_eps = 0,
+            .dagger_wood_target = 0,
+        },
+    };
+    cfg_read_env_defaults(&c, "configs/default.cfg");
+    return c;
+}
 
 static long proc_kb(const char* path, const char* key) {
     FILE* f = fopen(path, "r");
@@ -96,8 +185,8 @@ static void* bench_worker(void* arg) {
  * monster, aim one of the 8 directions at it, swing when in reach, jump when
  * blocked or the target is above, with epsilon-random exploration. */
 static void heuristic_action(const float* o, uint64_t* rng, int t, int* wander, int* a) {
-    float dx = o[376] * 1600.0f, dy = o[377] * 1600.0f;
-    int has = o[378] > 0.5f;
+    float dx = o[LUM_OBS_NEAR_DX] * 1600.0f, dy = o[LUM_OBS_NEAR_DY] * 1600.0f;
+    int has = o[LUM_OBS_NEAR_HAS] > 0.5f;
     float reach = o[LUM_PLAYER_OFF + 8];
     float vx = o[LUM_PLAYER_OFF + 0];
     if (has) {
@@ -130,18 +219,21 @@ typedef struct {
 } LbcHeader;
 typedef char lbc_assert_hdr[sizeof(LbcHeader) == 64 ? 1 : -1];
 
-static int run_record(const char* out_path, int n_envs, int n_eps, int max_steps,
-                      int client, uint64_t seed, const char* tick_env, const char* scen) {
-    LumPool* p = lum_pool_create(n_envs, 2, 4, max_steps, client, 0, 1, 0, 0, tick_env, scen, seed,
-                                 g_backend, g_threads, g_passthrough, g_scenarios_file, g_eval_mode, 0,
-                                 g_liquid_radius, g_skip_dust, g_skip_dirty, 0,
+static int run_record(const char* out_path, const LumRunCfg* cfg) {
+    LumPool* p = lum_pool_create(cfg->n_envs, 2, 4, cfg->max_steps, cfg->client, 0, 1, 0, 0,
+                                 cfg->tick_env, cfg->scenario, cfg->seed,
+                                 cfg->backend, cfg->threads, cfg->passthrough,
+                                 cfg->scenarios_file, cfg->eval_mode, 0,
+                                 cfg->liquid_radius, cfg->skip_dust, cfg->skip_dirty, 0,
                                  0.0f, 0.65f, 256, 2048, NULL);
     if (!p) return 1;
+    int n_envs = cfg->n_envs;
+    int n_eps = cfg->n_eps;
     float* obs = (float*)calloc((size_t)n_envs * LUM_OBS_SIZE, sizeof(float));
     int* acts = (int*)calloc((size_t)n_envs * LUM_NUM_ATNS, sizeof(int));
     lum_pool_reset_all(p, obs);
 
-    size_t cap = (size_t)max_steps + 8;
+    size_t cap = (size_t)cfg->max_steps + 8;
     float** ep_obs = (float**)calloc((size_t)n_envs, sizeof(float*));
     uint8_t** ep_act = (uint8_t**)calloc((size_t)n_envs, sizeof(uint8_t*));
     int* ep_len = (int*)calloc((size_t)n_envs, sizeof(int));
@@ -157,7 +249,6 @@ static int run_record(const char* out_path, int n_envs, int n_eps, int max_steps
     FILE* f = fopen(tmp_path, "wb");
     if (!f) { perror("fopen"); return 1; }
     int64_t* offs = (int64_t*)calloc((size_t)n_eps + 1, sizeof(int64_t));
-    /* Body is written as obs blob then act blob; stage acts in memory. */
     size_t act_cap = (size_t)n_eps * cap * LUM_NUM_ATNS;
     uint8_t* all_act = (uint8_t*)malloc(act_cap);
     LbcHeader hdr;
@@ -165,7 +256,7 @@ static int run_record(const char* out_path, int n_envs, int n_eps, int max_steps
     fwrite(&hdr, sizeof(hdr), 1, f);
     fwrite(offs, sizeof(int64_t), (size_t)n_eps + 1, f);
 
-    uint64_t rng = seed * 7919 + 1;
+    uint64_t rng = cfg->seed * 7919 + 1;
     int done_eps = 0;
     int64_t frames = 0;
     int t = 0;
@@ -227,16 +318,18 @@ static int cmp_u64(const void* a, const void* b) {
     return (x > y) - (x < y);
 }
 
-static int run_parity_dump(const char* out_path, int n_envs, int n_steps, int buffers, uint64_t seed,
-                           int client, int tile_updates, int arena, int max_steps,
-                           const char* tick_env, const char* scen) {
-    LumPool* p = lum_pool_create(n_envs, buffers, 4, max_steps, client, tile_updates, arena, 0, 1,
-                                 tick_env, scen, seed, g_backend, g_threads, g_passthrough,
-                                 g_scenarios_file, g_eval_mode, 0,
-                                 g_liquid_radius, g_skip_dust, g_skip_dirty, 0,
+static int run_parity_dump(const char* out_path, const LumRunCfg* cfg) {
+    LumPool* p = lum_pool_create(cfg->n_envs, cfg->buffers, 4, cfg->max_steps, cfg->client,
+                                 cfg->tile_updates, cfg->arena, 0, 1,
+                                 cfg->tick_env, cfg->scenario, cfg->seed,
+                                 cfg->backend, cfg->threads, cfg->passthrough,
+                                 cfg->scenarios_file, cfg->eval_mode, 0,
+                                 cfg->liquid_radius, cfg->skip_dust, cfg->skip_dirty, 0,
                                  0.0f, 0.65f, 256, 2048, NULL);
     if (!p) return 1;
     p->r_cell = 0.0f;
+    int n_envs = cfg->n_envs;
+    int n_steps = cfg->n_steps;
     float* obs = (float*)calloc((size_t)n_envs * LUM_OBS_SIZE, sizeof(float));
     float* rew = (float*)calloc((size_t)n_envs, sizeof(float));
     float* term = (float*)calloc((size_t)n_envs, sizeof(float));
@@ -247,12 +340,8 @@ static int run_parity_dump(const char* out_path, int n_envs, int n_steps, int bu
     int32_t hdr[4] = {n_envs, n_steps, LUM_OBS_SIZE, LUM_NUM_ATNS};
     fwrite(hdr, sizeof(int32_t), 4, f);
     fwrite(obs, sizeof(float), (size_t)n_envs * LUM_OBS_SIZE, f);
-    /* One action stream per env that advances only on steps the env plays
-     * (a pass-through step ignores its action and repeats the last one), so
-     * a pass-through run and an immediate-reset run feed every episode the
-     * same actions and can be aligned step for step. */
     uint64_t* rng = (uint64_t*)calloc((size_t)n_envs, sizeof(uint64_t));
-    for (int i = 0; i < n_envs; i++) rng[i] = seed * 0x9E3779B97F4A7C15ull + (uint64_t)i * 0xD1B54A32D192ED03ull + 1;
+    for (int i = 0; i < n_envs; i++) rng[i] = cfg->seed * 0x9E3779B97F4A7C15ull + (uint64_t)i * 0xD1B54A32D192ED03ull + 1;
     for (int s = 0; s < n_steps; s++) {
         for (int i = 0; i < n_envs; i++) {
             if (p->pending[i]) continue;
@@ -281,80 +370,73 @@ static int run_parity_dump(const char* out_path, int n_envs, int n_steps, int bu
 }
 
 int main(int argc, char** argv) {
-    int n_envs = 64, n_steps = 300, buffers = 2, client = 0, spin_us = 0;
-    int tile_updates = 0, arena = 1, max_steps = 1000, n_eps = 128;
-    uint64_t seed = 7;
+    LumRunCfg cfg = lum_run_cfg_defaults();
     const char* parity_out = NULL;
     const char* record_out = NULL;
-    const char* tick_env = LUM_TICK_ENV;
-    const char* scen = LUM_SCENARIO;
     int bench = 0;
     for (int i = 1; i < argc; i++) {
         const char* k = argv[i];
         const char* v = (i + 1 < argc) ? argv[i + 1] : NULL;
         if (strcmp(k, "--bench") == 0) { bench = 1; continue; }
         if (!v) break;
-        if (strcmp(k, "--envs") == 0) n_envs = atoi(v);
-        else if (strcmp(k, "--steps") == 0) n_steps = atoi(v);
-        else if (strcmp(k, "--buffers") == 0) buffers = atoi(v);
-        else if (strcmp(k, "--client") == 0) client = atoi(v);
-        else if (strcmp(k, "--spin-us") == 0) spin_us = atoi(v);
-        else if (strcmp(k, "--tile-updates") == 0) tile_updates = atoi(v);
-        else if (strcmp(k, "--arena") == 0) arena = atoi(v);
-        else if (strcmp(k, "--max-steps") == 0) max_steps = atoi(v);
-        else if (strcmp(k, "--episodes") == 0) n_eps = atoi(v);
-        else if (strcmp(k, "--seed") == 0) seed = (uint64_t)atoll(v);
+        if (strcmp(k, "--envs") == 0) cfg.n_envs = atoi(v);
+        else if (strcmp(k, "--steps") == 0) cfg.n_steps = atoi(v);
+        else if (strcmp(k, "--buffers") == 0) cfg.buffers = atoi(v);
+        else if (strcmp(k, "--client") == 0) cfg.client = atoi(v);
+        else if (strcmp(k, "--spin-us") == 0) cfg.spin_us = atoi(v);
+        else if (strcmp(k, "--tile-updates") == 0) cfg.tile_updates = atoi(v);
+        else if (strcmp(k, "--arena") == 0) cfg.arena = atoi(v);
+        else if (strcmp(k, "--max-steps") == 0) cfg.max_steps = atoi(v);
+        else if (strcmp(k, "--episodes") == 0) cfg.n_eps = atoi(v);
+        else if (strcmp(k, "--seed") == 0) cfg.seed = (uint64_t)atoll(v);
         else if (strcmp(k, "--parity-dump") == 0) parity_out = v;
         else if (strcmp(k, "--record") == 0) record_out = v;
-        else if (strcmp(k, "--tick-env") == 0) tick_env = v;
-        else if (strcmp(k, "--scenario") == 0) scen = v;
-        else if (strcmp(k, "--sim-backend") == 0) g_backend = atoi(v);
-        else if (strcmp(k, "--threads") == 0) g_threads = atoi(v);
-        else if (strcmp(k, "--passthrough") == 0) g_passthrough = atoi(v);
-        else if (strcmp(k, "--scenarios-file") == 0) g_scenarios_file = v;
-        else if (strcmp(k, "--eval-mode") == 0) g_eval_mode = atoi(v);
-        else if (strcmp(k, "--liquid-radius") == 0) g_liquid_radius = atoi(v);
-        else if (strcmp(k, "--skip-dust") == 0) g_skip_dust = atoi(v);
-        else if (strcmp(k, "--skip-dirty") == 0) g_skip_dirty = atoi(v);
-        else if (strcmp(k, "--env-mode") == 0) g_env_mode = atoi(v);
-        else if (strcmp(k, "--skip-light") == 0) g_xc.skip_light = atoi(v);
-        else if (strcmp(k, "--recycle-path") == 0) g_xc.recycle_path = v;
-        else if (strcmp(k, "--recycle-min-stage") == 0) g_xc.recycle_min_stage = atoi(v);
-        else if (strcmp(k, "--recycle-max-eps") == 0) g_xc.recycle_max_eps = atoi(v);
-        else if (strcmp(k, "--recycle-flush-every") == 0) g_xc.recycle_flush_every = atoi(v);
-        else if (strcmp(k, "--trace-path") == 0) g_xc.trace_path = v;
-        else if (strcmp(k, "--boss-type") == 0) g_xc.boss_type = atoi(v);
-        else if (strcmp(k, "--boss-hp-pct") == 0) g_xc.boss_hp_pct = atoi(v);
-        else if (strcmp(k, "--stall-steps") == 0) g_xc.stall_steps = atoi(v);
+        else if (strcmp(k, "--tick-env") == 0) snprintf(cfg.tick_env, sizeof(cfg.tick_env), "%s", v);
+        else if (strcmp(k, "--scenario") == 0) snprintf(cfg.scenario, sizeof(cfg.scenario), "%s", v);
+        else if (strcmp(k, "--sim-backend") == 0) cfg.backend = atoi(v);
+        else if (strcmp(k, "--threads") == 0) cfg.threads = atoi(v);
+        else if (strcmp(k, "--passthrough") == 0) cfg.passthrough = atoi(v);
+        else if (strcmp(k, "--scenarios-file") == 0) cfg.scenarios_file = v;
+        else if (strcmp(k, "--eval-mode") == 0) cfg.eval_mode = atoi(v);
+        else if (strcmp(k, "--liquid-radius") == 0) cfg.liquid_radius = atoi(v);
+        else if (strcmp(k, "--skip-dust") == 0) cfg.skip_dust = atoi(v);
+        else if (strcmp(k, "--skip-dirty") == 0) cfg.skip_dirty = atoi(v);
+        else if (strcmp(k, "--env-mode") == 0) cfg.env_mode = atoi(v);
+        else if (strcmp(k, "--skip-light") == 0) cfg.xc.skip_light = atoi(v);
+        else if (strcmp(k, "--recycle-path") == 0) cfg.xc.recycle_path = v;
+        else if (strcmp(k, "--recycle-min-stage") == 0) cfg.xc.recycle_min_stage = atoi(v);
+        else if (strcmp(k, "--recycle-max-eps") == 0) cfg.xc.recycle_max_eps = atoi(v);
+        else if (strcmp(k, "--recycle-flush-every") == 0) cfg.xc.recycle_flush_every = atoi(v);
+        else if (strcmp(k, "--trace-path") == 0) cfg.xc.trace_path = v;
+        else if (strcmp(k, "--boss-type") == 0) cfg.xc.boss_type = atoi(v);
+        else if (strcmp(k, "--boss-hp-pct") == 0) cfg.xc.boss_hp_pct = atoi(v);
+        else if (strcmp(k, "--stall-steps") == 0) cfg.xc.stall_steps = atoi(v);
         else { fprintf(stderr, "unknown argument %s\n", k); return 2; }
         i++;
     }
-    if (parity_out) {
-        if (buffers < 1) buffers = 1;
-        if (buffers > LUM_MAX_GROUPS) buffers = LUM_MAX_GROUPS;
-        if (buffers > n_envs) buffers = n_envs;
-        return run_parity_dump(parity_out, n_envs, n_steps, buffers, seed, client, tile_updates, arena,
-                               max_steps, tick_env, scen);
-    }
-    if (record_out) {
-        return run_record(record_out, n_envs, n_eps, max_steps, client, seed, tick_env, scen);
-    }
+    if (cfg.buffers < 1) cfg.buffers = 1;
+    if (cfg.buffers > LUM_MAX_GROUPS) cfg.buffers = LUM_MAX_GROUPS;
+    if (cfg.buffers > cfg.n_envs) cfg.buffers = cfg.n_envs;
+
+    if (parity_out) return run_parity_dump(parity_out, &cfg);
+    if (record_out) return run_record(record_out, &cfg);
     if (!bench) {
-        fprintf(stderr, "usage: luminite --bench | --parity-dump OUT | --record OUT.lbc [options]\n");
+        fprintf(stderr, "usage: luminite_record --bench | --parity-dump OUT | --record OUT.lbc [options]\n");
         return 2;
     }
-    if (buffers < 1) buffers = 1;
-    if (buffers > LUM_MAX_GROUPS) buffers = LUM_MAX_GROUPS;
-    if (buffers > n_envs) buffers = n_envs;
 
     uint64_t t_boot0 = lum_now_ns();
-    int critic_obs = (g_env_mode == 1 || g_env_mode == 2) ? LUM_PROG_CRITIC_OBS_SIZE : 0;
-    LumPool* p = lum_pool_create(n_envs, buffers, 4, max_steps, client, tile_updates, arena,
-                                 spin_us, 0, tick_env, scen, seed, g_backend, g_threads, g_passthrough,
-                                 g_scenarios_file, g_eval_mode, critic_obs,
-                                 g_liquid_radius, g_skip_dust, g_skip_dirty, g_env_mode,
-                                 0.0f, 0.65f, 256, 2048, &g_xc);
+    int critic_obs = (cfg.env_mode == 1 || cfg.env_mode == 2) ? LUM_PROG_CRITIC_OBS_SIZE : 0;
+    LumPool* p = lum_pool_create(cfg.n_envs, cfg.buffers, 4, cfg.max_steps, cfg.client,
+                                 cfg.tile_updates, cfg.arena, cfg.spin_us, 0,
+                                 cfg.tick_env, cfg.scenario, cfg.seed,
+                                 cfg.backend, cfg.threads, cfg.passthrough,
+                                 cfg.scenarios_file, cfg.eval_mode, critic_obs,
+                                 cfg.liquid_radius, cfg.skip_dust, cfg.skip_dirty, cfg.env_mode,
+                                 0.0f, 0.65f, 256, 2048, &cfg.xc);
     if (!p) return 1;
+    int n_envs = cfg.n_envs;
+    int buffers = cfg.buffers;
     int obs_size = p->actor_obs_size + p->critic_obs_size;
     Luminite* envs = (Luminite*)calloc((size_t)n_envs, sizeof(Luminite));
     float* obs = (float*)calloc((size_t)n_envs * (size_t)obs_size, sizeof(float));
@@ -369,20 +451,20 @@ int main(int argc, char** argv) {
     bench_worker(&w);
     p->t_kick_ns = p->t_wait_ns = p->t_rew_ns = p->t_feat_ns = p->t_batch_ns = 0;
     p->total_steps = p->n_batches = p->total_episodes = 0;
-    p->wait_samples_cap = (uint64_t)buffers * (uint64_t)n_steps;
+    p->wait_samples_cap = (uint64_t)buffers * (uint64_t)cfg.n_steps;
     p->wait_samples = (uint64_t*)calloc((size_t)p->wait_samples_cap, sizeof(uint64_t));
     p->wait_samples_idx = 0;
 
     uint64_t t0 = lum_now_ns();
     if (buffers == 1) {
-        BenchWorkerArg a = {p, envs, 0, n_envs, n_steps, acts, obs, rewards, terminals, 12345};
+        BenchWorkerArg a = {p, envs, 0, n_envs, cfg.n_steps, acts, obs, rewards, terminals, 12345};
         bench_worker(&a);
     } else {
         BenchWorkerArg args[LUM_MAX_GROUPS];
         pthread_t th[LUM_MAX_GROUPS];
         for (int b = 0; b < buffers; b++) {
             args[b] = (BenchWorkerArg){
-                p, envs, p->group_start[b], p->group_start[b + 1], n_steps,
+                p, envs, p->group_start[b], p->group_start[b + 1], cfg.n_steps,
                 acts, obs, rewards, terminals, 12345ull + (uint64_t)b * 67890ull
             };
             pthread_create(&th[b], NULL, bench_worker, &args[b]);
@@ -404,8 +486,6 @@ int main(int argc, char** argv) {
     double inv_b = p->n_batches ? (1e-3 / (double)p->n_batches) : 0.0;
     long pss_kb = 0, rss_kb = 0;
     int nproc = mem_kb(p->sim_backend ? -1 : p->pid, &pss_kb, &rss_kb);
-    /* Backend 1 reset receipts: resets, swaps of a staged spare, in-place
-     * resets on the step path, and step-path reset time. */
     tr_mt_stats_t ms;
     memset(&ms, 0, sizeof(ms));
     if (p->mt) tr_mt_get_stats(p->mt, &ms);
@@ -416,7 +496,7 @@ int main(int argc, char** argv) {
            "feat_us=%.1f pss_mb=%.0f rss_mb=%.0f procs=%d resets=%llu swap_resets=%llu sync_resets=%llu "
            "reset_mean_us=%.1f reset_max_us=%.1f stage_mean_ms=%.2f job_us=%.1f env_us=%.1f "
            "env_max_us=%.1f thread_util=%.3f\n",
-           p->sim_backend, p->passthrough, n_envs, buffers, client, ms.threads_per_group, spin_us, boot_s,
+           p->sim_backend, p->passthrough, n_envs, buffers, cfg.client, ms.threads_per_group, cfg.spin_us, boot_s,
            wall_s, (unsigned long long)p->total_steps, (unsigned long long)p->total_episodes,
            sps, sps * 4.0, (unsigned long long)p->hung,
            (double)p->t_batch_ns * inv_b, (double)p->t_kick_ns * inv_b,
@@ -427,8 +507,6 @@ int main(int argc, char** argv) {
            (unsigned long long)ms.sync_resets,
            ms.resets ? (double)ms.reset_ns / (double)ms.resets * 1e-3 : 0.0, (double)ms.reset_max_ns * 1e-3,
            ms.swap_resets ? (double)ms.stage_ns / (double)ms.swap_resets * 1e-6 : 0.0,
-           /* job: group step wall; env: one env step; env_max: the job's slowest env;
-            * thread_util: env time / (job wall x threads per group). */
            ms.jobs ? (double)ms.job_ns / (double)ms.jobs * 1e-3 : 0.0,
            ms.steps ? (double)ms.env_ns / (double)ms.steps * 1e-3 : 0.0,
            ms.jobs ? (double)ms.env_max_ns / (double)ms.jobs * 1e-3 : 0.0,

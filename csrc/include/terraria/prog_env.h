@@ -109,6 +109,9 @@ enum {
     TR_PROG_NEAR_KINDS = 5
 };
 
+/* Per-head action sizes: {move, vert, use, aim, hotbar, craft}. */
+#define TR_PROG_ACT_DIMS {3, 3, 3, 16, 10, 13}
+
 /* Tile grid codes written by tr_prog_observe_actor into obs[0..314]. */
 #define TR_PROG_TILE_AIR      0.00f
 #define TR_PROG_TILE_FOLIAGE  0.08f

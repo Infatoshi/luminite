@@ -1,45 +1,17 @@
-/* ocean/luminite/luminite.h - Native C PufferLib 6.0 environment for Luminite
- * (the from-scratch C port of Terraria 1.4.4.9) over hellstone's tick.
+/* csrc/nn/env/luminite.h - Native C/CUDA environment bridge for Luminite
+ * (Terraria 1.4.4.9 exact C11 simulation).
  *
- * Two simulator backends with one env layout (tick_env protocol v2 arrays):
- *   sim_backend = 1 (default): libluminite_env.so (hellstone mt_env.h) in
- *     process. Every env is a relocated MAP_PRIVATE clone of one memfd world
+ * Two simulator backends share one env layout:
+ *   sim_backend = 1 (default): libluminite_env.so (csrc/include/terraria/mt_env.h)
+ *     in-process. Every env is a relocated MAP_PRIVATE clone of one memfd world
  *     image, stepped by a persistent per-group thread pool; resets swap in a
- *     pre-staged spare world. passthrough_reset = 0 (default) auto-resets in
- *     the done step itself (no pass-through step, below); 1 keeps tick_env's
- *     pass-through semantics bit for bit (parity tests).
- *   sim_backend = 0: spawns out/csrc/tick_env (fork + execv), maps its
- *     protocol v2 futex shared-memory file.
- * Either way whole env groups are stepped (one group per PufferLib buffer, so
- * the two halves stay one step in flight). Zero Python, numpy, or ctypes in
- * the rollout loop.
- *
- *   - Legal multi-discrete action space {move 3, jump 2, use 2, aim 8, item 5}:
- *     aim is one of the 8 fixed directions (no aim=8 nearest-monster cheat),
- *     item selects any of the 5 hotbar slots unless lock_slot0 = 1.
- *   - 399-float observation: 15x21 tile grid, 11 player scalars, 53 NPC / item /
- *     time / inventory / nearest-hostile scalars (all exact tick_env floats),
- *     plus a 20-float previous-action one-hot (zero on episode start).
- *   - Bit-exact stardust/train/rewards.py::hunt_v5 (float32, same operation
- *     order, no FMA contraction) plus default-off shaping: r_gel, r_coins, and
- *     persistent per-pool 1/sqrt(n) cell novelty r_cell.
- *   - Pass-through reset (sim_backend 0, or 1 with passthrough_reset = 1):
- *     the step after a done answers with the next episode's first
- *     observation and ignores that step's action. That pass-through step gets
- *     reward 0 and terminal 1 (the RNN resets on the new episode's first
- *     observation and V(terminal obs) regresses to 0).
- *   - Immediate reset (sim_backend 1, passthrough_reset = 0): the done step
- *     returns the terminal step's reward and terminal 1 together with the
- *     next episode's first observation (prev-action one-hot zero); episode
- *     stats, prev_info and the cell-visit bitset restart from that episode's
- *     first info. Per-env episode seeds come from the same stream in the
- *     same order as the pass-through path.
- *   - Microsecond phase timers (kick, wait, reward, featurize, batch) and an
- *     atexit / destructor / SIGTERM reaper that kills the whole tick_env
- *     process group.
+ *     pre-staged spare world. passthrough_reset = 0 (default) auto-resets on
+ *     the done step; 1 keeps tick_env's pass-through semantics for parity tests.
+ *   sim_backend = 0: spawns tick_env (fork + execv) over futex shared memory.
+ * Zero Python, numpy, or ctypes in the rollout loop.
  */
-#ifndef PUFFER_OCEAN_LUMINITE_H
-#define PUFFER_OCEAN_LUMINITE_H
+#ifndef LUMINITE_NN_ENV_H
+#define LUMINITE_NN_ENV_H
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -68,15 +40,13 @@
 #include "terraria/mt_env.h"
 #include "goexplore_archive.h"
 
-/* Online DAgger collector (dagger_path): hellstone's scripted progression
- * teacher (hellstone/tests/prog_teacher.h, -I from build.sh) labels the
- * states the student visits. Its prog_env.h chain uses C11 _Static_assert,
- * which nvcc compiles as C++ here. tr_prog_aim_offset is hidden inside
- * libluminite_env.so, so prog_aim.c carries a copy of the aim table. */
+/* Online DAgger collector (dagger_path): scripted progression teacher
+ * (csrc/tests/prog_teacher.h) labels states visited by the student. */
 #if defined(__cplusplus) && !defined(_Static_assert)
 #define _Static_assert static_assert
 #define LUM_UNDEF_STATIC_ASSERT 1
 #endif
+#include "terraria/boss_env.h"
 #include "prog_teacher.h"
 #ifdef LUM_UNDEF_STATIC_ASSERT
 #undef _Static_assert
@@ -84,39 +54,13 @@
 #endif
 
 #ifndef TR_MT_HAS_STALL
-#error "libhellstone_env mt_env.h predates TR_MT_HAS_STALL (stall_steps): rebuild luminite"
+#error "libluminite_env mt_env.h predates TR_MT_HAS_STALL: rebuild csrc"
 #endif
 #ifndef TR_MT_HAS_SELF_HIST
-#error "libhellstone_env mt_env.h predates TR_MT_HAS_SELF_HIST (453-float env_mode 1 obs): rebuild luminite"
+#error "libluminite_env mt_env.h predates TR_MT_HAS_SELF_HIST: rebuild csrc"
 #endif
 #ifndef TR_MT_HAS_IRON_OBS
-#error "libhellstone_env mt_env.h predates TR_MT_HAS_IRON_OBS (458-float env_mode 1 obs): rebuild luminite"
-#endif
-
-#ifndef TR_PROG_OBS
-#define TR_PROG_OBS        TR_MT_PROG_OBS /* 458 */
-#define TR_PROG_CRITIC_OBS 32
-#define TR_PROG_ACT        6
-#define TR_PROG_M_WOOD_1        (1u << 0)
-#define TR_PROG_M_WOOD_10       (1u << 1)
-#define TR_PROG_M_CRAFT_BENCH   (1u << 2)
-#define TR_PROG_M_PLACE_BENCH   (1u << 3)
-#define TR_PROG_M_STONE_20      (1u << 4)
-#define TR_PROG_M_MINE_ORE      (1u << 5)
-#define TR_PROG_M_CRAFT_TORCH   (1u << 6)
-#define TR_PROG_M_CRAFT_FURNACE (1u << 7)
-#define TR_PROG_M_CRAFT_SWORD    (1u << 8)
-#define TR_PROG_M_KILL_HOSTILE   (1u << 9)
-#define TR_PROG_M_PLACE_FURNACE  (1u << 10)
-#define TR_PROG_M_METAL_BAR      (1u << 11)
-#define TR_PROG_M_CRAFT_ANVIL    (1u << 12)
-#define TR_PROG_M_PLACE_ANVIL    (1u << 13)
-#define TR_PROG_M_METAL_PICK     (1u << 14)
-#define TR_PROG_M_CRAFT_BOW      (1u << 15)
-#define TR_PROG_M_ARMOR_PIECE    (1u << 16)
-#define TR_PROG_M_LIFE_CRYSTAL   (1u << 17)
-#define TR_PROG_M_BOSS_SUMMON    (1u << 18)
-#define TR_PROG_M_KILL_BOSS      (1u << 19)
+#error "libluminite_env mt_env.h predates TR_MT_HAS_IRON_OBS: rebuild csrc"
 #endif
 
 #ifdef __cplusplus
@@ -164,37 +108,35 @@ typedef char lum_assert_hdr[sizeof(LumTeHeader) == 120 ? 1 : -1];
  * Policy-facing layout
  * ============================================================================ */
 
-#define LUM_OBS_SIZE    399
-#define LUM_GRID_OFF    0    /* [0..314]   tick obs[11..325] */
-#define LUM_PLAYER_OFF  315  /* [315..325] tick obs[0..10] */
-#define LUM_REST_OFF    326  /* [326..378] tick obs[326..378] */
-#define LUM_PREV_OFF    379  /* [379..398] previous-action one-hot */
-#define LUM_PREV_N      20
-#define LUM_NUM_ATNS    5
-#define LUM_MAX_ATNS    6
-#define LUM_ACT_N       20   /* 3 + 2 + 2 + 8 + 5 */
+#define LUM_OBS_SIZE     399
+#define LUM_GRID_OFF     0    /* [0..314]   tick obs[11..325] */
+#define LUM_PLAYER_OFF   315  /* [315..325] tick obs[0..10] */
+#define LUM_REST_OFF     326  /* [326..378] tick obs[326..378] */
+#define LUM_OBS_NEAR_DX  376  /* nearest hostile dx / 1600 */
+#define LUM_OBS_NEAR_DY  377  /* nearest hostile dy / 1600 */
+#define LUM_OBS_NEAR_HAS 378  /* 1.0 if a hostile is in range */
+#define LUM_PREV_OFF     379  /* [379..398] previous-action one-hot */
+#define LUM_PREV_N       20
+#define LUM_NUM_ATNS     5
+#define LUM_MAX_ATNS     6
+#define LUM_ACT_N        20   /* 3 + 2 + 2 + 8 + 5 */
 
 #define LUM_PROG_OBS_SIZE        TR_PROG_OBS        /* 458: env_mode 1 actor obs */
-#define LUM_BOSS_OBS_SIZE        TR_MT_BOSS_OBS     /* 415: env_mode 2 actor obs */
+#define LUM_BOSS_OBS_SIZE        TR_BOSS_OBS        /* 415: env_mode 2 actor obs */
 #define LUM_PROG_CRITIC_OBS_SIZE TR_PROG_CRITIC_OBS /* 32 */
 #define LUM_PROG_NUM_ATNS        TR_PROG_ACT        /* 6 */
 
 static const int LUM_ACT_SIZES[LUM_NUM_ATNS] = {3, 2, 2, 8, 5};
 static const int LUM_ACT_OFFS[LUM_NUM_ATNS] = {0, 3, 5, 7, 15};
-/* act[5]: none + 12 recipes (prog_env.h TR_PROG_CRAFT_*, armor 11, summon 12). */
-static const int LUM_PROG_ACT_SIZES[LUM_PROG_NUM_ATNS] = {3, 3, 3, 16, 10, 13};
+static const int LUM_PROG_ACT_SIZES[LUM_PROG_NUM_ATNS] = TR_PROG_ACT_DIMS;
 
-/* env_mode == 2 (TR_MT_MODE_BOSS): 415 actor + the same critic obs as progression,
- * 6 heads {move 3, vert 3, fire 2, manual aim 16, hotbar 4, utility 3 =
- * none / QuickHeal / QuickGrapple}. Needs libluminite_env.so with
- * TR_MT_HAS_BOSS (fails closed otherwise). */
-#define LUM_BOSS_NUM_ATNS 6
-static const int LUM_BOSS_ACT_SIZES[LUM_BOSS_NUM_ATNS] = {3, 3, 2, 16, 4, 3};
-#define LUM_BOSS_I_KILL     10 /* 1 on the step the boss dies */
-#define LUM_BOSS_I_HP_FRAC  11 /* boss life / life_max */
-#define LUM_BOSS_I_DMG      12 /* episode damage dealt to the boss */
-#define LUM_BOSS_I_GRAPPLE  19 /* episode QuickGrapple uses */
-#define LUM_BOSS_I_HEAL     20 /* episode QuickHeal uses */
+#define LUM_BOSS_NUM_ATNS  TR_BOSS_ACT
+static const int LUM_BOSS_ACT_SIZES[LUM_BOSS_NUM_ATNS] = TR_BOSS_ACT_DIMS;
+#define LUM_BOSS_I_KILL    TR_BOSS_I_KILL
+#define LUM_BOSS_I_HP_FRAC TR_BOSS_I_HP_FRAC
+#define LUM_BOSS_I_DMG     TR_BOSS_I_DMG
+#define LUM_BOSS_I_GRAPPLE TR_BOSS_I_GRAPPLE
+#define LUM_BOSS_I_HEAL    TR_BOSS_I_HEAL
 
 /* Milestone bits that count as tech progress for Go-Explore (a slime kill or a
  * crafted sword alone never opens a new frontier cell). */
@@ -203,13 +145,6 @@ static const int LUM_BOSS_ACT_SIZES[LUM_BOSS_NUM_ATNS] = {3, 3, 2, 16, 4, 3};
 #define LUM_NOV_BITS    (1 << 17)
 #define LUM_NOV_BYTES   (LUM_NOV_BITS / 8)
 #define LUM_MAX_GROUPS  64
-
-#ifndef LUM_TICK_ENV
-#define LUM_TICK_ENV "out/csrc/tick_env"
-#endif
-#ifndef LUM_SCENARIO
-#define LUM_SCENARIO "out/golden/golden/scen/base-v2/scenario"
-#endif
 
 /* ============================================================================
  * PufferLib Log / State / Env structs
@@ -1829,8 +1764,8 @@ static LumPool* lum_pool_create(int n_envs, int n_groups, int frame_skip, int ma
     p->timeout_ms = 60000;
     p->pid = -1;
     p->stdout_fd = -1;
-    snprintf(p->tick_env, sizeof(p->tick_env), "%s", tick_env && tick_env[0] ? tick_env : LUM_TICK_ENV);
-    snprintf(p->scenario, sizeof(p->scenario), "%s", scenario && scenario[0] ? scenario : LUM_SCENARIO);
+    snprintf(p->tick_env, sizeof(p->tick_env), "%s", tick_env ? tick_env : "");
+    snprintf(p->scenario, sizeof(p->scenario), "%s", scenario ? scenario : "");
     static int pool_seq = 0;
     snprintf(p->shm_path, sizeof(p->shm_path), "/dev/shm/puf6-lum-%d-%d", (int)getpid(),
              __atomic_fetch_add(&pool_seq, 1, __ATOMIC_RELAXED));

@@ -60,6 +60,15 @@ enum {
 /* Per-head action sizes: {3, 3, 2, 16, 4, 3}. */
 #define TR_BOSS_ACT_DIMS {3, 3, 2, 16, 4, 3}
 
+/* Boss-mode info[] slot indices (shared with mt_env.c and nn/env/luminite.h). */
+enum {
+    TR_BOSS_I_KILL = 10,     /* 1 on the step the boss dies */
+    TR_BOSS_I_HP_FRAC = 11,  /* boss life / life_max */
+    TR_BOSS_I_DMG = 12,      /* episode damage dealt to the boss */
+    TR_BOSS_I_GRAPPLE = 19,  /* episode QuickGrapple uses */
+    TR_BOSS_I_HEAL = 20      /* episode QuickHeal uses */
+};
+
 enum { TR_BOSS_MOVE_NONE = 0, TR_BOSS_MOVE_LEFT = 1, TR_BOSS_MOVE_RIGHT = 2 };
 enum { TR_BOSS_VERT_NONE = 0, TR_BOSS_VERT_JUMP = 1, TR_BOSS_VERT_DOWN = 2 };
 enum { TR_BOSS_USE_NONE = 0, TR_BOSS_USE_LEFT = 1 };
