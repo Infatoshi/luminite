@@ -586,6 +586,7 @@ static int cmd_bc(int argc, char** argv) {
     cfg.set_i64("base", "world_size", 1);
     cfg.set_i64("base", "gpu_id", 0);
     cfg.set_i64("base", "profile", 0);
+    cfg.set_i64("base", "cudagraphs", -1);
     cfg.set_i64("base", "reset_state", 0);
     cfg.set_i64("vec", "total_agents", batch_envs);
     cfg.set_i64("vec", "num_buffers", 1);

@@ -73,14 +73,16 @@ __global__ void bc_gather_chunk_kernel(
 }
 
 // stats: [0]=sum w*nll, [1]=sum w, [2..2+H)=correct per head, [2+H]=live tokens
+// Register-cached logits (1 global read, 1 __expf pass) + device-side inv_sum_w for CUDA graph capture.
 __global__ void bc_multihead_ce_kernel(
         float* __restrict__ grad_logits, float* __restrict__ grad_values,
         float* __restrict__ stats, const precision_t* __restrict__ dec_out,
         const uint8_t* __restrict__ targets, const float* __restrict__ weights,
-        const int* __restrict__ act_sizes, float inv_sum_w,
+        const int* __restrict__ act_sizes, const float* __restrict__ inv_sum_w_ptr,
         int total, int A_total, int num_atns) {
     int nt = blockIdx.x * blockDim.x + threadIdx.x;
     if (nt >= total) return;
+    float inv_sum_w = *inv_sum_w_ptr;
     int fused = A_total + 1;
     const precision_t* lg = dec_out + (int64_t)nt * fused;
     float* gl = grad_logits + (int64_t)nt * A_total;
@@ -98,23 +100,51 @@ __global__ void bc_multihead_ce_kernel(
             continue;
         }
         live = true;
-        float mx = -INFINITY;
-        int best = 0;
-        for (int j = 0; j < A; j++) {
-            float l = to_float(lg[off + j]);
-            if (l > mx) { mx = l; best = j; }
+        if (A <= 32) {
+            float ls[32];
+            float ex[32];
+            float mx = -INFINITY;
+            int best = 0;
+            for (int j = 0; j < A; j++) {
+                float l = to_float(lg[off + j]);
+                ls[j] = l;
+                if (l > mx) { mx = l; best = j; }
+            }
+            float se = 0.0f;
+            for (int j = 0; j < A; j++) {
+                float e = __expf(ls[j] - mx);
+                ex[j] = e;
+                se += e;
+            }
+            float inv_se = 1.0f / se;
+            float lse = mx + __logf(se);
+            loss += w * (lse - ls[y]);
+            wsum += w;
+            float sc = w * inv_sum_w;
+            for (int j = 0; j < A; j++) {
+                float p = ex[j] * inv_se;
+                gl[off + j] = sc * (p - (j == y ? 1.0f : 0.0f));
+            }
+            if (best == y) atomicAdd(&stats[2 + h], 1.0f);
+        } else {
+            float mx = -INFINITY;
+            int best = 0;
+            for (int j = 0; j < A; j++) {
+                float l = to_float(lg[off + j]);
+                if (l > mx) { mx = l; best = j; }
+            }
+            float se = 0.0f;
+            for (int j = 0; j < A; j++) se += __expf(to_float(lg[off + j]) - mx);
+            float lse = mx + __logf(se);
+            loss += w * (lse - to_float(lg[off + y]));
+            wsum += w;
+            float sc = w * inv_sum_w;
+            for (int j = 0; j < A; j++) {
+                float p = __expf(to_float(lg[off + j]) - lse);
+                gl[off + j] = sc * (p - (j == y ? 1.0f : 0.0f));
+            }
+            if (best == y) atomicAdd(&stats[2 + h], 1.0f);
         }
-        float se = 0.0f;
-        for (int j = 0; j < A; j++) se += __expf(to_float(lg[off + j]) - mx);
-        float lse = mx + __logf(se);
-        loss += w * (lse - to_float(lg[off + y]));
-        wsum += w;
-        float sc = w * inv_sum_w;
-        for (int j = 0; j < A; j++) {
-            float p = __expf(to_float(lg[off + j]) - lse);
-            gl[off + j] = sc * (p - (j == y ? 1.0f : 0.0f));
-        }
-        if (best == y) atomicAdd(&stats[2 + h], 1.0f);
         off += A;
     }
     if (live) {
@@ -225,7 +255,7 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     precision_t* d_obs = nullptr;
     float* d_tmp = nullptr;
     uint8_t *d_act = nullptr, *d_mb_act = nullptr;
-    float *d_w = nullptr, *d_mb_w = nullptr, *d_stats = nullptr;
+    float *d_w = nullptr, *d_mb_w = nullptr, *d_stats = nullptr, *d_inv_sum_w = nullptr;
     int64_t* d_row_start = nullptr;
     int* d_row_len = nullptr;
     cudaMalloc(&d_obs, h_obs.size() * sizeof(precision_t));
@@ -249,6 +279,7 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     cudaMalloc(&d_mb_act, (size_t)BT * num_atns);
     cudaMalloc(&d_mb_w, (size_t)BT * num_atns * sizeof(float));
     cudaMalloc(&d_stats, (BC_MAX_HEADS + 3) * sizeof(float));
+    cudaMalloc(&d_inv_sum_w, sizeof(float));
     cudaMalloc(&d_row_start, (size_t)B * sizeof(int64_t));
     cudaMalloc(&d_row_len, (size_t)B * sizeof(int));
 
@@ -267,21 +298,59 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     };
     std::vector<int> order(n_eps);
     for (size_t i = 0; i < n_eps; i++) order[i] = (int)i;
-    std::vector<int64_t> h_row_start(B);
-    std::vector<int> h_row_len(B);
+    // Pinned ring buffer for chunk descriptors so H2D copies never stall bc_stream.
+    const int kPinSlots = 256;
+    int64_t* p_row_start = nullptr;
+    int* p_row_len = nullptr;
+    float* p_inv_sw = nullptr;
+    cudaMallocHost(&p_row_start, (size_t)kPinSlots * B * sizeof(int64_t));
+    cudaMallocHost(&p_row_len, (size_t)kPinSlots * B * sizeof(int));
+    cudaMallocHost(&p_inv_sw, (size_t)kPinSlots * sizeof(float));
+    int pin_slot = 0;
     float h_stats[BC_MAX_HEADS + 3];
-    double ep_stats[BC_MAX_HEADS + 3];
     bool first = true;
     long trained = 0;
     MinGRUActivations* ma = (MinGRUActivations*)pufferl.train_activations.network;
-    double t_loop0 = wall_clock();
+    // Use a dedicated non-blocking stream so CUDA graph capture works cleanly even if default_stream == 0.
+    cudaStream_t bc_stream = nullptr;
+    cudaStreamCreate(&bc_stream);
+    cudaGraphExec_t bc_graph = nullptr;
+    int64_t gn = (int64_t)BT * obs_dim;
 
+    auto emit_bc_step = [&](cudaStream_t st) {
+        bc_gather_chunk_kernel<<<(unsigned)((gn + BLOCK_SIZE - 1) / BLOCK_SIZE), BLOCK_SIZE, 0, st>>>(
+            pufferl.train_buf.mb_obs.data, d_mb_act, d_mb_w, d_obs, d_act, d_w,
+            d_row_start, d_row_len, B, T, obs_dim, num_atns);
+        PrecisionTensor dec = policy_forward_train(&pufferl.policy, pufferl.weights,
+            pufferl.train_activations, pufferl.train_buf.mb_obs, pufferl.train_buf.mb_state, st);
+        bc_multihead_ce_kernel<<<grid_size(BT), BLOCK_SIZE, 0, st>>>(
+            pufferl.ppo_bufs_puf.grad_logits.data, pufferl.ppo_bufs_puf.grad_values.data,
+            d_stats, dec.data, d_mb_act, d_mb_w, pufferl.act_sizes_puf.data,
+            d_inv_sum_w, BT, A_total, num_atns);
+        FloatTensor empty_ls = {};
+        policy_backward(&pufferl.policy, pufferl.weights, pufferl.train_activations,
+            pufferl.ppo_bufs_puf.grad_logits, empty_ls, pufferl.ppo_bufs_puf.grad_values, st);
+        muon_step(&pufferl.muon, pufferl.master_weights, pufferl.grad_puf, hypers.max_grad_norm, st);
+        if (USE_BF16) {
+            int np = numel(pufferl.param_puf.shape);
+            cast<<<grid_size(np), BLOCK_SIZE, 0, st>>>(
+                pufferl.param_puf.data, pufferl.master_weights.data, np);
+        }
+        // Carry h_T of this chunk into h_0 of the next one
+        for (int l = 0; l < L; l++) {
+            cudaMemcpyAsync(pufferl.train_buf.mb_state.data + (size_t)l * B * H,
+                ma->scan_bufs[l].next_state.data, (size_t)B * H * sizeof(precision_t),
+                cudaMemcpyDeviceToDevice, st);
+        }
+    };
+
+    double t_loop0 = wall_clock();
     for (int ep = 0; ep < epochs; ep++) {
         for (int i = (int)order.size() - 1; i > 0; --i) {
             int j = (int)(next_u64() % (uint64_t)(i + 1));
             std::swap(order[i], order[j]);
         }
-        memset(ep_stats, 0, sizeof(ep_stats));
+        cudaMemsetAsync(d_stats, 0, (BC_MAX_HEADS + 3) * sizeof(float), bc_stream);
         for (size_t b0 = 0; b0 < n_eps; b0 += (size_t)B) {
             std::vector<int> ep_idx(B);
             int max_len = 0;
@@ -293,71 +362,80 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
                     if (len > max_len) max_len = len;
                 }
             }
-            puf_zero(&pufferl.train_buf.mb_state, stream);
+            puf_zero(&pufferl.train_buf.mb_state, bc_stream);
             for (int t_pos = 0; t_pos < max_len; t_pos += T) {
+                int slot = pin_slot & (kPinSlots - 1);
+                int64_t* h_rs = p_row_start + (size_t)slot * B;
+                int* h_rl = p_row_len + (size_t)slot * B;
                 double sum_w = 0.0;
                 for (int b = 0; b < B; b++) {
-                    if (ep_idx[b] < 0) { h_row_start[b] = 0; h_row_len[b] = 0; continue; }
+                    if (ep_idx[b] < 0) { h_rs[b] = 0; h_rl[b] = 0; continue; }
                     int64_t s = offs[ep_idx[b]] + t_pos;
                     int left = (int)(offs[ep_idx[b] + 1] - s);
-                    h_row_start[b] = s;
-                    h_row_len[b] = left > 0 ? left : 0;
+                    h_rs[b] = s;
+                    h_rl[b] = left > 0 ? left : 0;
                     int live = std::min(left, T);
                     for (int t = 0; t < live; t++)
                         for (int h = 0; h < num_atns; h++) sum_w += h_w[(s + t) * num_atns + h];
                 }
                 if (sum_w <= 0.0) break;
-                cudaMemcpyAsync(d_row_start, h_row_start.data(), B * sizeof(int64_t), cudaMemcpyHostToDevice, stream);
-                cudaMemcpyAsync(d_row_len, h_row_len.data(), B * sizeof(int), cudaMemcpyHostToDevice, stream);
-                int64_t gn = (int64_t)BT * obs_dim;
-                bc_gather_chunk_kernel<<<(unsigned)((gn + BLOCK_SIZE - 1) / BLOCK_SIZE), BLOCK_SIZE, 0, stream>>>(
-                    pufferl.train_buf.mb_obs.data, d_mb_act, d_mb_w, d_obs, d_act, d_w,
-                    d_row_start, d_row_len, B, T, obs_dim, num_atns);
+                p_inv_sw[slot] = (float)(1.0 / sum_w);
+                cudaMemcpyAsync(d_row_start, h_rs, B * sizeof(int64_t), cudaMemcpyHostToDevice, bc_stream);
+                cudaMemcpyAsync(d_row_len, h_rl, B * sizeof(int), cudaMemcpyHostToDevice, bc_stream);
+                cudaMemcpyAsync(d_inv_sum_w, &p_inv_sw[slot], sizeof(float), cudaMemcpyHostToDevice, bc_stream);
+                pin_slot++;
 
-                PrecisionTensor dec = policy_forward_train(&pufferl.policy, pufferl.weights,
-                    pufferl.train_activations, pufferl.train_buf.mb_obs, pufferl.train_buf.mb_state, stream);
-                cudaMemsetAsync(d_stats, 0, (BC_MAX_HEADS + 3) * sizeof(float), stream);
-                bc_multihead_ce_kernel<<<grid_size(BT), BLOCK_SIZE, 0, stream>>>(
-                    pufferl.ppo_bufs_puf.grad_logits.data, pufferl.ppo_bufs_puf.grad_values.data,
-                    d_stats, dec.data, d_mb_act, d_mb_w, pufferl.act_sizes_puf.data,
-                    (float)(1.0 / sum_w), BT, A_total, num_atns);
-                FloatTensor empty_ls = {};
-                policy_backward(&pufferl.policy, pufferl.weights, pufferl.train_activations,
-                    pufferl.ppo_bufs_puf.grad_logits, empty_ls, pufferl.ppo_bufs_puf.grad_values, stream);
-                muon_step(&pufferl.muon, pufferl.master_weights, pufferl.grad_puf, hypers.max_grad_norm, stream);
-                if (USE_BF16) {
-                    int np = numel(pufferl.param_puf.shape);
-                    cast<<<grid_size(np), BLOCK_SIZE, 0, stream>>>(
-                        pufferl.param_puf.data, pufferl.master_weights.data, np);
+                if (res.steps == 0) {
+                    // Warmup eager step (also initializes cuBLAS handles before graph capture)
+                    emit_bc_step(bc_stream);
+                } else if (bc_graph == nullptr) {
+                    cudaStreamSynchronize(bc_stream);
+                    cudaGraph_t g = nullptr;
+                    if (cudaStreamBeginCapture(bc_stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
+                        emit_bc_step(bc_stream);
+                        if (cudaStreamEndCapture(bc_stream, &g) == cudaSuccess && g != nullptr) {
+                            if (cudaGraphInstantiate(&bc_graph, g, 0) != cudaSuccess) bc_graph = nullptr;
+                            cudaGraphDestroy(g);
+                        }
+                    }
+                    if (bc_graph != nullptr) {
+                        cudaGraphLaunch(bc_graph, bc_stream);
+                    } else {
+                        emit_bc_step(bc_stream);
+                    }
+                } else {
+                    cudaGraphLaunch(bc_graph, bc_stream);
                 }
-                // Carry h_T of this chunk into h_0 of the next one
-                for (int l = 0; l < L; l++) {
-                    cudaMemcpyAsync(pufferl.train_buf.mb_state.data + (size_t)l * B * H,
-                        ma->scan_bufs[l].next_state.data, (size_t)B * H * sizeof(precision_t),
-                        cudaMemcpyDeviceToDevice, stream);
-                }
-                cudaMemcpyAsync(h_stats, d_stats, sizeof(h_stats), cudaMemcpyDeviceToHost, stream);
-                cudaStreamSynchronize(stream);
+
                 if (first) {
+                    cudaMemcpyAsync(h_stats, d_stats, sizeof(h_stats), cudaMemcpyDeviceToHost, bc_stream);
+                    cudaStreamSynchronize(bc_stream);
                     res.init_loss = h_stats[1] > 0.0f ? h_stats[0] / h_stats[1] : 0.0;
                     first = false;
                 }
-                for (int k = 0; k < BC_MAX_HEADS + 3; k++) ep_stats[k] += h_stats[k];
-                trained += (long)h_stats[2 + num_atns];
                 res.steps++;
             }
         }
-        res.loss = ep_stats[1] > 0.0 ? ep_stats[0] / ep_stats[1] : 0.0;
+        cudaMemcpyAsync(h_stats, d_stats, sizeof(h_stats), cudaMemcpyDeviceToHost, bc_stream);
+        cudaStreamSynchronize(bc_stream);
+        trained += (long)h_stats[2 + num_atns];
+        res.loss = h_stats[1] > 0.0f ? (double)h_stats[0] / (double)h_stats[1] : 0.0;
         for (int h = 0; h < num_atns; h++) {
-            res.acc[h] = ep_stats[2 + num_atns] > 0.0 ? ep_stats[2 + h] / ep_stats[2 + num_atns] : 0.0;
+            res.acc[h] = h_stats[2 + num_atns] > 0.0f ? (double)h_stats[2 + h] / (double)h_stats[2 + num_atns] : 0.0;
         }
     }
-    cudaStreamSynchronize(stream);
+    cudaStreamSynchronize(bc_stream);
+    if (bc_graph) cudaGraphExecDestroy(bc_graph);
+    cudaStreamDestroy(bc_stream);
     double loop_s = wall_clock() - t_loop0;
     res.wall_s = wall_clock() - t0;
 
     // Restore PPO lr, clear Muon momentum, optionally refresh the KL anchor
     if (pufferl.muon.lr_ptr) cudaMemcpy(pufferl.muon.lr_ptr, &saved_lr, sizeof(float), cudaMemcpyHostToDevice);
+    cudaFreeHost(p_row_start);
+    cudaFreeHost(p_row_len);
+    cudaFreeHost(p_inv_sw);
+    cudaFree(d_inv_sum_w);
     cudaMemset(pufferl.muon.mb_puf.data, 0, numel(pufferl.muon.mb_puf.shape) * sizeof(float));
     if (snapshot_anchor && pufferl.ref_kl_enabled) snapshot_ref_weights_impl(pufferl);
 

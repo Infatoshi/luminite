@@ -92,7 +92,7 @@ __global__ void bias_grad_kernel(
     if (d >= dim) return;
     float sum = 0.0f;
     for (int i = threadIdx.x; i < N; i += blockDim.x)
-        sum += to_float(grad[i * dim + d]);
+        sum += to_float(grad[(int64_t)i * dim + d]);
     for (int offset = 16; offset > 0; offset >>= 1)
         sum += __shfl_down_sync(0xffffffff, sum, offset);
     __shared__ float sdata[32];
@@ -1113,19 +1113,255 @@ __device__ __forceinline__ int lum_tile_channel(float v) {
     return 11;
 }
 
+// ============================================================================
+// Luminite NHWC-fused Conv2D + Vectorized SMEM im2col/col2im helpers
+// Keeps conv1 & conv2 activations in NHWC (eliminating rows_to_nchw,
+// nchw_to_rows, mm_buf copies, and saved_input D2D memcpys) and fuses
+// rows_to_nchw + bias + ReLU on tiny conv3 so conv_proj_w stays bit-identical
+// with existing .bin checkpoints.
+// ============================================================================
+
+// One block per (b, oh): loads the 3 needed input rows into SMEM via uint4
+// coalesced loads, then writes col_buf [b, oh, ow, ic, kh, kw] with zero
+// integer divisions in the ow loop and 100% coalesced stores.
+// Max SMEM: 3 * 21 * 64 * 2B = 8,064 bytes (<= 8 KB).
+__global__ void im2col_3x3_nhwc_smem_kernel(
+    const precision_t* __restrict__ input, precision_t* __restrict__ col,
+    int B, int IC, int IH, int IW, int S, int OH, int OW) {
+    __shared__ __align__(16) precision_t s_rows[3 * 21 * 64];
+    int b  = blockIdx.x;
+    int oh = blockIdx.y;
+    if (b >= B || oh >= OH) return;
+
+    int row_elems = IW * IC;
+    int ih_base = oh * S - 1;
+    const precision_t* in_b = input + (int64_t)b * IH * row_elems;
+    precision_t zero = from_float(0.0f);
+
+    // Phase 1: cooperatively load up to 3 input rows into SMEM
+    for (int r = 0; r < 3; r++) {
+        int ih = ih_base + r;
+        precision_t* dst_r = s_rows + r * row_elems;
+        if (ih >= 0 && ih < IH) {
+            const precision_t* src_r = in_b + ih * row_elems;
+            if ((row_elems & 7) == 0 && USE_BF16) {
+                const uint4* s4 = (const uint4*)src_r;
+                uint4* d4 = (uint4*)dst_r;
+                int n4 = row_elems >> 3;
+                for (int i = threadIdx.x; i < n4; i += blockDim.x) d4[i] = s4[i];
+            } else {
+                for (int i = threadIdx.x; i < row_elems; i += blockDim.x) dst_r[i] = src_r[i];
+            }
+        } else {
+            for (int i = threadIdx.x; i < row_elems; i += blockDim.x) dst_r[i] = zero;
+        }
+    }
+    __syncthreads();
+
+    // Phase 2: precompute (ic, kh, kw) once per column slot, stream over ow
+    int col_cols = IC * 9;
+    precision_t* col_base = col + (int64_t)(b * OH + oh) * OW * col_cols;
+    for (int c_idx = threadIdx.x; c_idx < col_cols; c_idx += blockDim.x) {
+        int ic = c_idx / 9;
+        int rem = c_idx - ic * 9;
+        int kh = rem / 3;
+        int kw = rem - kh * 3;
+        const precision_t* s_kh = s_rows + kh * row_elems + ic;
+        for (int ow = 0; ow < OW; ow++) {
+            int iw = ow * S + kw - 1;
+            precision_t v = (iw >= 0 && iw < IW) ? s_kh[iw * IC] : zero;
+            col_base[ow * col_cols + c_idx] = v;
+        }
+    }
+}
+
+// One block per (b, ih): accumulates col2im directly into NHWC grad_input
+// [b, ih, iw, ic] with zero atomics and coalesced writes.
+__global__ void col2im_3x3_nhwc_kernel(
+    const precision_t* __restrict__ col, precision_t* __restrict__ grad_input,
+    int B, int IC, int IH, int IW, int S, int OH, int OW) {
+    int b  = blockIdx.x;
+    int ih = blockIdx.y;
+    if (b >= B || ih >= IH) return;
+
+    int row_elems = IW * IC;
+    int col_cols = IC * 9;
+    const precision_t* col_b = col + (int64_t)b * OH * OW * col_cols;
+    precision_t* dst_r = grad_input + (int64_t)(b * IH + ih) * row_elems;
+
+    for (int idx = threadIdx.x; idx < row_elems; idx += blockDim.x) {
+        int iw = idx / IC;
+        int ic = idx - iw * IC;
+        float sum = 0.0f;
+#pragma unroll
+        for (int kh = 0; kh < 3; kh++) {
+            int ih_off = ih + 1 - kh;
+            if (ih_off < 0 || (S == 2 && (ih_off & 1))) continue;
+            int oh = (S == 2) ? (ih_off >> 1) : ih_off;
+            if (oh >= OH) continue;
+#pragma unroll
+            for (int kw = 0; kw < 3; kw++) {
+                int iw_off = iw + 1 - kw;
+                if (iw_off < 0 || (S == 2 && (iw_off & 1))) continue;
+                int ow = (S == 2) ? (iw_off >> 1) : iw_off;
+                if (ow >= OW) continue;
+                int col_idx = (oh * OW + ow) * col_cols + ic * 9 + kh * 3 + kw;
+                sum += to_float(col_b[col_idx]);
+            }
+        }
+        dst_r[idx] = from_float(sum);
+    }
+}
+
+__global__ void bias_relu_nhwc_kernel(
+    precision_t* __restrict__ x, const precision_t* __restrict__ bias, int total, int OC) {
+    if (USE_BF16 && (total & 1) == 0 && (OC & 1) == 0) {
+        int idx2 = blockIdx.x * blockDim.x + threadIdx.x;
+        int total2 = total >> 1;
+        if (idx2 >= total2) return;
+        int oc2 = idx2 & ((OC >> 1) - 1);
+        const __nv_bfloat162* b2 = (const __nv_bfloat162*)bias;
+        __nv_bfloat162* x2 = (__nv_bfloat162*)x;
+        float2 xf = __bfloat1622float2(x2[idx2]);
+        float2 bf = __bfloat1622float2(b2[oc2]);
+        float2 of = {fmaxf(0.0f, xf.x + bf.x), fmaxf(0.0f, xf.y + bf.y)};
+        x2[idx2] = __float22bfloat162_rn(of);
+        return;
+    }
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= total) return;
+    int oc = idx & (OC - 1);  // OC is 32 or 64 (power of 2)
+    float v = to_float(x[idx]) + to_float(bias[oc]);
+    x[idx] = from_float(v > 0.0f ? v : 0.0f);
+}
+
+// Fused NHWC [B*OH*OW, OC] -> NCHW [B, OC, OH*OW] + bias + ReLU (used only for conv3)
+__global__ void rows_to_nchw_bias_relu_kernel(
+    const precision_t* __restrict__ src, precision_t* __restrict__ dst,
+    const precision_t* __restrict__ bias, int B, int OC, int spatial) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int total = B * OC * spatial;
+    if (idx >= total) return;
+    int s = idx % spatial;
+    int rem = idx / spatial;
+    int oc = rem % OC;
+    int b = rem / OC;
+    float v = to_float(src[(b * spatial + s) * OC + oc]) + to_float(bias[oc]);
+    dst[idx] = from_float(v > 0.0f ? v : 0.0f);
+}
+
+static void lum_gemm_conv_fwd(ConvWeights* cw, ConvActivations* ca,
+        const precision_t* input_nhwc, precision_t* col_buf, precision_t* mm_buf,
+        int B, bool out_nchw, cudaStream_t stream) {
+    int IC = cw->IC, OC = cw->OC, S = cw->S;
+    int IH = cw->IH, IW = cw->IW, OH = cw->OH, OW = cw->OW;
+    int spatial = OH * OW;
+    int col_cols = IC * 9;
+    int in_stride = IH * IW * IC;
+    int out_stride = spatial * OC;
+
+    for (int b0 = 0; b0 < B; b0 += NM_CONV_CHUNK) {
+        int bc = (B - b0 < NM_CONV_CHUNK) ? (B - b0) : NM_CONV_CHUNK;
+        int col_rows = bc * spatial;
+        int total_out = bc * out_stride;
+        const precision_t* in_c = input_nhwc + (int64_t)b0 * in_stride;
+        precision_t* out_c = ca->out.data + (int64_t)b0 * out_stride;
+
+        dim3 im_grid(bc, OH);
+        im2col_3x3_nhwc_smem_kernel<<<im_grid, BLOCK_SIZE, 0, stream>>>(
+            in_c, col_buf, bc, IC, IH, IW, S, OH, OW);
+
+        PrecisionTensor col_t = {.data = col_buf, .shape = {col_rows, col_cols}};
+        if (!out_nchw) {
+            // Write directly into NHWC ca->out (zero mm_buf copy, zero rows_to_nchw transpose)
+            PrecisionTensor out_t = {.data = out_c, .shape = {col_rows, OC}};
+            puf_mm(&col_t, &cw->w, &out_t, stream);
+            int b_grid = (USE_BF16 && (total_out & 1) == 0) ? grid_size(total_out >> 1) : grid_size(total_out);
+            bias_relu_nhwc_kernel<<<b_grid, BLOCK_SIZE, 0, stream>>>(
+                out_c, cw->b.data, total_out, OC);
+        } else {
+            PrecisionTensor mm_t = {.data = mm_buf, .shape = {col_rows, OC}};
+            puf_mm(&col_t, &cw->w, &mm_t, stream);
+            rows_to_nchw_bias_relu_kernel<<<grid_size(total_out), BLOCK_SIZE, 0, stream>>>(
+                mm_buf, out_c, cw->b.data, bc, OC, spatial);
+        }
+    }
+}
+
+static void lum_gemm_conv_bwd(ConvWeights* cw, ConvActivations* ca,
+        const precision_t* saved_input_nhwc, precision_t* input_grad_nhwc,
+        precision_t* col_buf, precision_t* mm_buf,
+        int B, bool grad_is_nchw, cudaStream_t stream) {
+    int IC = cw->IC, OC = cw->OC, S = cw->S;
+    int IH = cw->IH, IW = cw->IW, OH = cw->OH, OW = cw->OW;
+    int spatial = OH * OW;
+    int col_cols = IC * 9;
+    int in_stride = IH * IW * IC;
+    int out_stride = spatial * OC;
+
+    for (int b0 = 0; b0 < B; b0 += NM_CONV_CHUNK) {
+        int bc = (B - b0 < NM_CONV_CHUNK) ? (B - b0) : NM_CONV_CHUNK;
+        int col_rows = bc * spatial;
+        int total_out = bc * out_stride;
+        const precision_t* in_c = saved_input_nhwc + (int64_t)b0 * in_stride;
+        precision_t* go_c = ca->grad.data + (int64_t)b0 * out_stride;
+        precision_t* go_rows = go_c;
+        if (grad_is_nchw) {
+            nchw_to_rows_kernel<<<grid_size(total_out), BLOCK_SIZE, 0, stream>>>(
+                go_c, mm_buf, bc, OC, spatial);
+            go_rows = mm_buf;
+        }
+        dim3 im_grid(bc, OH);
+        im2col_3x3_nhwc_smem_kernel<<<im_grid, BLOCK_SIZE, 0, stream>>>(
+            in_c, col_buf, bc, IC, IH, IW, S, OH, OW);
+
+        float beta = (b0 == 0) ? 0.0f : 1.0f;
+        cublasGemmExDense(CUBLAS_OP_T, CUBLAS_OP_N, OC, col_cols, col_rows,
+            go_rows, col_buf, ca->wgrad.data, stream, 1.0f, beta);
+
+        if (input_grad_nhwc) {
+            PrecisionTensor go_t  = {.data = go_rows, .shape = {col_rows, OC}};
+            PrecisionTensor col_t = {.data = col_buf, .shape = {col_rows, col_cols}};
+            puf_mm_nn(&go_t, &cw->w, &col_t, stream);
+            dim3 ci_grid(bc, IH);
+            col2im_3x3_nhwc_kernel<<<ci_grid, BLOCK_SIZE, 0, stream>>>(
+                col_buf, input_grad_nhwc + (int64_t)b0 * in_stride,
+                bc, IC, IH, IW, S, OH, OW);
+        }
+    }
+}
+
+static void lum_conv_reg_train_gemm(ConvWeights* cw, ConvActivations* ca,
+        Allocator* acts, Allocator* grads, int B) {
+    ca->out   = {.shape = {B * cw->OC * cw->OH * cw->OW}};
+    ca->grad  = {.shape = {B * cw->OC * cw->OH * cw->OW}};
+    ca->wgrad = {.shape = {cw->OC, cw->IC * cw->K * cw->K}};
+    ca->bgrad = {.shape = {cw->OC}};
+    alloc_register(acts, &ca->out);
+    alloc_register(acts, &ca->grad);
+    alloc_register(grads, &ca->wgrad);
+    alloc_register(grads, &ca->bgrad);
+}
+
+// NHWC output [B, 15, 21, 16]: 16 threads per pixel (100% coalesced 128B stores,
+// 1 warp covers 2 pixels; broadcasts tile value via __shfl_sync).
 __global__ void lum_tile_channels_kernel(
     precision_t* __restrict__ out, const precision_t* __restrict__ obs, int B, int obs_size) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= B * LM_TILE_N) return;
-    int b = idx / LM_TILE_N;
-    int i = idx % LM_TILE_N;
-    float v = to_float(obs[(int64_t)b * obs_size + i]);
-    int ch = lum_tile_channel(v);
-    precision_t* o = out + (int64_t)b * (LM_TILE_CH * LM_TILE_N) + i;
-#pragma unroll
-    for (int c = 0; c < LM_TILE_CH; c++) {
-        o[c * LM_TILE_N] = from_float(c == ch ? 1.0f : 0.0f);
+    int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    int64_t total = (int64_t)B * LM_TILE_N * LM_TILE_CH;
+    if (idx >= total) return;
+    int c = (int)(idx & (LM_TILE_CH - 1));
+    int64_t pix = idx >> 4;  // LM_TILE_CH == 16
+    int b = (int)(pix / LM_TILE_N);
+    int i = (int)(pix - (int64_t)b * LM_TILE_N);
+    int ch = 0;
+    if (c == 0) {
+        ch = lum_tile_channel(to_float(obs[(int64_t)b * obs_size + i]));
     }
+    unsigned mask = __activemask();
+    int src_lane = (threadIdx.x & 31) & ~15;  // 0 for first half-warp, 16 for second
+    ch = __shfl_sync(mask, ch, src_lane);
+    out[idx] = from_float(c == ch ? 1.0f : 0.0f);
 }
 
 __global__ void lum_vec_gather_kernel(
@@ -1197,12 +1433,12 @@ static PrecisionTensor lum_encoder_forward(void* w, void* activations, Precision
     LumEncoderActivations* a = (LumEncoderActivations*)activations;
     int B = input.shape[0];
 
-    // 1. 15x21 grid -> 16 material channels -> 3 chunked padded convs -> Linear(1536->192)+ReLU
-    lum_tile_channels_kernel<<<grid_size(B * LM_TILE_N), BLOCK_SIZE, 0, stream>>>(
+    // 1. 15x21 grid -> 16 NHWC channels -> 3 fused SMEM convs -> Linear(1536->192)+ReLU
+    lum_tile_channels_kernel<<<grid_size(B * LM_TILE_N * LM_TILE_CH), BLOCK_SIZE, 0, stream>>>(
         a->tile_ch.data, input.data, B, ew->obs_size);
-    nsmbw_gemm_conv_fwd(&ew->conv1, &a->conv1, a->tile_ch.data, a->col_buf.data, a->mm_buf.data, B, stream);
-    nsmbw_gemm_conv_fwd(&ew->conv2, &a->conv2, a->conv1.out.data, a->col_buf.data, a->mm_buf.data, B, stream);
-    nsmbw_gemm_conv_fwd(&ew->conv3, &a->conv3, a->conv2.out.data, a->col_buf.data, a->mm_buf.data, B, stream);
+    lum_gemm_conv_fwd(&ew->conv1, &a->conv1, a->tile_ch.data, a->col_buf.data, a->mm_buf.data, B, false, stream);
+    lum_gemm_conv_fwd(&ew->conv2, &a->conv2, a->conv1.out.data, a->col_buf.data, a->mm_buf.data, B, false, stream);
+    lum_gemm_conv_fwd(&ew->conv3, &a->conv3, a->conv2.out.data, a->col_buf.data, a->mm_buf.data, B, true, stream);
     PrecisionTensor conv3_2d = {.data = a->conv3.out.data, .shape = {B, LM_CONV_FLAT}};
     puf_mm(&conv3_2d, &ew->conv_proj_w, &a->conv_proj, stream);
     n3_bias_relu_kernel<<<grid_size(B * LM_CONV_PROJ), BLOCK_SIZE, 0, stream>>>(
@@ -1255,17 +1491,17 @@ static void lum_encoder_backward(void* w, void* activations, PrecisionTensor gra
     int n3 = B * LM_C3_OC * LM_C3_OH * LM_C3_OW;
     n3_relu_backward_kernel<<<grid_size(n3), BLOCK_SIZE, 0, stream>>>(a->conv3.grad.data, a->conv3.out.data, n3);
     n3_conv_bias_grad_nchw<<<LM_C3_OC, 256, 0, stream>>>(a->conv3.bgrad.data, a->conv3.grad.data, B, LM_C3_OC, LM_C3_OH * LM_C3_OW);
-    nsmbw_gemm_conv_bwd(&ew->conv3, &a->conv3, a->conv2.grad.data, a->col_buf.data, a->mm_buf.data, B, stream);
+    lum_gemm_conv_bwd(&ew->conv3, &a->conv3, a->conv2.out.data, a->conv2.grad.data, a->col_buf.data, a->mm_buf.data, B, true, stream);
 
     int n2 = B * LM_C2_OC * LM_C2_OH * LM_C2_OW;
     n3_relu_backward_kernel<<<grid_size(n2), BLOCK_SIZE, 0, stream>>>(a->conv2.grad.data, a->conv2.out.data, n2);
-    n3_conv_bias_grad_nchw<<<LM_C2_OC, 256, 0, stream>>>(a->conv2.bgrad.data, a->conv2.grad.data, B, LM_C2_OC, LM_C2_OH * LM_C2_OW);
-    nsmbw_gemm_conv_bwd(&ew->conv2, &a->conv2, a->conv1.grad.data, a->col_buf.data, a->mm_buf.data, B, stream);
+    bias_grad_kernel<<<LM_C2_OC, 256, 0, stream>>>(a->conv2.bgrad.data, a->conv2.grad.data, B * LM_C2_OH * LM_C2_OW, LM_C2_OC);
+    lum_gemm_conv_bwd(&ew->conv2, &a->conv2, a->conv1.out.data, a->conv1.grad.data, a->col_buf.data, a->mm_buf.data, B, false, stream);
 
     int n1 = B * LM_C1_OC * LM_C1_OH * LM_C1_OW;
     n3_relu_backward_kernel<<<grid_size(n1), BLOCK_SIZE, 0, stream>>>(a->conv1.grad.data, a->conv1.out.data, n1);
-    n3_conv_bias_grad_nchw<<<LM_C1_OC, 256, 0, stream>>>(a->conv1.bgrad.data, a->conv1.grad.data, B, LM_C1_OC, LM_C1_OH * LM_C1_OW);
-    nsmbw_gemm_conv_bwd(&ew->conv1, &a->conv1, nullptr, a->col_buf.data, a->mm_buf.data, B, stream);
+    bias_grad_kernel<<<LM_C1_OC, 256, 0, stream>>>(a->conv1.bgrad.data, a->conv1.grad.data, B * LM_C1_OH * LM_C1_OW, LM_C1_OC);
+    lum_gemm_conv_bwd(&ew->conv1, &a->conv1, a->tile_ch.data, nullptr, a->col_buf.data, a->mm_buf.data, B, false, stream);
 }
 
 static void lum_encoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
@@ -1300,10 +1536,10 @@ static void lum_encoder_reg_params(void* w, Allocator* alloc) {
 static void lum_encoder_reg_train(void* w, void* activations, Allocator* acts, Allocator* grads, int B_TT) {
     LumEncoderWeights* ew = (LumEncoderWeights*)w;
     LumEncoderActivations* a = (LumEncoderActivations*)activations;
-    // conv grads registered first, in reg_params order
-    nsmbw_conv_reg_train_gemm(&ew->conv1, &a->conv1, acts, grads, B_TT);
-    nsmbw_conv_reg_train_gemm(&ew->conv2, &a->conv2, acts, grads, B_TT);
-    nsmbw_conv_reg_train_gemm(&ew->conv3, &a->conv3, acts, grads, B_TT);
+    // conv grads registered first, in reg_params order (no saved_input copies needed)
+    lum_conv_reg_train_gemm(&ew->conv1, &a->conv1, acts, grads, B_TT);
+    lum_conv_reg_train_gemm(&ew->conv2, &a->conv2, acts, grads, B_TT);
+    lum_conv_reg_train_gemm(&ew->conv3, &a->conv3, acts, grads, B_TT);
 
     int chunk = (B_TT < NM_CONV_CHUNK) ? B_TT : NM_CONV_CHUNK;
     a->col_buf        = {.shape = {(int64_t)chunk * LM_COL_ELEMS_PER_B}};

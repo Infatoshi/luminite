@@ -495,7 +495,8 @@ __device__ __forceinline__ float masked_logit(const precision_t* logits,
     return l;
 }
 
-// Expects action logits and values to be in the same contiguous buffer. See default decoder
+// Expects action logits and values to be in the same contiguous buffer. See default decoder.
+// Optionally fuses fp32 env_actions_out write to eliminate a separate cast kernel launch.
 __global__ void sample_logits(
         PrecisionTensor dec_out,              // (B, logits_dim + 1 for values)
         PrecisionTensor logstd_puf,           // (1, od) - continuous actions only
@@ -505,7 +506,8 @@ __global__ void sample_logits(
         precision_t* __restrict__ value_out,  // (B,)
         curandStatePhilox4_32_10_t* __restrict__ rng_states,
         const precision_t* __restrict__ action_mask, // (B, A_total) or nullptr
-        int mask_stride) {                    // 0 when action_mask is nullptr
+        int mask_stride,                      // 0 when action_mask is nullptr
+        float* __restrict__ env_actions_out) {// optional (B, num_atns) fp32 mirror
     int B = dec_out.shape[0];
     int fused_cols = dec_out.shape[1];
     int num_atns = numel(act_sizes_puf.shape);
@@ -515,7 +517,6 @@ __global__ void sample_logits(
     int value_stride = fused_cols;
     bool is_continuous = logstd_puf.data != nullptr && numel(logstd_puf.shape) > 0;
     const precision_t* logstd = logstd_puf.data;
-    int logstd_stride = is_continuous ? 0 : 0;  // 1D broadcast: stride 0
     const precision_t* value = logits + (fused_cols - 1);  // last column
 
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -530,97 +531,124 @@ __global__ void sample_logits(
     float total_log_prob = 0.0f;
 
     if (is_continuous) {
-        // Continuous action sampling from Normal(mean, exp(logstd))
-        constexpr float LOG_2PI = 1.8378770664093453f;  // log(2*pi)
-        int logstd_base = idx * logstd_stride;  // separate stride for logstd (may be 0 for broadcast)
-
+        constexpr float LOG_2PI = 1.8378770664093453f;
         for (int h = 0; h < num_atns; ++h) {
             float mean = to_float(logits[logits_base + h]);
-            float log_std = to_float(logstd[logstd_base + h]);
-            float std = expf(log_std);
-
-            // Sample from N(0,1) and transform: action = mean + std * noise
+            float log_std = to_float(logstd[h]);
+            float std = __expf(log_std);
             float noise = curand_normal(&state);
             float action = mean + std * noise;
-
-            // Log probability: -0.5 * ((action - mean) / std)^2 - 0.5 * log(2*pi) - log(std)
             float normalized = (action - mean) / std;
             float log_prob = -0.5f * normalized * normalized - 0.5f * LOG_2PI - log_std;
-
             actions[idx * num_atns + h] = from_float(action);
+            if (env_actions_out) env_actions_out[idx * num_atns + h] = action;
             total_log_prob += log_prob;
         }
     } else {
-        // Discrete action sampling (original multinomial logic)
-        int logits_offset = 0;  // offset within row for current action head
+        // Discrete action sampling: batch Philox4x32 draws (2 calls for <=8 heads)
+        // and cache head logits in registers (1 global read, 1 __expf pass).
+        int logits_offset = 0;
         int mask_base = (action_mask != nullptr) ? idx * mask_stride : 0;
+        float u_buf[8];
+        if (num_atns <= 8) {
+            float4 u0 = curand_uniform4(&state);
+            u_buf[0] = u0.x; u_buf[1] = u0.y; u_buf[2] = u0.z; u_buf[3] = u0.w;
+            if (num_atns > 4) {
+                float4 u1 = curand_uniform4(&state);
+                u_buf[4] = u1.x; u_buf[5] = u1.y; u_buf[6] = u1.z; u_buf[7] = u1.w;
+            }
+        }
 
         for (int h = 0; h < num_atns; ++h) {
-            int A = act_sizes[h];  // size of this action head
+            int A = act_sizes[h];
+            float sampled_logit = 0.0f;
+            float logsumexp = 0.0f;
+            int sampled_action = -1;
+            float rand_u = (num_atns <= 8) ? u_buf[h] : curand_uniform(&state);
 
-            // Step 1: Find max and sum for numerical stability (with nan_to_num)
-            float max_val = -INFINITY;
-            float sum_exp = 0.0f;
-            for (int a = 0; a < A; ++a) {
-                float l = masked_logit(logits, logits_base, logits_offset, a, action_mask, mask_base);
-                if (l > max_val) {
-                    sum_exp *= expf(max_val - l);
-                    max_val = l;
+            if (A <= 32) {
+                float ls[32];
+                float ps[32];
+                float max_val = -INFINITY;
+                const precision_t* row_p = logits + logits_base + logits_offset;
+                if (action_mask == nullptr) {
+                    for (int a = 0; a < A; ++a) {
+                        float l = to_float(row_p[a]);
+                        if (isnan(l)) l = 0.0f;
+                        ls[a] = l;
+                        if (l > max_val) max_val = l;
+                    }
+                } else {
+                    for (int a = 0; a < A; ++a) {
+                        float l = masked_logit(logits, logits_base, logits_offset, a, action_mask, mask_base);
+                        ls[a] = l;
+                        if (l > max_val) max_val = l;
+                    }
                 }
-                sum_exp += expf(l - max_val);
-            }
-            float logsumexp = max_val + logf(sum_exp);
-
-            // Step 3: Generate random value for this action head
-            float rand_val = curand_uniform(&state);
-
-            // Step 4: Multinomial sampling using inverse CDF
-            float cumsum = 0.0f;
-            int sampled_action = -1;  // sentinel: no action chosen yet
-
-            for (int a = 0; a < A; ++a) {
-                float l = masked_logit(logits, logits_base, logits_offset, a, action_mask, mask_base);
-                float prob = expf(l - logsumexp);
-                cumsum += prob;
-                if (rand_val < cumsum) {
-                    sampled_action = a;
-                    break;
+                float sum_exp = 0.0f;
+                for (int a = 0; a < A; ++a) {
+                    float e = __expf(ls[a] - max_val);
+                    ps[a] = e;
+                    sum_exp += e;
                 }
-            }
-
-            // Float rounding can leave cumsum < 1.0; fall back to the last legal action.
-            if (sampled_action < 0) {
-                sampled_action = A - 1;
-                if (action_mask != nullptr) {
-                    for (int a = A - 1; a >= 0; --a) {
-                        if (to_float(action_mask[mask_base + logits_offset + a]) != 0.0f) {
-                            sampled_action = a;
-                            break;
+                logsumexp = max_val + __logf(sum_exp);
+                float thresh = rand_u * sum_exp;
+                float cumsum = 0.0f;
+                for (int a = 0; a < A; ++a) {
+                    cumsum += ps[a];
+                    if (thresh < cumsum) {
+                        sampled_action = a;
+                        break;
+                    }
+                }
+                if (sampled_action < 0) {
+                    sampled_action = A - 1;
+                    if (action_mask != nullptr) {
+                        for (int a = A - 1; a >= 0; --a) {
+                            if (to_float(action_mask[mask_base + logits_offset + a]) != 0.0f) {
+                                sampled_action = a;
+                                break;
+                            }
                         }
                     }
                 }
+                sampled_logit = ls[sampled_action];
+            } else {
+                float max_val = -INFINITY;
+                float sum_exp = 0.0f;
+                for (int a = 0; a < A; ++a) {
+                    float l = masked_logit(logits, logits_base, logits_offset, a, action_mask, mask_base);
+                    if (l > max_val) {
+                        sum_exp *= __expf(max_val - l);
+                        max_val = l;
+                    }
+                    sum_exp += __expf(l - max_val);
+                }
+                logsumexp = max_val + __logf(sum_exp);
+                float rand_val = curand_uniform(&state);
+                float cumsum = 0.0f;
+                for (int a = 0; a < A; ++a) {
+                    float l = masked_logit(logits, logits_base, logits_offset, a, action_mask, mask_base);
+                    cumsum += __expf(l - logsumexp);
+                    if (rand_val < cumsum) {
+                        sampled_action = a;
+                        break;
+                    }
+                }
+                if (sampled_action < 0) sampled_action = A - 1;
+                sampled_logit = masked_logit(logits, logits_base, logits_offset, sampled_action, action_mask, mask_base);
             }
 
-            // Step 5: Gather log probability of sampled action
-            float sampled_logit = masked_logit(logits, logits_base, logits_offset, sampled_action, action_mask, mask_base);
             float log_prob = sampled_logit - logsumexp;
-
-            // Write action for this head
             actions[idx * num_atns + h] = from_float(sampled_action);
+            if (env_actions_out) env_actions_out[idx * num_atns + h] = (float)sampled_action;
             total_log_prob += log_prob;
-
-            // Advance to next action head
             logits_offset += A;
         }
     }
 
-    // Write summed log probability (log of joint probability)
     logprobs[idx] = from_float(total_log_prob);
-
-    // Copy value (fused to avoid separate elementwise kernel for strided->contiguous copy)
     value_out[idx] = value[idx * value_stride];
-
-    // Save RNG state back for next call
     rng_states[idx] = state;
 }
 
@@ -804,15 +832,14 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
         }
 
         // Offset RNG by bank_off so banks don't collide on per-buffer rng slots.
-        sample_logits<<<grid_size(bank_size), BLOCK_SIZE, 0, stream>>>(
+        // Fuses fp32 env.actions write into sample_logits (eliminates separate cast launch).
+        int sb = (bank_size <= 32) ? 32 : BLOCK_SIZE;
+        sample_logits<<<(bank_size + sb - 1) / sb, sb, 0, stream>>>(
             dec_puf, p_logstd, pufferl->act_sizes_puf,
             act_b.data, lp_b.data, val_b.data,
             pufferl->rng_states[buf] + bank_off,
-            mask_b.data, mask_stride_b);
-
-        cast<<<grid_size(numel(act_b.shape)), BLOCK_SIZE, 0, stream>>>(
-                env.actions.data + (long)sub_start * act_cols,
-                act_b.data, numel(act_b.shape));
+            mask_b.data, mask_stride_b,
+            env.actions.data + (long)sub_start * act_cols);
     }
 
     if (capturing) {
