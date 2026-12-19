@@ -188,7 +188,7 @@ static inline std::string find_repo_root(const char* argv0) {
     }
     std::string cur = start;
     for (int depth = 0; depth < 8; depth++) {
-        if (file_exists(cur + "/csrc/nn/config/default.ini") && file_exists(cur + "/Makefile")) {
+        if (file_exists(cur + "/configs/default.cfg") && file_exists(cur + "/Makefile")) {
             return cur;
         }
         std::string par = dirname_of(cur);
@@ -266,7 +266,6 @@ static inline std::string resolve_config_path(const std::string& cfg_arg, const 
         cands.push_back(cfg_arg);
     } else {
         cands.push_back(repo_root + "/" + cfg_arg);
-        cands.push_back(repo_root + "/csrc/nn/" + cfg_arg);
         cands.push_back(cfg_arg);
     }
     for (const auto& c : cands) {
@@ -286,9 +285,9 @@ static inline std::string resolve_config_path(const std::string& cfg_arg, const 
 
 static inline ConfigMap load_config(const std::string& cfg_path_arg, const std::string& repo_root) {
     ConfigMap cfg;
-    std::string def_ini = repo_root + "/csrc/nn/config/default.ini";
-    if (file_exists(def_ini)) {
-        parse_ini_into(def_ini, cfg);
+    std::string def_cfg = repo_root + "/configs/default.cfg";
+    if (file_exists(def_cfg)) {
+        parse_ini_into(def_cfg, cfg);
     }
     std::string resolved = resolve_config_path(cfg_path_arg, repo_root);
     parse_ini_into(resolved, cfg);
