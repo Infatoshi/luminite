@@ -17,7 +17,7 @@
  * per episode, tr_boss_setup_ex spawning the boss on tick 0 at full life,
  * then per env step the 6-head action held for frame_skip ticks through
  * tr_boss_step / tr_boss_reward and the 415-float actor observation. The
- * RL fast-path knobs default to puffer6-luminite config/luminite_boss.ini
+ * RL fast-path knobs default to configs/boss_gauntlet.cfg
  * (skip_dust, skip_dirty, skip_light 1, liquid_radius 200, frame_skip 2)
  * except client: the default is the client frame (client 1, as
  * tests/test_mt_boss.c), because on the dedicated-server tick (client 0)
@@ -37,7 +37,7 @@
  * non-kills (dmg >= --min-dmg) while kills are under half the episodes
  * (the Queen Bee fallback). Scenario paths naming holdout banks are refused.
  *
- * LBC1 layout (puffer6-luminite src/bc.cu): 64-byte header {"LBC1", version
+ * LBC1 layout (csrc/nn/src/bc.cu): 64-byte header {"LBC1", version
  * 1, num_eps, obs_dim 415, num_atns 6, act_sizes {3,3,2,16,4,3,0,0},
  * reserved, total_frames}, int64 offsets[num_eps + 1], float32
  * obs[frames][415], uint8 act[frames][6].

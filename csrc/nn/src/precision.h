@@ -1,5 +1,5 @@
-#ifndef PUFFERLIB_PRECISION_H
-#define PUFFERLIB_PRECISION_H
+#ifndef LUMINITE_NN_PRECISION_H
+#define LUMINITE_NN_PRECISION_H
 
 #ifdef __CUDACC__
 #include <cuda_bf16.h>
@@ -12,4 +12,4 @@ typedef __nv_bfloat16 precision_t;
 
 #endif
 
-#endif // PUFFERLIB_PRECISION_H
+#endif // LUMINITE_NN_PRECISION_H

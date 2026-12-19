@@ -147,7 +147,7 @@ static const int LUM_BOSS_ACT_SIZES[LUM_BOSS_NUM_ATNS] = TR_BOSS_ACT_DIMS;
 #define LUM_MAX_GROUPS  64
 
 /* ============================================================================
- * PufferLib Log / State / Env structs
+ * Env Log / State / Handle structs
  * ============================================================================ */
 
 typedef struct {
@@ -438,7 +438,7 @@ typedef struct Luminite {
     LumPool* pool;
 } Luminite;
 
-static inline void puffer_state_refresh(Luminite* env) { (void)env; }
+static inline void env_state_refresh(Luminite* env) { (void)env; }
 
 /* Progression and boss modes share the 415 + critic obs layout and 6 raw heads. */
 static inline int lum_prog_layout(const LumPool* p) {
@@ -1767,7 +1767,7 @@ static LumPool* lum_pool_create(int n_envs, int n_groups, int frame_skip, int ma
     snprintf(p->tick_env, sizeof(p->tick_env), "%s", tick_env ? tick_env : "");
     snprintf(p->scenario, sizeof(p->scenario), "%s", scenario ? scenario : "");
     static int pool_seq = 0;
-    snprintf(p->shm_path, sizeof(p->shm_path), "/dev/shm/puf6-lum-%d-%d", (int)getpid(),
+    snprintf(p->shm_path, sizeof(p->shm_path), "/dev/shm/lum-shm-%d-%d", (int)getpid(),
              __atomic_fetch_add(&pool_seq, 1, __ATOMIC_RELAXED));
     /* hunt_v5 defaults */
     p->r_dealt = 0.1f; p->r_kill = 1.0f; p->r_taken = 0.05f; p->r_dead = 2.0f;
@@ -2558,7 +2558,7 @@ static int lum_pool_step_int(LumPool* p, Luminite* envs, int lo, int hi, const i
     return 0;
 }
 
-/* PufferLib float-action entry point. */
+/* Float-action step entry point. */
 static inline void lum_pool_step_range(LumPool* p, Luminite* envs, int lo, int hi,
                                 const float* actions_all, float* obs_all,
                                 float* rew_all, float* term_all) {
@@ -2579,9 +2579,8 @@ static inline void lum_pool_step_range(LumPool* p, Luminite* envs, int lo, int h
     free(heap);
 }
 
-/* Runtime knob update on every live pool (e.g. goexplore_p annealing from
- * Python via _C.set_env_param). Returns the number of pools updated, -1 for
- * an unknown key. */
+/* Runtime knob update on every live pool (e.g. goexplore_p annealing).
+ * Returns the number of pools updated, -1 for an unknown key. */
 __attribute__((unused)) static int lum_set_param_all(const char* key, double v) {
     if (!key) return -1;
     if (strcmp(key, "goexplore_p") == 0) {
@@ -2604,7 +2603,7 @@ __attribute__((unused)) static int lum_set_param_all(const char* key, double v) 
     return -1;
 }
 
-/* Standard PufferLib per-env stubs (batched paths override these via MY_VEC_*) */
+/* Per-env stubs (batched paths override these via MY_VEC_*) */
 static inline void c_reset(Luminite* env) { (void)env; }
 static inline void c_step(Luminite* env) { (void)env; }
 static inline void c_render(Luminite* env) { (void)env; }
@@ -2614,4 +2613,4 @@ static inline void c_close(Luminite* env) { (void)env; }
 }
 #endif
 
-#endif /* PUFFER_OCEAN_LUMINITE_H */
+#endif /* LUMINITE_NN_ENV_H */

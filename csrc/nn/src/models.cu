@@ -1,7 +1,7 @@
 // Removed vector dependency for MinGRU activations - now uses raw pointers
 
-#ifndef PUFFERLIB_MODELS_CU
-#define PUFFERLIB_MODELS_CU
+#ifndef LUMINITE_NN_MODELS_CU
+#define LUMINITE_NN_MODELS_CU
 
 #include <cstdint>
 #include <stdlib.h>
@@ -420,7 +420,7 @@ __global__ void mingru_scan_backward_ref(PrefixScan scan,
     }
 }
 
-// Split the reverse scan into independent chunks (from pufferlib-pr-trainer dd6c1fa0).
+// Split the reverse scan into independent chunks for parallelism.
 // Builds chunk-local values in parallel, replays the cheap carries in reference
 // order, then applies all chunks in parallel. Bitwise-identical to _ref for T <= 256.
 #define MINGRU_BACKWARD_CHUNK 4
@@ -639,16 +639,16 @@ static PrecisionTensor encoder_forward(void* w, void* activations, PrecisionTens
 #if ALIAS_TRAIN_LINEAR_INPUTS
         a->saved_input.data = mm_in.data;
 #else
-        puf_copy(&a->saved_input, &mm_in, stream);
+        nn_copy(&a->saved_input, &mm_in, stream);
 #endif
     }
-    puf_mm(&mm_in, &ew->weight, &a->out, stream);
+    nn_mm(&mm_in, &ew->weight, &a->out, stream);
     return a->out;
 }
 
 static void encoder_backward(void* w, void* activations, PrecisionTensor grad, cudaStream_t stream) {
     EncoderActivations* a = (EncoderActivations*)activations;
-    puf_mm_tn(&grad, &a->saved_input, &a->wgrad_scratch, stream);
+    nn_mm_tn(&grad, &a->saved_input, &a->wgrad_scratch, stream);
 }
 
 static void encoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
@@ -657,7 +657,7 @@ static void encoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
         .data = ew->weight.data,
         .shape = {ew->out_dim, ew->in_dim},
     };
-    puf_kaiming_init(&wt, std::sqrt(2.0f), (*seed)++, stream);
+    nn_kaiming_init(&wt, std::sqrt(2.0f), (*seed)++, stream);
 }
 
 static void encoder_reg_params(void* w, Allocator* alloc) {
@@ -729,10 +729,10 @@ static PrecisionTensor decoder_forward(void* w, void* activations, PrecisionTens
 #if ALIAS_TRAIN_LINEAR_INPUTS
         a->saved_input.data = input.data;
 #else
-        puf_copy(&a->saved_input, &input, stream);
+        nn_copy(&a->saved_input, &input, stream);
 #endif
     }
-    puf_mm(&input, &dw->weight, &a->out, stream);
+    nn_mm(&input, &dw->weight, &a->out, stream);
     return a->out;
 }
 
@@ -742,7 +742,7 @@ static void decoder_init_weights(void* w, ulong* seed, cudaStream_t stream) {
         .data = dw->weight.data,
         .shape = {dw->output_dim + 1, dw->hidden_dim},
     };
-    puf_kaiming_init(&wt, 1.0f, (*seed)++, stream);
+    nn_kaiming_init(&wt, 1.0f, (*seed)++, stream);
 }
 
 static void decoder_reg_params(void* w, Allocator* alloc) {
@@ -807,12 +807,12 @@ static PrecisionTensor decoder_backward(void* w, void* activations,
     int od = dw->output_dim, od1 = od + 1;
     assemble_decoder_grad<<<grid_size(B_TT * od1), BLOCK_SIZE, 0, stream>>>(
         a->grad_out.data, grad_logits.data, grad_value.data, B_TT, od, od1);
-    puf_mm_tn(&a->grad_out, &a->saved_input, &a->wgrad_scratch, stream);
+    nn_mm_tn(&a->grad_out, &a->saved_input, &a->wgrad_scratch, stream);
     if (dw->continuous && grad_logstd.data != nullptr) {
         sum_rows_to_precision_kernel<<<grid_size(dw->output_dim), BLOCK_SIZE, 0, stream>>>(
             a->logstd_scratch.data, grad_logstd.data, B_TT, dw->output_dim);
     }
-    puf_mm_nn(&a->grad_out, &dw->weight, &a->grad_input, stream);
+    nn_mm_nn(&a->grad_out, &dw->weight, &a->grad_input, stream);
     return a->grad_input;
 }
 
@@ -857,7 +857,7 @@ static void mingru_init_weights(void* w, ulong* seed, cudaStream_t stream) {
             .data = m->weights[i].data,
             .shape = {3 * m->hidden, m->hidden},
         };
-        puf_kaiming_init(&w2d, 1.0f, (*seed)++, stream);
+        nn_kaiming_init(&w2d, 1.0f, (*seed)++, stream);
     }
 }
 
@@ -963,11 +963,11 @@ static PrecisionTensor mingru_forward(void* w, PrecisionTensor x, PrecisionTenso
     int H = state.shape[2];
     for (int i = 0; i < m->num_layers; i++) {
         PrecisionTensor state_i = mingru_state_layer(m, state, i);
-        puf_mm(&x, &m->weights[i], &a->combined[i], stream);
+        nn_mm(&x, &m->weights[i], &a->combined[i], stream);
         mingru_gate<<<grid_size(B*H), BLOCK_SIZE, 0, stream>>>(
             a->out.data, a->next_state.data,
             a->combined[i].data, state_i.data, x.data, a->terminals_ptr, H, B);
-        puf_copy(&state_i, &a->next_state, stream);
+        nn_copy(&state_i, &a->next_state, stream);
         x = a->out;
     }
     return x;
@@ -982,10 +982,10 @@ static PrecisionTensor mingru_forward_train(void* w, PrecisionTensor x, Precisio
 #if ALIAS_TRAIN_LINEAR_INPUTS
         a->saved_inputs[i].data = x.data;
 #else
-        puf_copy(&a->saved_inputs[i], &x, stream);
+        nn_copy(&a->saved_inputs[i], &x, stream);
 #endif
         PrecisionTensor state_i = mingru_state_layer(m, state, i);
-        puf_mm(&x, &m->weights[i], &a->combined_bufs[i], stream);
+        nn_mm(&x, &m->weights[i], &a->combined_bufs[i], stream);
         a->scan_bufs[i].combined_ptr = a->combined_bufs[i].data;
         a->scan_bufs[i].state_ptr = state_i.data;
         a->scan_bufs[i].input_ptr = a->saved_inputs[i].data;
@@ -1002,13 +1002,13 @@ static PrecisionTensor mingru_backward(void* w, PrecisionTensor grad, void* acti
     for (int i = m->num_layers - 1; i >= 0; i--) {
         PrefixScan& scan = a->scan_bufs[i];
         mingru_scan_backward(scan, grad.data, a->grad_next_state.data, stream);
-        puf_mm_tn(&scan.grad_combined, &a->saved_inputs[i], &a->wgrad_scratch[i], stream);
+        nn_mm_tn(&scan.grad_combined, &a->saved_inputs[i], &a->wgrad_scratch[i], stream);
 #if MINGRU_FUSE_HIGHWAY_GRAD_ADD
-        puf_addmm_nn(&scan.grad_combined, &m->weights[i], &scan.grad_input,
+        nn_addmm_nn(&scan.grad_combined, &m->weights[i], &scan.grad_input,
             1.0f, 1.0f, stream);
         grad = scan.grad_input;
 #else
-        puf_mm_nn(&scan.grad_combined, &m->weights[i], &a->grad_input_buf, stream);
+        nn_mm_nn(&scan.grad_combined, &m->weights[i], &a->grad_input_buf, stream);
         int n = numel(scan.grad_input.shape);
         add_kernel<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
             a->grad_input_buf.data, scan.grad_input.data, n);
@@ -1136,11 +1136,11 @@ static void asym_critic_reg_params(AsymCriticWeights* cw, Allocator* alloc) {
 }
 
 static void asym_critic_init_weights(AsymCriticWeights* cw, ulong* seed, cudaStream_t stream) {
-    puf_kaiming_init(&cw->fc1_w, std::sqrt(2.0f), (*seed)++, stream);
+    nn_kaiming_init(&cw->fc1_w, std::sqrt(2.0f), (*seed)++, stream);
     cudaMemsetAsync(cw->fc1_b.data, 0, numel(cw->fc1_b.shape) * sizeof(precision_t), stream);
-    puf_kaiming_init(&cw->fc2_w, std::sqrt(2.0f), (*seed)++, stream);
+    nn_kaiming_init(&cw->fc2_w, std::sqrt(2.0f), (*seed)++, stream);
     cudaMemsetAsync(cw->fc2_b.data, 0, numel(cw->fc2_b.shape) * sizeof(precision_t), stream);
-    puf_kaiming_init(&cw->val_w, 1.0f, (*seed)++, stream);
+    nn_kaiming_init(&cw->val_w, 1.0f, (*seed)++, stream);
     cudaMemsetAsync(cw->val_b.data, 0, numel(cw->val_b.shape) * sizeof(precision_t), stream);
 }
 
@@ -1203,15 +1203,15 @@ static void asym_critic_forward(AsymCriticWeights* cw, AsymCriticActivations* ca
     int od1 = dec_out.shape[1];
     asym_slice_cols_kernel<<<grid_size(B * cw->critic_obs_size), BLOCK_SIZE, 0, stream>>>(
         ca->critic_in.data, obs.data, B, cw->critic_obs_size, total_obs, cw->actor_obs_size);
-    puf_mm(&ca->critic_in, &cw->fc1_w, &ca->h1, stream);
+    nn_mm(&ca->critic_in, &cw->fc1_w, &ca->h1, stream);
     asym_bias_relu_kernel<<<grid_size(B * CH), BLOCK_SIZE, 0, stream>>>(
         ca->h1.data, cw->fc1_b.data, B * CH, CH);
-    puf_mm(&ca->h1, &cw->fc2_w, &ca->h2, stream);
+    nn_mm(&ca->h1, &cw->fc2_w, &ca->h2, stream);
     asym_bias_relu_kernel<<<grid_size(B * CH), BLOCK_SIZE, 0, stream>>>(
         ca->h2.data, cw->fc2_b.data, B * CH, CH);
     asym_concat2_kernel<<<grid_size(B * (cw->hidden_size + CH)), BLOCK_SIZE, 0, stream>>>(
         ca->v_in.data, h.data, ca->h2.data, B, cw->hidden_size, CH);
-    puf_mm(&ca->v_in, &cw->val_w, &ca->v_out, stream);
+    nn_mm(&ca->v_in, &cw->val_w, &ca->v_out, stream);
     asym_write_val_col_kernel<<<grid_size(B), BLOCK_SIZE, 0, stream>>>(
         dec_out.data, ca->v_out.data, cw->val_b.data, B, od1);
 }
@@ -1224,21 +1224,21 @@ static void asym_critic_backward(AsymCriticWeights* cw, AsymCriticActivations* c
     asym_extract_val_grad_kernel<<<grid_size(B_TT), BLOCK_SIZE, 0, stream>>>(
         ca->grad_v_out.data, grad_value.data, B_TT);
     asym_bias_grad_kernel<<<1, 256, 0, stream>>>(ca->val_bgrad.data, ca->grad_v_out.data, B_TT, 1);
-    puf_mm_tn(&ca->grad_v_out, &ca->v_in, &ca->val_wgrad, stream);
-    puf_mm_nn(&ca->grad_v_out, &cw->val_w, &ca->grad_v_in, stream);
+    nn_mm_tn(&ca->grad_v_out, &ca->v_in, &ca->val_wgrad, stream);
+    nn_mm_nn(&ca->grad_v_out, &cw->val_w, &ca->grad_v_in, stream);
     asym_split_add_kernel<<<grid_size(B_TT * (cw->hidden_size + CH)), BLOCK_SIZE, 0, stream>>>(
         grad_h.data, ca->grad_h2.data, ca->grad_v_in.data, B_TT, cw->hidden_size, CH, detach_h ? 0 : 1);
 
     asym_relu_bwd_kernel<<<grid_size(B_TT * CH), BLOCK_SIZE, 0, stream>>>(
         ca->grad_h2.data, ca->h2.data, B_TT * CH);
     asym_bias_grad_kernel<<<CH, 256, 0, stream>>>(ca->fc2_bgrad.data, ca->grad_h2.data, B_TT, CH);
-    puf_mm_tn(&ca->grad_h2, &ca->h1, &ca->fc2_wgrad, stream);
-    puf_mm_nn(&ca->grad_h2, &cw->fc2_w, &ca->grad_h1, stream);
+    nn_mm_tn(&ca->grad_h2, &ca->h1, &ca->fc2_wgrad, stream);
+    nn_mm_nn(&ca->grad_h2, &cw->fc2_w, &ca->grad_h1, stream);
 
     asym_relu_bwd_kernel<<<grid_size(B_TT * CH), BLOCK_SIZE, 0, stream>>>(
         ca->grad_h1.data, ca->h1.data, B_TT * CH);
     asym_bias_grad_kernel<<<CH, 256, 0, stream>>>(ca->fc1_bgrad.data, ca->grad_h1.data, B_TT, CH);
-    puf_mm_tn(&ca->grad_h1, &ca->critic_in, &ca->fc1_wgrad, stream);
+    nn_mm_tn(&ca->grad_h1, &ca->critic_in, &ca->fc1_wgrad, stream);
 }
 
 struct Policy {
@@ -1292,28 +1292,28 @@ PrecisionTensor policy_forward(Policy* p, PolicyWeights& w, PolicyActivations& a
 PrecisionTensor policy_forward_train(Policy* p, PolicyWeights& w, PolicyActivations& activations,
         PrecisionTensor x, PrecisionTensor state, cudaStream_t stream) {
     int B = x.shape[0], TT = x.shape[1];
-    PrecisionTensor obs_flat = *puf_squeeze(&x, 0);
+    PrecisionTensor obs_flat = *nn_squeeze(&x, 0);
     PrecisionTensor h = p->encoder.forward(w.encoder, activations.encoder, obs_flat, stream);
-    h = p->network.forward_train(w.network, *puf_unsqueeze(&h, 0, B, TT), state, activations.network, stream);
-    PrecisionTensor h_flat = *puf_squeeze(&h, 0);
+    h = p->network.forward_train(w.network, *nn_unsqueeze(&h, 0, B, TT), state, activations.network, stream);
+    PrecisionTensor h_flat = *nn_squeeze(&h, 0);
     PrecisionTensor dec_out = p->decoder.forward(w.decoder, activations.decoder, h_flat, stream);
     if (p->critic_obs_size > 0) {
         asym_critic_forward(w.asym_critic, activations.asym_critic, obs_flat, h_flat, dec_out, stream);
     }
-    return *puf_unsqueeze(&dec_out, 0, B, TT);
+    return *nn_unsqueeze(&dec_out, 0, B, TT);
 }
 
 void policy_backward(Policy* p, PolicyWeights& w, PolicyActivations& activations,
         FloatTensor grad_logits, FloatTensor grad_logstd, FloatTensor grad_value, cudaStream_t stream) {
     int B = grad_logits.shape[0], TT = grad_logits.shape[1];
-    FloatTensor dec_grad_val = (p->critic_obs_size > 0) ? FloatTensor() : *puf_squeeze(&grad_value, 0);
+    FloatTensor dec_grad_val = (p->critic_obs_size > 0) ? FloatTensor() : *nn_squeeze(&grad_value, 0);
     PrecisionTensor grad_h = p->decoder.backward(w.decoder, activations.decoder,
-        *puf_squeeze(&grad_logits, 0), grad_logstd, dec_grad_val, stream);
+        *nn_squeeze(&grad_logits, 0), grad_logstd, dec_grad_val, stream);
     if (p->critic_obs_size > 0) {
-        asym_critic_backward(w.asym_critic, activations.asym_critic, *puf_squeeze(&grad_value, 0), grad_h,
+        asym_critic_backward(w.asym_critic, activations.asym_critic, *nn_squeeze(&grad_value, 0), grad_h,
                              p->detach_critic, stream);
     }
-    grad_h = p->network.backward(w.network, *puf_unsqueeze(&grad_h, 0, B, TT), activations.network, stream);
+    grad_h = p->network.backward(w.network, *nn_unsqueeze(&grad_h, 0, B, TT), activations.network, stream);
     p->encoder.backward(w.encoder, activations.encoder, grad_h, stream);
 }
 
@@ -1384,4 +1384,4 @@ void policy_weights_free(Policy* p, PolicyWeights* w) {
     free(w->asym_critic);
 }
 
-#endif // PUFFERLIB_MODELS_CU
+#endif // LUMINITE_NN_MODELS_CU

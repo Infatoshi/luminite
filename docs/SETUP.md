@@ -17,7 +17,7 @@ sudo apt-get install -y \
 ```
 
 - `dotnet-sdk-8.0` is only needed to unpack `.xnb` sprites/SFX from Steam `Terraria/Content` (via `oracle/bootstrap/tools/XnbDump`) or to run the optional C# oracle.
-- For GPU RL training (`make nn`), install the NVIDIA CUDA Toolkit (`nvcc`), `libcudnn9-dev` (cuDNN), and `libnccl-dev` (NCCL). No Python, `.venv`, `numpy`, or `pybind11` is required.
+- For GPU RL training (`make nn`), install the NVIDIA CUDA Toolkit (`nvcc`) and `libnccl-dev` (NCCL). No cuDNN, Python, `.venv`, `numpy`, or `pybind11` is required.
 - For interactive desktop play (`WITH_SDL=1`), also install `libsdl2-dev` (on macOS: `brew install sdl2 zstd openssl`).
 
 ### Step B: Bring your Steam Terraria 1.4.4.9 files to the Linux rig
@@ -97,7 +97,7 @@ Training, evaluation, behavioral cloning, and DAgger all compile into one standa
 make -j$(nproc) nn TOWN_NAMES_JSON="$PWD/out/Town.json"
 ```
 
-If cuDNN or NCCL live in custom prefixes rather than `/usr/include` or `/usr/local/cuda`, pass `CUDNN_DIR=/path/to/cudnn NCCL_DIR=/path/to/nccl`.
+If NCCL lives in a custom prefix rather than `/usr/include` or `/usr/local/cuda`, pass `NCCL_DIR=/path/to/nccl`.
 
 ### Step F: Verify the build
 

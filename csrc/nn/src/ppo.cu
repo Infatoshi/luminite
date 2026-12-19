@@ -7,7 +7,7 @@
 
 #include <time.h>
 #include "models.cu"
-#include "ocean.cu"
+#include "encoder.cu"
 #include "muon.cu"
 #include "vecenv.h"
 
@@ -186,16 +186,16 @@ struct PPOKernelArgs {
     bool is_continuous;
 };
 
-struct PPOBuffersPuf {
+struct PPOBuffers {
     FloatTensor loss_output, grad_loss;
     FloatTensor saved_for_bwd;
     FloatTensor grad_logits, grad_values, grad_logstd, adv_scratch, partials;
 };
 
-void register_ppo_buffers(PPOBuffersPuf& bufs, Allocator* alloc, int N, int T, int A_total, bool is_continuous) {
+void register_ppo_buffers(PPOBuffers& bufs, Allocator* alloc, int N, int T, int A_total, bool is_continuous) {
     long total = (long)N * T;
     long partial_blocks = (total + PPO_THREADS - 1) / PPO_THREADS;
-    bufs = (PPOBuffersPuf){
+    bufs = (PPOBuffers){
         .loss_output = {.shape = {1}},
         .grad_loss = {.shape = {1}},
         .saved_for_bwd = {.shape = {total, 5}},
@@ -217,13 +217,13 @@ void register_ppo_buffers(PPOBuffersPuf& bufs, Allocator* alloc, int N, int T, i
     alloc_register(alloc, &bufs.partials);
 }
 
-#define PUFFER_CURRICULUM_TYPES
+#define NN_CURRICULUM_TYPES
 #include "curriculum.cu"
-#undef PUFFER_CURRICULUM_TYPES
+#undef NN_CURRICULUM_TYPES
 
 // Slice: select dim0 index t, then narrow dim0 from start for count.
 // 3D (T, B, F) -> (count, F); 2D (T, B) -> (count,)
-inline PrecisionTensor puf_slice(PrecisionTensor& p, int t, int start, int count) {
+inline PrecisionTensor nn_slice(PrecisionTensor& p, int t, int start, int count) {
     if (ndim(p.shape) == 3) {
         long B = p.shape[1], F = p.shape[2];
         return {.data = p.data + (t*B + start)*F, .shape = {count, F}};
@@ -345,7 +345,7 @@ typedef struct {
     PolicyWeights weights;
     Allocator params_alloc;
     Allocator acts_alloc;
-    PrecisionTensor param_puf;
+    PrecisionTensor params;
     FloatTensor master_weights;
     PrecisionTensor* buffer_states;         // [num_buffers]
     PolicyActivations* buffer_activations;  // [num_buffers]
@@ -372,21 +372,21 @@ typedef struct {
     RolloutBuf train_rollouts;  // Pre-allocated transposed copy for train_impl
     EnvBuf env;
     TrainGraph train_buf;
-    PrecisionTensor advantages_puf;  // Pre-allocated for train_impl (B, T)
+    PrecisionTensor advantages;  // Pre-allocated for train_impl (B, T)
     cudaGraphExec_t* fused_rollout_cudagraphs;  // [horizon][num_buffers]
     cudaGraphExec_t train_cudagraph;
     cudaStream_t* streams;  // per-buffer raw CUDA streams
     cudaStream_t default_stream;  // main-thread stream (captured once at init)
-    IntTensor act_sizes_puf;    // CUDA int32 tensor of action head sizes
-    FloatTensor losses_puf;     // (NUM_LOSSES,) f32 accumulator
-    PPOBuffersPuf ppo_bufs_puf; // Pre-allocated buffers for ppo_loss_fwd_bwd
+    IntTensor act_sizes;    // CUDA int32 tensor of action head sizes
+    FloatTensor losses;     // (NUM_LOSSES,) f32 accumulator
+    PPOBuffers ppo_bufs; // Pre-allocated buffers for ppo_loss_fwd_bwd
     PrioBuffers prio_bufs;      // Pre-allocated buffers for prio_replay
     StateBuffer state_buf;      // Optional curriculum state buffer
     int curriculum_enabled;
-    FloatTensor master_weights;  // fp32 master weights (flat); same buffer as param_puf in fp32 mode
-    PrecisionTensor param_puf;
-    PrecisionTensor grad_puf;
-    LongTensor rng_offset_puf;   // (num_buffers+1,) int64 CUDA device counters
+    FloatTensor master_weights;  // fp32 master weights (flat); same buffer as params in fp32 mode
+    PrecisionTensor params;
+    PrecisionTensor grads;
+    LongTensor rng_offsets;   // (num_buffers+1,) int64 CUDA device counters
     ProfileT profile;
     nvmlDevice_t nvml_device;
     long epoch;
@@ -415,9 +415,9 @@ typedef struct {
     bool ref_kl_enabled;
     PolicyWeights ref_weights;
     Allocator ref_params_alloc;
-    PrecisionTensor ref_param_puf;
+    PrecisionTensor ref_params;
     PrecisionTensor ref_dec_out;  // (minibatch_segments, horizon, decoder_output_size + 1)
-    FloatTensor ref_kl_coef_puf;  // (1,) device scalar updated per epoch
+    FloatTensor ref_kl_coef_dev;  // (1,) device scalar updated per epoch
     // Explained variance of the value head vs GAE returns (1 - Var(adv) / Var(ret))
     FloatTensor ev_scratch;       // (2,)
     float last_explained_variance;
@@ -427,24 +427,24 @@ typedef struct {
     bool ent_ema_inited;
     float ent_coef_eff;
     float last_ent_coef;
-    FloatTensor ent_coef_puf;     // (1,) device scalar updated per epoch
+    FloatTensor ent_coef_dev;     // (1,) device scalar updated per epoch
     // Critic-only warmup (hypers.critic_warmup_epochs > 0). Device scalar is 1.0
     // while an epoch is in warmup, 0.0 otherwise (and between train_impl calls so
     // bc_train is unaffected). Read inside the train cudagraph via pointer.
-    FloatTensor critic_warmup_puf;  // (1,) or .data == nullptr when disabled
+    FloatTensor critic_warmup_dev;  // (1,) or .data == nullptr when disabled
     int critic_warmup_log_state;    // 0 = nothing printed, 1 = start printed, 2 = end printed
     bool init_done;
-} PuffeRL;
+} Trainer;
 
-#define PUFFER_CURRICULUM_IMPL
+#define NN_CURRICULUM_IMPL
 #include "curriculum.cu"
-#undef PUFFER_CURRICULUM_IMPL
+#undef NN_CURRICULUM_IMPL
 
-Dict* log_environments_impl(PuffeRL& pufferl) {
+Dict* log_environments_impl(Trainer& trainer) {
     // Capacity raised from 32 to 64 to accommodate chess's per-bank
     // hist_score_bank_<b> / hist_n_bank_<b> entries (16 keys for 8 banks).
     Dict* out = create_dict(64);
-    static_vec_log(pufferl.vec, out);
+    static_vec_log(trainer.vec, out);
     return out;
 }
 
@@ -461,8 +461,8 @@ static thread_local cudaStream_t tl_stream = 0;
 
 // Thread initialization callback - sets thread-local stream once per thread
 extern "C" void thread_init_wrapper(void* ctx, int buf) {
-    PuffeRL* pufferl = (PuffeRL*)ctx;
-    tl_stream = pufferl->streams[buf];
+    Trainer* trainer = (Trainer*)ctx;
+    tl_stream = trainer->streams[buf];
 }
 
 __global__ void rng_init(curandStatePhilox4_32_10_t* states, uint64_t seed, int n) {
@@ -499,8 +499,8 @@ __device__ __forceinline__ float masked_logit(const precision_t* logits,
 // Optionally fuses fp32 env_actions_out write to eliminate a separate cast kernel launch.
 __global__ void sample_logits(
         PrecisionTensor dec_out,              // (B, logits_dim + 1 for values)
-        PrecisionTensor logstd_puf,           // (1, od) - continuous actions only
-        IntTensor act_sizes_puf,              // (num_atns,) action head sizes
+        PrecisionTensor logstd_t,             // (1, od) - continuous actions only
+        IntTensor act_sizes_t,                // (num_atns,) action head sizes
         precision_t* __restrict__ actions,    // (B, num_atns)
         precision_t* __restrict__ logprobs,   // (B,)
         precision_t* __restrict__ value_out,  // (B,)
@@ -510,13 +510,13 @@ __global__ void sample_logits(
         float* __restrict__ env_actions_out) {// optional (B, num_atns) fp32 mirror
     int B = dec_out.shape[0];
     int fused_cols = dec_out.shape[1];
-    int num_atns = numel(act_sizes_puf.shape);
-    const int* act_sizes = act_sizes_puf.data;
+    int num_atns = numel(act_sizes_t.shape);
+    const int* act_sizes = act_sizes_t.data;
     const precision_t* logits = dec_out.data;
     int logits_stride = fused_cols;
     int value_stride = fused_cols;
-    bool is_continuous = logstd_puf.data != nullptr && numel(logstd_puf.shape) > 0;
-    const precision_t* logstd = logstd_puf.data;
+    bool is_continuous = logstd_t.data != nullptr && numel(logstd_t.shape) > 0;
+    const precision_t* logstd = logstd_t.data;
     const precision_t* value = logits + (fused_cols - 1);  // last column
 
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -716,54 +716,54 @@ __global__ void compute_ev_kernel(
 // Single step rollout forward pass. Called by each environment worker in their
 // own buffer thread. This operation is cudagraphed.
 extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
-    PuffeRL* pufferl = (PuffeRL*)ctx;
-    HypersT& hypers = pufferl->hypers;
-    if (pufferl->curriculum_enabled) {
-        capture_curriculum_checkpoint(pufferl, buf, t);
+    Trainer* trainer = (Trainer*)ctx;
+    HypersT& hypers = trainer->hypers;
+    if (trainer->curriculum_enabled) {
+        capture_curriculum_checkpoint(trainer, buf, t);
     }
     int graph = t * hypers.num_buffers + buf;
     profile_begin("fused_rollout", hypers.profile);
 
     cudaStream_t current_stream = tl_stream;
-    if (pufferl->rollout_captured) {
-        assert(cudaGraphLaunch(pufferl->fused_rollout_cudagraphs[graph], current_stream) == cudaSuccess
+    if (trainer->rollout_captured) {
+        assert(cudaGraphLaunch(trainer->fused_rollout_cudagraphs[graph], current_stream) == cudaSuccess
                 && "cudaGraphLaunch failed");
         profile_end(hypers.profile);
         return;
     }
 
-    bool capturing = pufferl->epoch == hypers.cudagraphs;
+    bool capturing = trainer->epoch == hypers.cudagraphs;
     if (capturing) {
         assert(cudaStreamBeginCapture(current_stream, cudaStreamCaptureModeGlobal) == cudaSuccess
                 && "cudaStreamBeginCapture failed");
     }
 
-    RolloutBuf& rollouts = pufferl->rollouts;
-    EnvBuf& env = pufferl->env;
-    int block_size = pufferl->vec->total_agents / hypers.num_buffers;
+    RolloutBuf& rollouts = trainer->rollouts;
+    EnvBuf& env = trainer->env;
+    int block_size = trainer->vec->total_agents / hypers.num_buffers;
     int start = buf * block_size;
     cudaStream_t stream = current_stream;
 
     // Copy observations, rewards, terminals from GPU env buffers to rollout buffer
     OBS_TENSOR_T& obs_env = env.obs;
     int n = block_size * obs_env.shape[1];
-    PrecisionTensor obs_dst = puf_slice(rollouts.observations, t, start, block_size);
+    PrecisionTensor obs_dst = nn_slice(rollouts.observations, t, start, block_size);
     cast<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
         obs_dst.data, obs_env.data + (long)start*obs_env.shape[1], n);
 
-    PrecisionTensor rew_dst = puf_slice(rollouts.rewards, t, start, block_size);
+    PrecisionTensor rew_dst = nn_slice(rollouts.rewards, t, start, block_size);
     n = block_size;
     cast<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
         rew_dst.data, env.rewards.data + start, n);
 
-    PrecisionTensor term_dst = puf_slice(rollouts.terminals, t, start, block_size);
+    PrecisionTensor term_dst = nn_slice(rollouts.terminals, t, start, block_size);
     cast<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
         term_dst.data, env.terminals.data + start, n);
 
     if (t == 0 && hypers.carry_state && rollouts.init_states.data != nullptr) {
         int st_n = hypers.num_layers * block_size * hypers.hidden_size;
         snapshot_init_states_kernel<<<grid_size(st_n), BLOCK_SIZE, 0, stream>>>(
-            rollouts.init_states.data, pufferl->buffer_states[buf].data,
+            rollouts.init_states.data, trainer->buffer_states[buf].data,
             start, block_size, hypers.num_layers, hypers.hidden_size);
     }
 
@@ -773,7 +773,7 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
     if (rollouts.action_mask.data != nullptr) {
         int mask_size = rollouts.action_mask.shape[2];
         mask_stride = mask_size;
-        mask_slice = puf_slice(rollouts.action_mask, t, start, block_size);
+        mask_slice = nn_slice(rollouts.action_mask, t, start, block_size);
         int mask_n = block_size * mask_size;
         cast<<<grid_size(mask_n), BLOCK_SIZE, 0, stream>>>(
             mask_slice.data,
@@ -785,11 +785,11 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
     // [bank_layout[b], bank_layout[b+1]) within every buffer's chunk; layout is
     // per-buffer-relative so each worker writes only inside its own chunk.
     // Cudagraph capture absorbs the extra kernel launches.
-    int num_banks = 1 + pufferl->num_frozen_banks;
+    int num_banks = 1 + trainer->num_frozen_banks;
     long act_cols = env.actions.shape[1];
     for (int b = 0; b < num_banks; b++) {
-        int bank_off = pufferl->bank_layout ? pufferl->bank_layout[b] : 0;
-        int bank_end = pufferl->bank_layout ? pufferl->bank_layout[b + 1] : block_size;
+        int bank_off = trainer->bank_layout ? trainer->bank_layout[b] : 0;
+        int bank_end = trainer->bank_layout ? trainer->bank_layout[b + 1] : block_size;
         int bank_size = bank_end - bank_off;
         if (bank_size == 0) continue;
 
@@ -798,12 +798,12 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
         PolicyActivations* a_bank;
         PrecisionTensor* s_bank;
         if (b == 0) {
-            p_bank = &pufferl->policy;
-            w_bank = &pufferl->weights;
-            a_bank = &pufferl->buffer_activations[buf];
-            s_bank = &pufferl->buffer_states[buf];
+            p_bank = &trainer->policy;
+            w_bank = &trainer->weights;
+            a_bank = &trainer->buffer_activations[buf];
+            s_bank = &trainer->buffer_states[buf];
         } else {
-            WeightBank* fb = &pufferl->frozen_banks[b - 1];
+            WeightBank* fb = &trainer->frozen_banks[b - 1];
             p_bank = &fb->policy;
             w_bank = &fb->weights;
             a_bank = &fb->buffer_activations[buf];
@@ -811,19 +811,19 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
         }
 
         int sub_start = start + bank_off;
-        PrecisionTensor obs_b   = puf_slice(rollouts.observations, t, sub_start, bank_size);
-        PrecisionTensor act_b   = puf_slice(rollouts.actions,      t, sub_start, bank_size);
-        PrecisionTensor lp_b    = puf_slice(rollouts.logprobs,     t, sub_start, bank_size);
-        PrecisionTensor val_b   = puf_slice(rollouts.values,       t, sub_start, bank_size);
+        PrecisionTensor obs_b   = nn_slice(rollouts.observations, t, sub_start, bank_size);
+        PrecisionTensor act_b   = nn_slice(rollouts.actions,      t, sub_start, bank_size);
+        PrecisionTensor lp_b    = nn_slice(rollouts.logprobs,     t, sub_start, bank_size);
+        PrecisionTensor val_b   = nn_slice(rollouts.values,       t, sub_start, bank_size);
         PrecisionTensor mask_b  = {};
         int mask_stride_b = 0;
         if (rollouts.action_mask.data != nullptr) {
-            mask_b = puf_slice(rollouts.action_mask, t, sub_start, bank_size);
+            mask_b = nn_slice(rollouts.action_mask, t, sub_start, bank_size);
             mask_stride_b = mask_stride;
         }
 
         policy_set_terminals(*a_bank, hypers.carry_state ? (term_dst.data + bank_off) : nullptr);
-        PrecisionTensor dec_puf = policy_forward(p_bank, *w_bank, *a_bank, obs_b, *s_bank, stream);
+        PrecisionTensor dec_t = policy_forward(p_bank, *w_bank, *a_bank, obs_b, *s_bank, stream);
 
         PrecisionTensor p_logstd = {};
         DecoderWeights* dw = (DecoderWeights*)w_bank->decoder;
@@ -835,9 +835,9 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
         // Fuses fp32 env.actions write into sample_logits (eliminates separate cast launch).
         int sb = (bank_size <= 32) ? 32 : BLOCK_SIZE;
         sample_logits<<<(bank_size + sb - 1) / sb, sb, 0, stream>>>(
-            dec_puf, p_logstd, pufferl->act_sizes_puf,
+            dec_t, p_logstd, trainer->act_sizes,
             act_b.data, lp_b.data, val_b.data,
-            pufferl->rng_states[buf] + bank_off,
+            trainer->rng_states[buf] + bank_off,
             mask_b.data, mask_stride_b,
             env.actions.data + (long)sub_start * act_cols);
     }
@@ -846,7 +846,7 @@ extern "C" void net_callback_wrapper(void* ctx, int buf, int t) {
         cudaGraph_t _graph;
         assert(cudaStreamEndCapture(current_stream, &_graph) == cudaSuccess
                 && "cudaStreamEndCapture failed");
-        assert(cudaGraphInstantiate(&pufferl->fused_rollout_cudagraphs[graph], _graph, 0) == cudaSuccess
+        assert(cudaGraphInstantiate(&trainer->fused_rollout_cudagraphs[graph], _graph, 0) == cudaSuccess
                 && "cudaGraphInstantiate failed");
         assert(cudaGraphDestroy(_graph) == cudaSuccess && "cudaGraphDestroy failed");
         cudaDeviceSynchronize();
@@ -1224,7 +1224,7 @@ void ppo_loss_fwd_bwd(
         TrainGraph& graph,
         IntTensor& act_sizes, FloatTensor& losses_acc,
         float clip_coef, float vf_clip_coef, float vf_coef, float ent_coef,
-        PPOBuffersPuf& bufs, bool is_continuous,
+        PPOBuffers& bufs, bool is_continuous,
         cudaStream_t stream,
         const precision_t* ref_logits_ptr = nullptr,
         const float* ref_kl_coef_ptr = nullptr,
@@ -1294,13 +1294,13 @@ void ppo_loss_fwd_bwd(
         bufs.loss_output.data, losses_acc.data, ppo_partials_buf, ppo_grid);
 }
 
-// Experience the puffer advantage! Generalized advantage estimation + V-Trace
+// Generalized advantage estimation + V-Trace
 // importance sampling correction in a single streamlined operation
-__device__ void puff_advantage_row_scalar(
+__device__ void gae_advantage_row_scalar(
         const precision_t* values, const precision_t* rewards, const precision_t* dones,
         const precision_t* importance, precision_t* advantages, float gamma, float lambda,
         float rho_clip, float c_clip, int horizon) {
-    float lastpufferlam = 0;
+    float last_gae_lam = 0;
     for (int t = horizon-2; t >= 0; t--) {
         int t_next = t + 1;
         float nextnonterminal = 1.0f - to_float(dones[t_next]);
@@ -1311,8 +1311,8 @@ __device__ void puff_advantage_row_scalar(
         float v = to_float(values[t]);
         float v_nxt = to_float(values[t_next]);
         float delta = rho_t*r_nxt + gamma*v_nxt*nextnonterminal - v;
-        lastpufferlam = delta + gamma*lambda*c_t*lastpufferlam*nextnonterminal;
-        advantages[t] = from_float(lastpufferlam);
+        last_gae_lam = delta + gamma*lambda*c_t*last_gae_lam*nextnonterminal;
+        advantages[t] = from_float(last_gae_lam);
     }
 }
 
@@ -1345,13 +1345,13 @@ __device__ __forceinline__ void adv_vec_store(__nv_bfloat16* ptr, const float* v
     *reinterpret_cast<uint4*>(ptr) = *reinterpret_cast<const uint4*>(tmp);
 }
 
-__device__ __forceinline__ void puff_advantage_row_vec(
+__device__ __forceinline__ void gae_advantage_row_vec(
         const precision_t* values, const precision_t* rewards, const precision_t* dones,
         const precision_t* importance, precision_t* advantages, float gamma, float lambda,
         float rho_clip, float c_clip, int horizon) {
     constexpr int N = 16 / sizeof(precision_t);
 
-    float lastpufferlam = 0.0f;
+    float last_gae_lam = 0.0f;
     int num_chunks = horizon / N;
 
     float next_value = to_float(values[horizon - 1]);
@@ -1376,8 +1376,8 @@ __device__ __forceinline__ void puff_advantage_row_vec(
             float rho_t = fminf(imp[i], rho_clip);
             float c_t = fminf(imp[i], c_clip);
             float delta = rho_t * (next_reward + gamma * next_value * nextnonterminal - v[i]);
-            lastpufferlam = delta + gamma * lambda * c_t * lastpufferlam * nextnonterminal;
-            adv[i] = lastpufferlam;
+            last_gae_lam = delta + gamma * lambda * c_t * last_gae_lam * nextnonterminal;
+            adv[i] = last_gae_lam;
             next_value = v[i];
             next_done = d[i];
             next_reward = r[i];
@@ -1387,7 +1387,7 @@ __device__ __forceinline__ void puff_advantage_row_vec(
     }
 }
 
-__global__ void puff_advantage(const precision_t* values, const precision_t* rewards,
+__global__ void gae_advantage(const precision_t* values, const precision_t* rewards,
         const precision_t* dones, const precision_t* importance, precision_t* advantages, float gamma,
         float lambda, float rho_clip, float c_clip, int num_steps, int horizon) {
     int row = blockIdx.x*blockDim.x + threadIdx.x;
@@ -1395,11 +1395,11 @@ __global__ void puff_advantage(const precision_t* values, const precision_t* rew
         return;
     }
     int offset = row*horizon;
-    puff_advantage_row_vec(values + offset, rewards + offset, dones + offset,
+    gae_advantage_row_vec(values + offset, rewards + offset, dones + offset,
         importance + offset, advantages + offset, gamma, lambda, rho_clip, c_clip, horizon);
 }
 
-__global__ void puff_advantage_scalar(const precision_t* values, const precision_t* rewards,
+__global__ void gae_advantage_scalar(const precision_t* values, const precision_t* rewards,
         const precision_t* dones, const precision_t* importance, precision_t* advantages, float gamma,
         float lambda, float rho_clip, float c_clip, int num_steps, int horizon) {
     int row = blockIdx.x*blockDim.x + threadIdx.x;
@@ -1407,17 +1407,17 @@ __global__ void puff_advantage_scalar(const precision_t* values, const precision
         return;
     }
     int offset = row*horizon;
-    puff_advantage_row_scalar(values + offset, rewards + offset, dones + offset,
+    gae_advantage_row_scalar(values + offset, rewards + offset, dones + offset,
         importance + offset, advantages + offset, gamma, lambda, rho_clip, c_clip, horizon);
 }
 
-void puff_advantage_cuda(PrecisionTensor& values, PrecisionTensor& rewards,
+void gae_advantage_cuda(PrecisionTensor& values, PrecisionTensor& rewards,
         PrecisionTensor& dones, PrecisionTensor& importance, PrecisionTensor& advantages,
         float gamma, float lambda, float rho_clip, float c_clip, cudaStream_t stream) {
     int num_steps = values.shape[0], horizon = values.shape[1];
     int blocks = grid_size(num_steps);
     constexpr int N = 16 / sizeof(precision_t);
-    auto kernel = (horizon % N == 0) ? puff_advantage : puff_advantage_scalar;
+    auto kernel = (horizon % N == 0) ? gae_advantage : gae_advantage_scalar;
     kernel<<<blocks, 256, 0, stream>>>(
         values.data, rewards.data, dones.data, importance.data,
         advantages.data, gamma, lambda, rho_clip, c_clip, num_steps, horizon);
@@ -1555,17 +1555,17 @@ inline float cosine_annealing(float lr_base, float lr_min, long t, long T) {
     return lr_min + 0.5f*(lr_base - lr_min)*(1.0f + std::cos(M_PI * ratio));
 }
 
-void train_impl(PuffeRL& pufferl) {
+void train_impl(Trainer& trainer) {
     // Update to HypersT& p
-    HypersT& hypers = pufferl.hypers;
+    HypersT& hypers = trainer.hypers;
 
-    cudaStream_t train_stream = pufferl.default_stream;
-    cudaEventRecord(pufferl.profile.events[0], train_stream);  // pre-loop start
+    cudaStream_t train_stream = trainer.default_stream;
+    cudaEventRecord(trainer.profile.events[0], train_stream);  // pre-loop start
 
     // Transpose from rollout layout (T, B, ...) to train layout (B, T, ...)
-    RolloutBuf& src = pufferl.rollouts;
-    RolloutBuf& rollouts = pufferl.train_rollouts;
-    PrecisionTensor& advantages_puf = pufferl.advantages_puf;
+    RolloutBuf& src = trainer.rollouts;
+    RolloutBuf& rollouts = trainer.train_rollouts;
+    PrecisionTensor& advantages = trainer.advantages;
 
     int T = src.observations.shape[0], B = src.observations.shape[1];
     int obs_size = (ndim(src.observations.shape) >= 3) ? src.observations.shape[2] : 1;
@@ -1591,7 +1591,7 @@ void train_impl(PuffeRL& pufferl) {
             rollouts.action_mask.data, src.action_mask.data, T, B, mask_size);
     }
 
-    // Configurable reward clamp (default 1.0 matches PufferLib 4.0/5.0)
+    // Configurable reward clamp (default 1.0)
     float rclip = (hypers.reward_clip > 0.0f) ? hypers.reward_clip : 1.0f;
     clamp_precision_kernel<<<grid_size(numel(rollouts.rewards.shape)), BLOCK_SIZE, 0, train_stream>>>(
         rollouts.rewards.data, -rclip, rclip, numel(rollouts.rewards.shape));
@@ -1607,9 +1607,9 @@ void train_impl(PuffeRL& pufferl) {
     float prio_beta0 = hypers.prio_beta0;
     float prio_alpha = hypers.prio_alpha;
     bool anneal_lr = hypers.anneal_lr;
-    int current_epoch = pufferl.epoch;
+    int current_epoch = trainer.epoch;
 
-    Muon* muon = &pufferl.muon;
+    Muon* muon = &trainer.muon;
     int total_epochs = hypers.total_timesteps / batch_size;
 
     // Critic-only warmup. Schedules (lr, ent_coef, ref_kl) are shifted so they
@@ -1620,20 +1620,20 @@ void train_impl(PuffeRL& pufferl) {
     int sched_epoch = (warm > 0) ? std::max(0, current_epoch - warm) : current_epoch;
     int sched_total = (warm > 0) ? std::max(1, total_epochs - warm) : total_epochs;
     long sched_step = (warm > 0)
-        ? std::max(0L, pufferl.global_step - (long)warm * (long)batch_size) : pufferl.global_step;
-    if (pufferl.critic_warmup_puf.data != nullptr) {
+        ? std::max(0L, trainer.global_step - (long)warm * (long)batch_size) : trainer.global_step;
+    if (trainer.critic_warmup_dev.data != nullptr) {
         float flag = critic_warmup ? 1.0f : 0.0f;
-        cudaMemcpyAsync(pufferl.critic_warmup_puf.data, &flag, sizeof(float), cudaMemcpyHostToDevice, train_stream);
+        cudaMemcpyAsync(trainer.critic_warmup_dev.data, &flag, sizeof(float), cudaMemcpyHostToDevice, train_stream);
     }
-    if (warm > 0 && pufferl.init_done) {
-        if (critic_warmup && pufferl.critic_warmup_log_state == 0) {
-            fprintf(stderr, "[pufferlib] critic warmup START: epochs %d..%d train only the asym critic "
+    if (warm > 0 && trainer.init_done) {
+        if (critic_warmup && trainer.critic_warmup_log_state == 0) {
+            fprintf(stderr, "[nn] critic warmup START: epochs %d..%d train only the asym critic "
                     "(pg/ent/ref_kl grads zeroed, actor+trunk frozen in Muon)\n", current_epoch, warm - 1);
-            pufferl.critic_warmup_log_state = 1;
-        } else if (!critic_warmup && pufferl.critic_warmup_log_state < 2) {
-            fprintf(stderr, "[pufferlib] critic warmup END at epoch %d: actor+trunk updates unfrozen, "
+            trainer.critic_warmup_log_state = 1;
+        } else if (!critic_warmup && trainer.critic_warmup_log_state < 2) {
+            fprintf(stderr, "[nn] critic warmup END at epoch %d: actor+trunk updates unfrozen, "
                     "lr/ent/ref_kl schedules start from base\n", current_epoch);
-            pufferl.critic_warmup_log_state = 2;
+            trainer.critic_warmup_log_state = 2;
         }
     }
 
@@ -1643,14 +1643,14 @@ void train_impl(PuffeRL& pufferl) {
         cudaMemcpy(muon->lr_ptr, &lr, sizeof(float), cudaMemcpyHostToDevice);
     }
 
-    if (pufferl.ref_kl_enabled) {
+    if (trainer.ref_kl_enabled) {
         float rk = hypers.ref_kl_coef;
         if (hypers.ref_kl_anneal_steps > 0) {
             float frac = (float)((double)sched_step / (double)hypers.ref_kl_anneal_steps);
             frac = std::max(0.0f, std::min(1.0f, frac));
             rk = hypers.ref_kl_coef + (hypers.ref_kl_end - hypers.ref_kl_coef) * frac;
         }
-        cudaMemcpyAsync(pufferl.ref_kl_coef_puf.data, &rk, sizeof(float), cudaMemcpyHostToDevice, train_stream);
+        cudaMemcpyAsync(trainer.ref_kl_coef_dev.data, &rk, sizeof(float), cudaMemcpyHostToDevice, train_stream);
     }
 
     // Annealed entropy coefficient — same cosine shape as lr. With PG signal
@@ -1658,18 +1658,18 @@ void train_impl(PuffeRL& pufferl) {
     // load-bearing dead weight late in training; cosine-decay frees the policy
     // to commit harder on what it has already learned.
     float current_ent_coef = hypers.ent_coef;
-    if (hypers.anneal_ent_coef && !pufferl.ent_ema_enabled) {
+    if (hypers.anneal_ent_coef && !trainer.ent_ema_enabled) {
         float ent_min = hypers.min_ent_coef_ratio * hypers.ent_coef;
         current_ent_coef = cosine_annealing(hypers.ent_coef, ent_min,
                                             sched_epoch, sched_total);
     }
-    pufferl.last_ent_coef = pufferl.ent_ema_enabled ? pufferl.ent_coef_eff : current_ent_coef;
+    trainer.last_ent_coef = trainer.ent_ema_enabled ? trainer.ent_coef_eff : current_ent_coef;
 
     float pre_ent_sum = 0.0f;
     float pre_ent_n = 0.0f;
-    if (pufferl.ent_ema_enabled) {
+    if (trainer.ent_ema_enabled) {
         float pre_losses[NUM_LOSSES];
-        cudaMemcpyAsync(pre_losses, pufferl.losses_puf.data, sizeof(pre_losses), cudaMemcpyDeviceToHost, train_stream);
+        cudaMemcpyAsync(pre_losses, trainer.losses.data, sizeof(pre_losses), cudaMemcpyDeviceToHost, train_stream);
         cudaStreamSynchronize(train_stream);
         pre_ent_sum = pre_losses[LOSS_ENT];
         pre_ent_n = pre_losses[LOSS_N];
@@ -1680,206 +1680,206 @@ void train_impl(PuffeRL& pufferl) {
         anneal_beta += (1.0f - prio_beta0) * prio_alpha
             * (float)current_epoch / (float)total_epochs;
     }
-    TrainGraph& graph = pufferl.train_buf;
-    cudaEventRecord(pufferl.profile.events[1], train_stream);  // pre-loop end
+    TrainGraph& graph = trainer.train_buf;
+    cudaEventRecord(trainer.profile.events[1], train_stream);  // pre-loop end
 
     int total_minibatches = hypers.replay_ratio * batch_size / hypers.minibatch_size;
     for (int mb = 0; mb < total_minibatches; ++mb) {
-        cudaEventRecord(pufferl.profile.events[2], train_stream);  // start of misc (overwritten each iter)
-        puf_zero(&advantages_puf, train_stream);
+        cudaEventRecord(trainer.profile.events[2], train_stream);  // start of misc (overwritten each iter)
+        nn_zero(&advantages, train_stream);
 
         profile_begin("compute_advantage", hypers.profile);
-        puff_advantage_cuda(rollouts.values, rollouts.rewards, rollouts.terminals,
-            rollouts.ratio, advantages_puf, hypers.gamma, hypers.gae_lambda,
+        gae_advantage_cuda(rollouts.values, rollouts.rewards, rollouts.terminals,
+            rollouts.ratio, advantages, hypers.gamma, hypers.gae_lambda,
             hypers.vtrace_rho_clip, hypers.vtrace_c_clip, train_stream);
-        if (pufferl.num_frozen_banks > 0 && pufferl.bank_layout != NULL) {
+        if (trainer.num_frozen_banks > 0 && trainer.bank_layout != NULL) {
             int apb = hypers.total_agents / hypers.num_buffers;
-            zero_frozen_advantages_cuda(advantages_puf, apb,
-                pufferl.bank_layout[1], train_stream);
+            zero_frozen_advantages_cuda(advantages, apb,
+                trainer.bank_layout[1], train_stream);
         }
-        if (mb == 0 && pufferl.ev_scratch.data != nullptr) {
+        if (mb == 0 && trainer.ev_scratch.data != nullptr) {
             compute_ev_kernel<<<1, 256, 0, train_stream>>>(
-                rollouts.values.data, advantages_puf.data,
-                pufferl.ev_scratch.data, (int)numel(advantages_puf.shape));
-            cudaMemcpyAsync(&pufferl.last_explained_variance, pufferl.ev_scratch.data,
+                rollouts.values.data, advantages.data,
+                trainer.ev_scratch.data, (int)numel(advantages.shape));
+            cudaMemcpyAsync(&trainer.last_explained_variance, trainer.ev_scratch.data,
                 sizeof(float), cudaMemcpyDeviceToHost, train_stream);
         }
         profile_end(hypers.profile);
 
         profile_begin("compute_prio", hypers.profile);
         // Use the training RNG offset slot (last slot, index num_buffers)
-        long* train_rng_offset = pufferl.rng_offset_puf.data + hypers.num_buffers;
-        int prio_rows = advantages_puf.shape[0];
-        int prio_stride = advantages_puf.shape[1];
+        long* train_rng_offset = trainer.rng_offsets.data + hypers.num_buffers;
+        int prio_rows = advantages.shape[0];
+        int prio_stride = advantages.shape[1];
         compute_prio_abs<<<prio_rows, PRIO_WARP_SIZE, 0, train_stream>>>(
-            advantages_puf.data, pufferl.prio_bufs.prio_weights.data,
+            advantages.data, trainer.prio_bufs.prio_weights.data,
             prio_alpha, 1e-6f, prio_rows, prio_stride);
-        sample_prio_indices(&pufferl.prio_bufs, prio_rows, minibatch_segments,
-            pufferl.seed, train_rng_offset, pufferl.prio_bufs.mb_prio.data,
+        sample_prio_indices(&trainer.prio_bufs, prio_rows, minibatch_segments,
+            trainer.seed, train_rng_offset, trainer.prio_bufs.mb_prio.data,
             NULL, 0, 1, anneal_beta, train_stream);
         profile_end(hypers.profile);
 
         profile_begin("train_select_and_copy", hypers.profile);
-        if (hypers.reset_state && !hypers.carry_state) puf_zero(&graph.mb_state, train_stream);
+        if (hypers.reset_state && !hypers.carry_state) nn_zero(&graph.mb_state, train_stream);
         {
             RolloutBuf sel_src = rollouts;
             sel_src.values = rollouts.values;
-            int mb_segs = pufferl.prio_bufs.idx.shape[0];
+            int mb_segs = trainer.prio_bufs.idx.shape[0];
             int channels = (hypers.carry_state && graph.mb_terminals.data != nullptr) ? 8
                          : ((graph.mb_action_mask.data != nullptr) ? 6 : 5);
-            const precision_t* row_importance = pufferl.curriculum_enabled
-                ? pufferl.state_buf.importance.data : nullptr;
+            const precision_t* row_importance = trainer.curriculum_enabled
+                ? trainer.state_buf.importance.data : nullptr;
             const precision_t* init_states_src = hypers.carry_state ? src.init_states.data : nullptr;
             select_copy<<<dim3(mb_segs, channels), SELECT_COPY_THREADS, 0, train_stream>>>(
-                sel_src, graph, pufferl.prio_bufs.idx.data,
-                advantages_puf.data, pufferl.prio_bufs.mb_prio.data,
+                sel_src, graph, trainer.prio_bufs.idx.data,
+                advantages.data, trainer.prio_bufs.mb_prio.data,
                 row_importance, init_states_src);
         }
         profile_end(hypers.profile);
 
-        cudaEventRecord(pufferl.profile.events[3], train_stream);  // end misc / start forward
+        cudaEventRecord(trainer.profile.events[3], train_stream);  // end misc / start forward
         profile_begin("train_forward_backward", hypers.profile);
-        if (pufferl.train_captured) {
-            cudaGraphLaunch(pufferl.train_cudagraph, train_stream);
+        if (trainer.train_captured) {
+            cudaGraphLaunch(trainer.train_cudagraph, train_stream);
         } else {
-            bool capturing = pufferl.train_warmup == hypers.cudagraphs;
+            bool capturing = trainer.train_warmup == hypers.cudagraphs;
             if (capturing) {
                 assert(cudaStreamBeginCapture(train_stream, cudaStreamCaptureModeGlobal) == cudaSuccess
                         && "cudaStreamBeginCapture failed");
             }
 
             cudaStream_t stream = train_stream;
-            PrecisionTensor obs_puf = graph.mb_obs;
-            PrecisionTensor state_puf = graph.mb_state;
+            PrecisionTensor obs_t = graph.mb_obs;
+            PrecisionTensor state_t = graph.mb_state;
             const precision_t* mb_term_ptr = (hypers.carry_state && graph.mb_terminals.data != nullptr)
                 ? graph.mb_terminals.data : nullptr;
-            policy_set_terminals(pufferl.train_activations, mb_term_ptr);
+            policy_set_terminals(trainer.train_activations, mb_term_ptr);
 
             // Frozen anchor first, reusing train_activations (only its decoder output
             // is stashed), so the learner forward below owns every saved activation.
             const precision_t* ref_logits_ptr = nullptr;
             const float* ref_kl_coef_ptr = nullptr;
-            if (pufferl.ref_kl_enabled) {
-                PrecisionTensor ref_dec_puf = policy_forward_train(
-                    &pufferl.policy, pufferl.ref_weights, pufferl.train_activations, obs_puf, state_puf, stream);
-                puf_copy(&pufferl.ref_dec_out, &ref_dec_puf, stream);
-                ref_logits_ptr = pufferl.ref_dec_out.data;
-                ref_kl_coef_ptr = pufferl.ref_kl_coef_puf.data;
+            if (trainer.ref_kl_enabled) {
+                PrecisionTensor ref_dec_t = policy_forward_train(
+                    &trainer.policy, trainer.ref_weights, trainer.train_activations, obs_t, state_t, stream);
+                nn_copy(&trainer.ref_dec_out, &ref_dec_t, stream);
+                ref_logits_ptr = trainer.ref_dec_out.data;
+                ref_kl_coef_ptr = trainer.ref_kl_coef_dev.data;
             }
-            PrecisionTensor dec_puf = policy_forward_train(&pufferl.policy, pufferl.weights, pufferl.train_activations, obs_puf, state_puf, stream);
+            PrecisionTensor dec_t = policy_forward_train(&trainer.policy, trainer.weights, trainer.train_activations, obs_t, state_t, stream);
 
-            DecoderWeights* dw_train = (DecoderWeights*)pufferl.weights.decoder;
+            DecoderWeights* dw_train = (DecoderWeights*)trainer.weights.decoder;
             PrecisionTensor p_logstd;
             if (dw_train->continuous) {
                 p_logstd = dw_train->logstd;
             }
 
-            const float* ent_coef_ptr = pufferl.ent_ema_enabled ? pufferl.ent_coef_puf.data : nullptr;
-            ppo_loss_fwd_bwd(dec_puf, p_logstd, graph,
-                pufferl.act_sizes_puf, pufferl.losses_puf,
+            const float* ent_coef_ptr = trainer.ent_ema_enabled ? trainer.ent_coef_dev.data : nullptr;
+            ppo_loss_fwd_bwd(dec_t, p_logstd, graph,
+                trainer.act_sizes, trainer.losses,
                 hypers.clip_coef, hypers.vf_clip_coef, hypers.vf_coef, current_ent_coef,
-                pufferl.ppo_bufs_puf, pufferl.is_continuous, stream,
-                ref_logits_ptr, ref_kl_coef_ptr, ent_coef_ptr, pufferl.critic_warmup_puf.data);
+                trainer.ppo_bufs, trainer.is_continuous, stream,
+                ref_logits_ptr, ref_kl_coef_ptr, ent_coef_ptr, trainer.critic_warmup_dev.data);
 
-            FloatTensor grad_logits_puf = pufferl.ppo_bufs_puf.grad_logits;
-            FloatTensor grad_logstd_puf = pufferl.is_continuous ? pufferl.ppo_bufs_puf.grad_logstd : FloatTensor();
-            FloatTensor grad_values_puf = pufferl.ppo_bufs_puf.grad_values;
-            policy_backward(&pufferl.policy, pufferl.weights, pufferl.train_activations,
-                grad_logits_puf, grad_logstd_puf, grad_values_puf, stream);
+            FloatTensor grad_logits_t = trainer.ppo_bufs.grad_logits;
+            FloatTensor grad_logstd_t = trainer.is_continuous ? trainer.ppo_bufs.grad_logstd : FloatTensor();
+            FloatTensor grad_values_t = trainer.ppo_bufs.grad_values;
+            policy_backward(&trainer.policy, trainer.weights, trainer.train_activations,
+                grad_logits_t, grad_logstd_t, grad_values_t, stream);
 
-            muon_step(&pufferl.muon, pufferl.master_weights, pufferl.grad_puf, hypers.max_grad_norm, stream);
+            muon_step(&trainer.muon, trainer.master_weights, trainer.grads, hypers.max_grad_norm, stream);
             if (USE_BF16) {
-                int n = numel(pufferl.param_puf.shape);
+                int n = numel(trainer.params.shape);
                 cast<<<grid_size(n), BLOCK_SIZE, 0, stream>>>(
-                    pufferl.param_puf.data, pufferl.master_weights.data, n);
+                    trainer.params.data, trainer.master_weights.data, n);
             }
             if (capturing) {
                 cudaGraph_t _graph;
                 assert(cudaStreamEndCapture(train_stream, &_graph) == cudaSuccess
                         && "cudaStreamEndCapture failed");
-                assert(cudaGraphInstantiate(&pufferl.train_cudagraph, _graph, 0) == cudaSuccess
+                assert(cudaGraphInstantiate(&trainer.train_cudagraph, _graph, 0) == cudaSuccess
                         && "cudaGraphInstantiate failed");
                 assert(cudaGraphDestroy(_graph) == cudaSuccess && "cudaGraphDestroy failed");
                 cudaDeviceSynchronize();
-                pufferl.train_captured = true;
+                trainer.train_captured = true;
             }
-            pufferl.train_warmup++;
+            trainer.train_warmup++;
         }
         profile_end(hypers.profile);
 
-        // This version is consistent with PufferLib 3.0. One of the major algorithmic
+        // Recompute advantages after PPO updates for prioritized replay / curriculum.
         // questions remaining is how and when to update value and advantage estimates.
         {
-            int num_idx = numel(pufferl.prio_bufs.idx.shape);
+            int num_idx = numel(trainer.prio_bufs.idx.shape);
             int row_bytes = (numel(graph.mb_ratio.shape) / graph.mb_ratio.shape[0]) * sizeof(precision_t);
             index_copy<<<grid_size(num_idx), BLOCK_SIZE, 0, train_stream>>>(
-                (char*)rollouts.ratio.data, pufferl.prio_bufs.idx.data,
+                (char*)rollouts.ratio.data, trainer.prio_bufs.idx.data,
                 (const char*)graph.mb_ratio.data, num_idx, row_bytes);
         }
         {
-            int num_idx = numel(pufferl.prio_bufs.idx.shape);
+            int num_idx = numel(trainer.prio_bufs.idx.shape);
             int row_bytes = graph.mb_newvalue.shape[1] * sizeof(precision_t);
             index_copy<<<grid_size(num_idx), BLOCK_SIZE, 0, train_stream>>>(
-                (char*)rollouts.values.data, pufferl.prio_bufs.idx.data,
+                (char*)rollouts.values.data, trainer.prio_bufs.idx.data,
                 (const char*)graph.mb_newvalue.data, num_idx, row_bytes);
         }
-        cudaEventRecord(pufferl.profile.events[4], train_stream);  // end forward
+        cudaEventRecord(trainer.profile.events[4], train_stream);  // end forward
     }
-    if (pufferl.curriculum_enabled) {
-        puf_zero(&advantages_puf, train_stream);
-        puff_advantage_cuda(rollouts.values, rollouts.rewards, rollouts.terminals,
-            rollouts.ratio, advantages_puf, hypers.gamma, hypers.gae_lambda,
+    if (trainer.curriculum_enabled) {
+        nn_zero(&advantages, train_stream);
+        gae_advantage_cuda(rollouts.values, rollouts.rewards, rollouts.terminals,
+            rollouts.ratio, advantages, hypers.gamma, hypers.gae_lambda,
             hypers.vtrace_rho_clip, hypers.vtrace_c_clip, train_stream);
-        if (pufferl.num_frozen_banks > 0 && pufferl.bank_layout != NULL) {
+        if (trainer.num_frozen_banks > 0 && trainer.bank_layout != NULL) {
             int apb = hypers.total_agents / hypers.num_buffers;
-            zero_frozen_advantages_cuda(advantages_puf, apb,
-                pufferl.bank_layout[1], train_stream);
+            zero_frozen_advantages_cuda(advantages, apb,
+                trainer.bank_layout[1], train_stream);
         }
-        curriculum_update_advantages(&pufferl, &advantages_puf, train_stream);
+        curriculum_update_advantages(&trainer, &advantages, train_stream);
     }
     // Entropy controller is frozen during critic warmup: the policy cannot move,
     // so adapting ent_coef_eff toward ent_target would only drift it.
-    if (pufferl.ent_ema_enabled && !critic_warmup) {
+    if (trainer.ent_ema_enabled && !critic_warmup) {
         float post_losses[NUM_LOSSES];
-        cudaMemcpyAsync(post_losses, pufferl.losses_puf.data, sizeof(post_losses), cudaMemcpyDeviceToHost, train_stream);
+        cudaMemcpyAsync(post_losses, trainer.losses.data, sizeof(post_losses), cudaMemcpyDeviceToHost, train_stream);
         cudaStreamSynchronize(train_stream);
         float dn = post_losses[LOSS_N] - pre_ent_n;
         if (dn > 0.0f) {
             float batch_ent = (post_losses[LOSS_ENT] - pre_ent_sum) / dn;
-            if (!pufferl.ent_ema_inited) {
-                pufferl.ent_ema = batch_ent;
-                pufferl.ent_ema_inited = true;
+            if (!trainer.ent_ema_inited) {
+                trainer.ent_ema = batch_ent;
+                trainer.ent_ema_inited = true;
             } else {
-                pufferl.ent_ema = (1.0f - hypers.ent_alpha) * pufferl.ent_ema + hypers.ent_alpha * batch_ent;
+                trainer.ent_ema = (1.0f - hypers.ent_alpha) * trainer.ent_ema + hypers.ent_alpha * batch_ent;
             }
-            float next_ent = pufferl.ent_coef_eff * expf(hypers.ent_gain * (hypers.ent_target - pufferl.ent_ema));
+            float next_ent = trainer.ent_coef_eff * expf(hypers.ent_gain * (hypers.ent_target - trainer.ent_ema));
             if (next_ent < hypers.ent_min) next_ent = hypers.ent_min;
             if (next_ent > hypers.ent_max) next_ent = hypers.ent_max;
-            pufferl.ent_coef_eff = next_ent;
-            pufferl.last_ent_coef = next_ent;
-            cudaMemcpyAsync(pufferl.ent_coef_puf.data, &pufferl.ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice, train_stream);
+            trainer.ent_coef_eff = next_ent;
+            trainer.last_ent_coef = next_ent;
+            cudaMemcpyAsync(trainer.ent_coef_dev.data, &trainer.ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice, train_stream);
         }
     }
-    if (pufferl.critic_warmup_puf.data != nullptr) {
+    if (trainer.critic_warmup_dev.data != nullptr) {
         // Clear between train calls so bc_train's muon_step never sees the freeze.
         float zero = 0.0f;
-        cudaMemcpyAsync(pufferl.critic_warmup_puf.data, &zero, sizeof(float), cudaMemcpyHostToDevice, train_stream);
+        cudaMemcpyAsync(trainer.critic_warmup_dev.data, &zero, sizeof(float), cudaMemcpyHostToDevice, train_stream);
     }
-    pufferl.epoch += 1;
+    trainer.epoch += 1;
 
-    cudaStreamSynchronize(pufferl.default_stream);
+    cudaStreamSynchronize(trainer.default_stream);
 
     if (total_minibatches > 0) {
         float ms;
         // Pre-loop setup (transpose, advantage, allocs)
-        cudaEventElapsedTime(&ms, pufferl.profile.events[0], pufferl.profile.events[1]);
-        pufferl.profile.accum[PROF_TRAIN_MISC] += ms;
+        cudaEventElapsedTime(&ms, trainer.profile.events[0], trainer.profile.events[1]);
+        trainer.profile.accum[PROF_TRAIN_MISC] += ms;
         // In-loop misc (last iteration, representative) scaled by count
-        cudaEventElapsedTime(&ms, pufferl.profile.events[2], pufferl.profile.events[3]);
-        pufferl.profile.accum[PROF_TRAIN_MISC] += ms * total_minibatches;
+        cudaEventElapsedTime(&ms, trainer.profile.events[2], trainer.profile.events[3]);
+        trainer.profile.accum[PROF_TRAIN_MISC] += ms * total_minibatches;
         // In-loop forward (last iteration, representative) scaled by count
-        cudaEventElapsedTime(&ms, pufferl.profile.events[3], pufferl.profile.events[4]);
-        pufferl.profile.accum[PROF_TRAIN_FORWARD] += ms * total_minibatches;
+        cudaEventElapsedTime(&ms, trainer.profile.events[3], trainer.profile.events[4]);
+        trainer.profile.accum[PROF_TRAIN_FORWARD] += ms * total_minibatches;
     }
 
 }
@@ -1891,7 +1891,7 @@ static Policy build_policy(const char* env_name, int input_size, int hidden_size
                            int num_layers, int decoder_output_size, int act_n,
                            bool is_continuous, int horizon, int critic_obs_size = 0) {
     if (critic_obs_size < 0 || critic_obs_size >= input_size) {
-        fprintf(stderr, "[pufferlib] FATAL: invalid critic_obs_size=%d for input_size=%d\n",
+        fprintf(stderr, "[nn] FATAL: invalid critic_obs_size=%d for input_size=%d\n",
                 critic_obs_size, input_size);
         exit(1);
     }
@@ -1950,20 +1950,20 @@ static Policy build_policy(const char* env_name, int input_size, int hidden_size
 // Allocate a fresh frozen WeightBank with its own Policy (may differ in
 // hidden_size/num_layers from primary). slice_size = how many agents per buffer
 // this bank will own. Weights are uninitialized — caller must load before use.
-static void weight_bank_create_for_pufferl(WeightBank* bank, PuffeRL* pufferl,
+static void weight_bank_create_for_trainer(WeightBank* bank, Trainer* trainer,
         int slice_size, int hidden_size, int num_layers) {
-    int num_buffers = pufferl->hypers.num_buffers;
+    int num_buffers = trainer->hypers.num_buffers;
 
-    // Rebuild arch-varying Policy from env metadata already on pufferl.
-    int input_size = pufferl->env.obs.shape[1];
-    int num_action_heads = pufferl->env.actions.shape[1];
+    // Rebuild arch-varying Policy from env metadata already on trainer.
+    int input_size = trainer->env.obs.shape[1];
+    int num_action_heads = trainer->env.actions.shape[1];
     int* raw_act_sizes = get_act_sizes();
     int act_n = 0;
     for (int i = 0; i < num_action_heads; i++) act_n += raw_act_sizes[i];
-    int decoder_output_size = pufferl->is_continuous ? num_action_heads : act_n;
-    bank->policy = build_policy(pufferl->env_name.c_str(), input_size, hidden_size,
-        num_layers, decoder_output_size, act_n, pufferl->is_continuous, pufferl->hypers.horizon,
-        pufferl->hypers.critic_obs_size);
+    int decoder_output_size = trainer->is_continuous ? num_action_heads : act_n;
+    bank->policy = build_policy(trainer->env_name.c_str(), input_size, hidden_size,
+        num_layers, decoder_output_size, act_n, trainer->is_continuous, trainer->hypers.horizon,
+        trainer->hypers.critic_obs_size);
     bank->hidden_size = hidden_size;
     bank->num_layers = num_layers;
 
@@ -1983,20 +1983,20 @@ static void weight_bank_create_for_pufferl(WeightBank* bank, PuffeRL* pufferl,
     alloc_create(params);
     alloc_create(acts);
 
-    bank->param_puf = {.data = (precision_t*)params->mem, .shape = {params->total_elems}};
+    bank->params = {.data = (precision_t*)params->mem, .shape = {params->total_elems}};
     if (USE_BF16) {
         bank->master_weights = {.shape = {params->total_elems}};
         cudaMalloc(&bank->master_weights.data, params->total_elems * sizeof(float));
     } else {
-        bank->master_weights = {.data = (float*)bank->param_puf.data, .shape = {params->total_elems}};
+        bank->master_weights = {.data = (float*)bank->params.data, .shape = {params->total_elems}};
     }
 }
 
-// Mirror of weight_bank_create_for_pufferl. Frees the bank's weights, per-buffer
+// Mirror of weight_bank_create_for_trainer. Frees the bank's weights, per-buffer
 // activations, allocators, and master_weights (BF16 only). Does not free the
 // WeightBank struct itself — caller owns that.
-static void weight_bank_destroy(WeightBank* bank, PuffeRL* pufferl) {
-    int num_buffers = pufferl->hypers.num_buffers;
+static void weight_bank_destroy(WeightBank* bank, Trainer* trainer) {
+    int num_buffers = trainer->hypers.num_buffers;
     policy_weights_free(&bank->policy, &bank->weights);
     if (bank->buffer_activations != NULL) {
         for (int i = 0; i < num_buffers; i++) {
@@ -2015,34 +2015,34 @@ static void weight_bank_destroy(WeightBank* bank, PuffeRL* pufferl) {
 // Append a fresh frozen bank with the given per-buffer slice size; returns its
 // index. Rebuilds bank_layout sequentially (primary first, then frozen banks in
 // add order). Must be called BEFORE cudagraph capture (pointers get baked in).
-extern "C" int pufferl_add_frozen_bank(PuffeRL* pufferl, int slice_size,
+extern "C" int trainer_add_frozen_bank(Trainer* trainer, int slice_size,
         int hidden_size, int num_layers) {
-    int idx = pufferl->num_frozen_banks;
-    pufferl->frozen_banks = (WeightBank*)realloc(
-        pufferl->frozen_banks, (idx + 1) * sizeof(WeightBank));
-    memset(&pufferl->frozen_banks[idx], 0, sizeof(WeightBank));
-    weight_bank_create_for_pufferl(&pufferl->frozen_banks[idx], pufferl,
+    int idx = trainer->num_frozen_banks;
+    trainer->frozen_banks = (WeightBank*)realloc(
+        trainer->frozen_banks, (idx + 1) * sizeof(WeightBank));
+    memset(&trainer->frozen_banks[idx], 0, sizeof(WeightBank));
+    weight_bank_create_for_trainer(&trainer->frozen_banks[idx], trainer,
         slice_size, hidden_size, num_layers);
-    pufferl->num_frozen_banks++;
+    trainer->num_frozen_banks++;
 
     // Rebuild sequential layout from declared slice_sizes.
-    int agents_per_buffer = pufferl->vec->total_agents / pufferl->hypers.num_buffers;
+    int agents_per_buffer = trainer->vec->total_agents / trainer->hypers.num_buffers;
     int frozen_total = 0;
-    for (int b = 0; b < pufferl->num_frozen_banks; b++) {
-        frozen_total += pufferl->frozen_banks[b].slice_size;
+    for (int b = 0; b < trainer->num_frozen_banks; b++) {
+        frozen_total += trainer->frozen_banks[b].slice_size;
     }
     if (frozen_total > agents_per_buffer) {
-        fprintf(stderr, "pufferl_add_frozen_bank: total frozen slice (%d) exceeds "
+        fprintf(stderr, "trainer_add_frozen_bank: total frozen slice (%d) exceeds "
             "agents_per_buffer (%d)\n", frozen_total, agents_per_buffer);
     }
-    int num_banks = 1 + pufferl->num_frozen_banks;
-    pufferl->bank_layout = (int*)realloc(pufferl->bank_layout, (num_banks + 1) * sizeof(int));
-    pufferl->bank_layout[0] = 0;
-    pufferl->bank_layout[1] = agents_per_buffer - frozen_total;  // primary
-    int cumul = pufferl->bank_layout[1];
-    for (int b = 0; b < pufferl->num_frozen_banks; b++) {
-        cumul += pufferl->frozen_banks[b].slice_size;
-        pufferl->bank_layout[2 + b] = cumul;
+    int num_banks = 1 + trainer->num_frozen_banks;
+    trainer->bank_layout = (int*)realloc(trainer->bank_layout, (num_banks + 1) * sizeof(int));
+    trainer->bank_layout[0] = 0;
+    trainer->bank_layout[1] = agents_per_buffer - frozen_total;  // primary
+    int cumul = trainer->bank_layout[1];
+    for (int b = 0; b < trainer->num_frozen_banks; b++) {
+        cumul += trainer->frozen_banks[b].slice_size;
+        trainer->bank_layout[2 + b] = cumul;
     }
     return idx;
 }
@@ -2050,23 +2050,23 @@ extern "C" int pufferl_add_frozen_bank(PuffeRL* pufferl, int slice_size,
 // Load a frozen bank's weights from a file (same format as save_weights — flat fp32).
 // Safe to call between rollouts (in-place cudaMemcpy; cudagraphs hold the pointer,
 // not a copy of the data).
-extern "C" void pufferl_load_frozen_bank(PuffeRL* pufferl, int bank_idx, const char* path) {
-    if (bank_idx < 0 || bank_idx >= pufferl->num_frozen_banks) {
-        fprintf(stderr, "pufferl_load_frozen_bank: bank_idx %d out of range\n", bank_idx);
+extern "C" void trainer_load_frozen_bank(Trainer* trainer, int bank_idx, const char* path) {
+    if (bank_idx < 0 || bank_idx >= trainer->num_frozen_banks) {
+        fprintf(stderr, "trainer_load_frozen_bank: bank_idx %d out of range\n", bank_idx);
         return;
     }
-    WeightBank* bank = &pufferl->frozen_banks[bank_idx];
+    WeightBank* bank = &trainer->frozen_banks[bank_idx];
     int64_t nbytes = numel(bank->master_weights.shape) * sizeof(float);
     FILE* f = fopen(path, "rb");
     if (!f) {
-        fprintf(stderr, "pufferl_load_frozen_bank: failed to open %s\n", path);
+        fprintf(stderr, "trainer_load_frozen_bank: failed to open %s\n", path);
         return;
     }
     fseek(f, 0, SEEK_END);
     long file_size = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (file_size != nbytes) {
-        fprintf(stderr, "pufferl_load_frozen_bank: size mismatch (expected %lld, got %ld)\n",
+        fprintf(stderr, "trainer_load_frozen_bank: size mismatch (expected %lld, got %ld)\n",
             (long long)nbytes, file_size);
         fclose(f);
         return;
@@ -2075,14 +2075,14 @@ extern "C" void pufferl_load_frozen_bank(PuffeRL* pufferl, int bank_idx, const c
     size_t nread = fread(buf.data(), 1, nbytes, f);
     fclose(f);
     if ((int64_t)nread != nbytes) {
-        fprintf(stderr, "pufferl_load_frozen_bank: short read on %s\n", path);
+        fprintf(stderr, "trainer_load_frozen_bank: short read on %s\n", path);
         return;
     }
     cudaMemcpy(bank->master_weights.data, buf.data(), nbytes, cudaMemcpyHostToDevice);
     if (USE_BF16) {
-        int n = numel(bank->param_puf.shape);
-        cast<<<grid_size(n), BLOCK_SIZE, 0, pufferl->default_stream>>>(
-            bank->param_puf.data, bank->master_weights.data, n);
+        int n = numel(bank->params.shape);
+        cast<<<grid_size(n), BLOCK_SIZE, 0, trainer->default_stream>>>(
+            bank->params.data, bank->master_weights.data, n);
     }
     cudaDeviceSynchronize();
 }
@@ -2090,9 +2090,9 @@ extern "C" void pufferl_load_frozen_bank(PuffeRL* pufferl, int bank_idx, const c
 // Set the agent permutation. Validates that the perm respects buffer boundaries:
 // each buffer's range [buf_start, buf_start+buf_size) must map onto itself (no
 // cross-buffer writes, since each worker only owns its physical chunk).
-extern "C" void pufferl_set_agent_perm(PuffeRL* pufferl, const int* perm) {
-    int total = pufferl->vec->total_agents;
-    int num_buffers = pufferl->hypers.num_buffers;
+extern "C" void trainer_set_agent_perm(Trainer* trainer, const int* perm) {
+    int total = trainer->vec->total_agents;
+    int num_buffers = trainer->hypers.num_buffers;
     int buf_size = total / num_buffers;
     for (int b = 0; b < num_buffers; b++) {
         int lo = b * buf_size;
@@ -2100,39 +2100,39 @@ extern "C" void pufferl_set_agent_perm(PuffeRL* pufferl, const int* perm) {
         for (int i = lo; i < hi; i++) {
             if (perm[i] < lo || perm[i] >= hi) {
                 fprintf(stderr,
-                    "pufferl_set_agent_perm: perm[%d]=%d crosses buffer %d range [%d,%d)\n",
+                    "trainer_set_agent_perm: perm[%d]=%d crosses buffer %d range [%d,%d)\n",
                     i, perm[i], b, lo, hi);
                 return;
             }
         }
     }
-    static_vec_set_perm(pufferl->vec, perm);
+    static_vec_set_perm(trainer->vec, perm);
 }
 
 // Set per-env tags (e.g. selfplay vs historical). tags array length must equal
-// pufferl_num_envs(). Also clears each env's boundary_reached flag.
-extern "C" void pufferl_set_env_tags(PuffeRL* pufferl, const int* tags) {
-    static_vec_set_env_tags(pufferl->vec, tags);
+// trainer_num_envs(). Also clears each env's boundary_reached flag.
+extern "C" void trainer_set_env_tags(Trainer* trainer, const int* tags) {
+    static_vec_set_env_tags(trainer->vec, tags);
 }
 
 // Returns count of envs with tag == tag_value AND boundary_reached. If
 // reset_flags != 0, clears boundary_reached only on envs whose tag matches
 // tag_value (so multi-bank swaps don't trample each other's alignment).
-extern "C" int pufferl_count_aligned(PuffeRL* pufferl, int tag_value, int reset_flags) {
-    return static_vec_count_aligned(pufferl->vec, tag_value, reset_flags);
+extern "C" int trainer_count_aligned(Trainer* trainer, int tag_value, int reset_flags) {
+    return static_vec_count_aligned(trainer->vec, tag_value, reset_flags);
 }
 
-extern "C" int pufferl_num_envs(PuffeRL* pufferl) {
-    return pufferl->vec->size;
+extern "C" int trainer_num_envs(Trainer* trainer) {
+    return trainer->vec->size;
 }
 
-std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
+std::unique_ptr<Trainer> create_trainer_impl(HypersT& hypers,
         const std::string& env_name, Dict* vec_kwargs, Dict* env_kwargs) {
-    auto pufferl = std::make_unique<PuffeRL>();
-    pufferl->hypers = hypers;
-    pufferl->nccl_comm = nullptr;
-    pufferl->default_stream = 0;
-    pufferl->env_name = env_name;
+    auto trainer = std::make_unique<Trainer>();
+    trainer->hypers = hypers;
+    trainer->nccl_comm = nullptr;
+    trainer->default_stream = 0;
+    trainer->env_name = env_name;
 
     cudaSetDevice(hypers.gpu_id);
 
@@ -2142,25 +2142,25 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
             throw std::runtime_error("nccl_id must be " + std::to_string(sizeof(ncclUniqueId)) + " bytes");
         ncclUniqueId nccl_id;
         memcpy(&nccl_id, hypers.nccl_id.data(), sizeof(nccl_id));
-        ncclCommInitRank(&pufferl->nccl_comm, hypers.world_size, nccl_id, hypers.rank);
+        ncclCommInitRank(&trainer->nccl_comm, hypers.world_size, nccl_id, hypers.rank);
         printf("Rank %d/%d: NCCL initialized\n", hypers.rank, hypers.world_size);
     }
 
     ulong seed = hypers.seed + hypers.rank;
-    pufferl->seed = seed;
+    trainer->seed = seed;
 
     // Load environment first to get input_size and action info from env
     // Create environments and set up action sizes
     StaticVec* vec = create_environments(hypers.num_buffers, hypers.total_agents,
-        env_name, vec_kwargs, env_kwargs, pufferl->env);
-    pufferl->vec = vec;
+        env_name, vec_kwargs, env_kwargs, trainer->env);
+    trainer->vec = vec;
     assert(hypers.cl_frac >= 0.0f && "cl_frac must be nonnegative");
     assert(hypers.cl_frac <= 0.9f && "cl_frac must be <= 0.9");
     int initial_num_cl_envs = clamp_int(
         (int)(hypers.cl_frac * (float)vec->size), 0, vec->size);
-    pufferl->curriculum_enabled = hypers.state_buffer_size > 0 && initial_num_cl_envs > 0;
+    trainer->curriculum_enabled = hypers.state_buffer_size > 0 && initial_num_cl_envs > 0;
     int agents_per_env = 0;
-    if (pufferl->curriculum_enabled) {
+    if (trainer->curriculum_enabled) {
         agents_per_env = fixed_agents_per_env(vec);
         assert(hypers.warmup_states >= 0 && "warmup_states must be nonnegative");
         assert(hypers.warmup_states <= hypers.state_buffer_size
@@ -2172,7 +2172,7 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     }
 
     // Sanity check action space
-    int num_action_heads = pufferl->env.actions.shape[1];
+    int num_action_heads = trainer->env.actions.shape[1];
     int* raw_act_sizes = get_act_sizes();  // CPU int32 pointer from env
     int act_n = 0;
     int num_continuous = 0;
@@ -2188,27 +2188,27 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     }
     assert((num_continuous == 0 || num_discrete == 0) &&
         "Mixed continuous/discrete action spaces not supported");
-    pufferl->is_continuous = (num_continuous > 0);
-    if (pufferl->is_continuous) {
+    trainer->is_continuous = (num_continuous > 0);
+    if (trainer->is_continuous) {
         printf("Detected continuous action space with %d dimensions\n", num_action_heads);
     } else {
         printf("Detected discrete action space with %d heads\n", num_action_heads);
     }
 
     // Create profiling events and a dedicated non-default train stream (CUDA-graph capturable)
-    cudaStreamCreate(&pufferl->default_stream);
+    cudaStreamCreate(&trainer->default_stream);
     for (int i = 0; i < NUM_TRAIN_EVENTS; i++) {
-        cudaEventCreate(&pufferl->profile.events[i]);
+        cudaEventCreate(&trainer->profile.events[i]);
     }
-    memset(pufferl->profile.accum, 0, sizeof(pufferl->profile.accum));
+    memset(trainer->profile.accum, 0, sizeof(trainer->profile.accum));
     nvmlInit();
-    nvmlDeviceGetHandleByIndex(hypers.gpu_id, &pufferl->nvml_device);
+    nvmlDeviceGetHandleByIndex(hypers.gpu_id, &trainer->nvml_device);
 
     // Create policy
-    int input_size = pufferl->env.obs.shape[1];
+    int input_size = trainer->env.obs.shape[1];
     int hidden_size = hypers.hidden_size;
     int num_layers = hypers.num_layers;
-    bool is_continuous = pufferl->is_continuous;
+    bool is_continuous = trainer->is_continuous;
     int decoder_output_size = is_continuous ? num_action_heads : act_n;
     int minibatch_segments = hypers.minibatch_size / hypers.horizon;
     int inf_batch = vec->total_agents / hypers.num_buffers;
@@ -2217,102 +2217,102 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     int total_agents = vec->total_agents;
     int batch = total_agents / hypers.num_buffers;
     int num_buffers = hypers.num_buffers;
-    int num_cl_envs = pufferl->curriculum_enabled
+    int num_cl_envs = trainer->curriculum_enabled
         ? clamp_int((int)(hypers.cl_frac * (float)vec->size), 0, vec->size)
         : 0;
 
-    pufferl->policy = build_policy(env_name.c_str(), input_size, hidden_size,
+    trainer->policy = build_policy(env_name.c_str(), input_size, hidden_size,
         num_layers, decoder_output_size, act_n, is_continuous, hypers.horizon, hypers.critic_obs_size);
-    pufferl->policy.detach_critic = hypers.detach_critic ? 1 : 0;
+    trainer->policy.detach_critic = hypers.detach_critic ? 1 : 0;
     if (hypers.detach_critic && hypers.critic_obs_size <= 0) {
-        fprintf(stderr, "[pufferlib] WARN: detach_critic=1 has no effect without an asymmetric critic "
+        fprintf(stderr, "[nn] WARN: detach_critic=1 has no effect without an asymmetric critic "
                 "(critic_obs_size=0): the shared decoder value head still trains the trunk\n");
     } else if (hypers.detach_critic) {
-        fprintf(stderr, "[pufferlib] detach_critic=1: asym critic dV/dh is not added into the MinGRU trunk\n");
+        fprintf(stderr, "[nn] detach_critic=1: asym critic dV/dh is not added into the MinGRU trunk\n");
     }
 
     // Create and allocate params
-    Allocator* params = &pufferl->params_alloc;
-    Allocator* acts = &pufferl->activations_alloc;
-    Allocator* grads = &pufferl->grads_alloc;
+    Allocator* params = &trainer->params_alloc;
+    Allocator* acts = &trainer->activations_alloc;
+    Allocator* grads = &trainer->grads_alloc;
 
     // Buffers for weights, grads, and activations
-    pufferl->weights = policy_weights_create(&pufferl->policy, params);
-    pufferl->train_activations = policy_reg_train(&pufferl->policy, pufferl->weights, acts, grads, B_TT);
-    pufferl->buffer_activations = (PolicyActivations*)calloc(num_buffers, sizeof(PolicyActivations));
-    pufferl->buffer_states = (PrecisionTensor*)calloc(num_buffers, sizeof(PrecisionTensor));
+    trainer->weights = policy_weights_create(&trainer->policy, params);
+    trainer->train_activations = policy_reg_train(&trainer->policy, trainer->weights, acts, grads, B_TT);
+    trainer->buffer_activations = (PolicyActivations*)calloc(num_buffers, sizeof(PolicyActivations));
+    trainer->buffer_states = (PrecisionTensor*)calloc(num_buffers, sizeof(PrecisionTensor));
     for (int i = 0; i < num_buffers; i++) {
-        pufferl->buffer_activations[i] = policy_reg_rollout(
-            &pufferl->policy, pufferl->weights, acts, inf_batch);
-        pufferl->buffer_states[i] = {
+        trainer->buffer_activations[i] = policy_reg_rollout(
+            &trainer->policy, trainer->weights, acts, inf_batch);
+        trainer->buffer_states[i] = {
             .shape = {num_layers, batch, hidden_size},
         };
-        alloc_register(acts, &pufferl->buffer_states[i]);
+        alloc_register(acts, &trainer->buffer_states[i]);
     }
-    int mask_size = pufferl->vec->action_mask_size;
-    register_rollout_buffers(pufferl->rollouts,
+    int mask_size = trainer->vec->action_mask_size;
+    register_rollout_buffers(trainer->rollouts,
         acts, horizon, total_agents, input_size, num_action_heads, mask_size,
         hypers.carry_state ? num_layers : 0, hypers.carry_state ? hidden_size : 0);
-    register_train_buffers(pufferl->train_buf,
+    register_train_buffers(trainer->train_buf,
         acts, minibatch_segments, horizon, input_size,
         hidden_size, num_action_heads, num_layers, mask_size, hypers.carry_state);
-    register_rollout_buffers(pufferl->train_rollouts,
+    register_rollout_buffers(trainer->train_rollouts,
         acts, total_agents, horizon, input_size, num_action_heads, mask_size);
-    register_ppo_buffers(pufferl->ppo_bufs_puf,
+    register_ppo_buffers(trainer->ppo_bufs,
         acts, minibatch_segments, hypers.horizon, decoder_output_size, is_continuous);
-    register_prio_buffers(pufferl->prio_bufs,
+    register_prio_buffers(trainer->prio_bufs,
         acts, hypers.total_agents, minibatch_segments);
-    if (pufferl->curriculum_enabled) {
-        register_state_buffer(&pufferl->state_buf,
+    if (trainer->curriculum_enabled) {
+        register_state_buffer(&trainer->state_buf,
             acts, hypers.state_buffer_size, total_agents, vec->size,
             agents_per_env, num_cl_envs, horizon, hypers.state_checkpoint_interval);
     }
 
-    pufferl->ref_kl_enabled = (!is_continuous && (hypers.ref_kl_coef > 0.0f || hypers.ref_kl_end > 0.0f));
-    if (pufferl->ref_kl_enabled) {
-        pufferl->ref_kl_coef_puf = {.shape = {1}};
-        alloc_register(acts, &pufferl->ref_kl_coef_puf);
-        pufferl->ref_weights = policy_weights_create(&pufferl->policy, &pufferl->ref_params_alloc);
-        pufferl->ref_dec_out = {.shape = {minibatch_segments, horizon, decoder_output_size + 1}};
-        alloc_register(acts, &pufferl->ref_dec_out);
+    trainer->ref_kl_enabled = (!is_continuous && (hypers.ref_kl_coef > 0.0f || hypers.ref_kl_end > 0.0f));
+    if (trainer->ref_kl_enabled) {
+        trainer->ref_kl_coef_dev = {.shape = {1}};
+        alloc_register(acts, &trainer->ref_kl_coef_dev);
+        trainer->ref_weights = policy_weights_create(&trainer->policy, &trainer->ref_params_alloc);
+        trainer->ref_dec_out = {.shape = {minibatch_segments, horizon, decoder_output_size + 1}};
+        alloc_register(acts, &trainer->ref_dec_out);
     }
-    pufferl->ev_scratch = {.shape = {2}};
-    alloc_register(acts, &pufferl->ev_scratch);
-    pufferl->last_explained_variance = 0.0f;
+    trainer->ev_scratch = {.shape = {2}};
+    alloc_register(acts, &trainer->ev_scratch);
+    trainer->last_explained_variance = 0.0f;
 
-    pufferl->ent_ema_enabled = (hypers.ent_target > 0.0f);
-    pufferl->ent_ema = 0.0f;
-    pufferl->ent_ema_inited = false;
-    pufferl->ent_coef_eff = hypers.ent_coef;
-    pufferl->last_ent_coef = hypers.ent_coef;
-    if (pufferl->ent_ema_enabled) {
-        pufferl->ent_coef_puf = {.shape = {1}};
-        alloc_register(acts, &pufferl->ent_coef_puf);
+    trainer->ent_ema_enabled = (hypers.ent_target > 0.0f);
+    trainer->ent_ema = 0.0f;
+    trainer->ent_ema_inited = false;
+    trainer->ent_coef_eff = hypers.ent_coef;
+    trainer->last_ent_coef = hypers.ent_coef;
+    if (trainer->ent_ema_enabled) {
+        trainer->ent_coef_dev = {.shape = {1}};
+        alloc_register(acts, &trainer->ent_coef_dev);
     }
 
-    pufferl->critic_warmup_log_state = 0;
-    pufferl->init_done = false;
-    pufferl->critic_warmup_puf = {.data = nullptr, .shape = {1}};
+    trainer->critic_warmup_log_state = 0;
+    trainer->init_done = false;
+    trainer->critic_warmup_dev = {.data = nullptr, .shape = {1}};
     if (hypers.critic_warmup_epochs > 0) {
-        alloc_register(acts, &pufferl->critic_warmup_puf);
+        alloc_register(acts, &trainer->critic_warmup_dev);
     }
 
     // Extra cuda buffers just reuse activ allocator
-    pufferl->rng_offset_puf = {.shape = {num_buffers + 1 + (int)pufferl->curriculum_enabled}};
-    alloc_register(acts, &pufferl->rng_offset_puf);
+    trainer->rng_offsets = {.shape = {num_buffers + 1 + (int)trainer->curriculum_enabled}};
+    alloc_register(acts, &trainer->rng_offsets);
 
-    pufferl->act_sizes_puf  = {.shape = {num_action_heads}};
-    alloc_register(acts, &pufferl->act_sizes_puf);
+    trainer->act_sizes  = {.shape = {num_action_heads}};
+    alloc_register(acts, &trainer->act_sizes);
 
-    pufferl->losses_puf = {.shape = {NUM_LOSSES}};
-    alloc_register(acts, &pufferl->losses_puf);
+    trainer->losses = {.shape = {NUM_LOSSES}};
+    alloc_register(acts, &trainer->losses);
 
-    pufferl->advantages_puf = {.shape = {total_agents, horizon}};
-    alloc_register(acts, &pufferl->advantages_puf);
+    trainer->advantages = {.shape = {total_agents, horizon}};
+    alloc_register(acts, &trainer->advantages);
 
-    muon_init(&pufferl->muon, params, hypers.lr, hypers.momentum, 0.0, acts);
-    pufferl->muon.nccl_comm = pufferl->nccl_comm;
-    pufferl->muon.world_size = hypers.world_size;
+    muon_init(&trainer->muon, params, hypers.lr, hypers.momentum, 0.0, acts);
+    trainer->muon.nccl_comm = trainer->nccl_comm;
+    trainer->muon.world_size = hypers.world_size;
 
     // All buffers allocated here
     if (alloc_create(params) != cudaSuccess) {
@@ -2324,20 +2324,20 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     if (alloc_create(acts) != cudaSuccess) {
         return nullptr;
     }
-    if (pufferl->ref_kl_enabled) {
-        if (alloc_create(&pufferl->ref_params_alloc) != cudaSuccess) {
+    if (trainer->ref_kl_enabled) {
+        if (alloc_create(&trainer->ref_params_alloc) != cudaSuccess) {
             return nullptr;
         }
-        pufferl->ref_param_puf = {
-            .data = (precision_t*)pufferl->ref_params_alloc.mem,
-            .shape = {pufferl->ref_params_alloc.total_elems},
+        trainer->ref_params = {
+            .data = (precision_t*)trainer->ref_params_alloc.mem,
+            .shape = {trainer->ref_params_alloc.total_elems},
         };
     }
 
-    pufferl->grad_puf = {.data = (precision_t*)grads->mem, .shape = {grads->total_elems}};
-    pufferl->param_puf = {.data = (precision_t*)params->mem, .shape = {params->total_elems}};
-    if (pufferl->curriculum_enabled) {
-        if (!init_state_buffer(&pufferl->state_buf, hypers.total_agents)) {
+    trainer->grads = {.data = (precision_t*)grads->mem, .shape = {grads->total_elems}};
+    trainer->params = {.data = (precision_t*)params->mem, .shape = {params->total_elems}};
+    if (trainer->curriculum_enabled) {
+        if (!init_state_buffer(&trainer->state_buf, hypers.total_agents)) {
             alloc_free(params);
             alloc_free(grads);
             alloc_free(acts);
@@ -2346,56 +2346,56 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     }
 
     ulong init_seed = hypers.seed;
-    policy_init_weights(&pufferl->policy, pufferl->weights, &init_seed, pufferl->default_stream);
-    pufferl->master_weights = {.data = (float*)pufferl->param_puf.data, .shape = {params->total_elems}};
+    policy_init_weights(&trainer->policy, trainer->weights, &init_seed, trainer->default_stream);
+    trainer->master_weights = {.data = (float*)trainer->params.data, .shape = {params->total_elems}};
     if (USE_BF16) {
-        pufferl->master_weights = {.shape = {params->total_elems}};
-        if (cudaMalloc(&pufferl->master_weights.data, params->total_elems * sizeof(float)) != cudaSuccess) {
+        trainer->master_weights = {.shape = {params->total_elems}};
+        if (cudaMalloc(&trainer->master_weights.data, params->total_elems * sizeof(float)) != cudaSuccess) {
             return nullptr;
         }
-        int n = numel(pufferl->param_puf.shape);
-        cast<<<grid_size(n), BLOCK_SIZE, 0, pufferl->default_stream>>>(
-            pufferl->master_weights.data, pufferl->param_puf.data, n);
+        int n = numel(trainer->params.shape);
+        cast<<<grid_size(n), BLOCK_SIZE, 0, trainer->default_stream>>>(
+            trainer->master_weights.data, trainer->params.data, n);
     }
 
     // Per-buffer persistent RNG states
     int agents_per_buf = total_agents / num_buffers;
-    pufferl->rng_states = (curandStatePhilox4_32_10_t**)calloc(num_buffers, sizeof(curandStatePhilox4_32_10_t*));
+    trainer->rng_states = (curandStatePhilox4_32_10_t**)calloc(num_buffers, sizeof(curandStatePhilox4_32_10_t*));
     for (int i = 0; i < num_buffers; i++) {
-        if (cudaMalloc(&pufferl->rng_states[i], agents_per_buf * sizeof(curandStatePhilox4_32_10_t)) != cudaSuccess) {
+        if (cudaMalloc(&trainer->rng_states[i], agents_per_buf * sizeof(curandStatePhilox4_32_10_t)) != cudaSuccess) {
             return nullptr;
         }
         rng_init<<<grid_size(agents_per_buf), BLOCK_SIZE>>>(
-            pufferl->rng_states[i], pufferl->seed + i, agents_per_buf);
+            trainer->rng_states[i], trainer->seed + i, agents_per_buf);
     }
 
     // Post-create initialization
-    cudaMemcpy(pufferl->act_sizes_puf.data, raw_act_sizes, num_action_heads * sizeof(int), cudaMemcpyHostToDevice);
-    cudaMemset(pufferl->losses_puf.data, 0, NUM_LOSSES * sizeof(float));
+    cudaMemcpy(trainer->act_sizes.data, raw_act_sizes, num_action_heads * sizeof(int), cudaMemcpyHostToDevice);
+    cudaMemset(trainer->losses.data, 0, NUM_LOSSES * sizeof(float));
     float one = 1.0f;
-    cudaMemcpy(pufferl->ppo_bufs_puf.grad_loss.data, &one, sizeof(float), cudaMemcpyHostToDevice);
-    if (pufferl->ref_kl_enabled) {
-        cudaMemcpy(pufferl->ref_param_puf.data, pufferl->param_puf.data,
-                   numel(pufferl->param_puf.shape) * sizeof(precision_t), cudaMemcpyDeviceToDevice);
-        cudaMemcpy(pufferl->ref_kl_coef_puf.data, &hypers.ref_kl_coef, sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(trainer->ppo_bufs.grad_loss.data, &one, sizeof(float), cudaMemcpyHostToDevice);
+    if (trainer->ref_kl_enabled) {
+        cudaMemcpy(trainer->ref_params.data, trainer->params.data,
+                   numel(trainer->params.shape) * sizeof(precision_t), cudaMemcpyDeviceToDevice);
+        cudaMemcpy(trainer->ref_kl_coef_dev.data, &hypers.ref_kl_coef, sizeof(float), cudaMemcpyHostToDevice);
     }
-    if (pufferl->ent_ema_enabled) {
-        cudaMemcpy(pufferl->ent_coef_puf.data, &pufferl->ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice);
+    if (trainer->ent_ema_enabled) {
+        cudaMemcpy(trainer->ent_coef_dev.data, &trainer->ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice);
     }
-    muon_post_create(&pufferl->muon);
-    if (pufferl->critic_warmup_puf.data != nullptr) {
+    muon_post_create(&trainer->muon);
+    if (trainer->critic_warmup_dev.data != nullptr) {
         float zero = 0.0f;
-        cudaMemcpy(pufferl->critic_warmup_puf.data, &zero, sizeof(float), cudaMemcpyHostToDevice);
-        if (hypers.critic_obs_size > 0 && pufferl->policy.critic_param_count > 0) {
+        cudaMemcpy(trainer->critic_warmup_dev.data, &zero, sizeof(float), cudaMemcpyHostToDevice);
+        if (hypers.critic_obs_size > 0 && trainer->policy.critic_param_count > 0) {
             // Only the contiguous asym-critic param range stays trainable while frozen.
-            pufferl->muon.freeze_ptr = pufferl->critic_warmup_puf.data;
-            pufferl->muon.train_lo = pufferl->policy.critic_param_offset;
-            pufferl->muon.train_hi = pufferl->policy.critic_param_offset + pufferl->policy.critic_param_count;
-            fprintf(stderr, "[pufferlib] critic_warmup_epochs=%d: asym critic params [%ld, %ld) of %ld train during warmup\n",
-                    hypers.critic_warmup_epochs, pufferl->muon.train_lo, pufferl->muon.train_hi,
+            trainer->muon.freeze_ptr = trainer->critic_warmup_dev.data;
+            trainer->muon.train_lo = trainer->policy.critic_param_offset;
+            trainer->muon.train_hi = trainer->policy.critic_param_offset + trainer->policy.critic_param_count;
+            fprintf(stderr, "[nn] critic_warmup_epochs=%d: asym critic params [%ld, %ld) of %ld train during warmup\n",
+                    hypers.critic_warmup_epochs, trainer->muon.train_lo, trainer->muon.train_hi,
                     (long)params->total_elems);
         } else {
-            fprintf(stderr, "[pufferlib] WARN: critic_warmup_epochs=%d without an asymmetric critic: actor loss "
+            fprintf(stderr, "[nn] WARN: critic_warmup_epochs=%d without an asymmetric critic: actor loss "
                     "terms are zeroed but the shared value head still trains the trunk\n",
                     hypers.critic_warmup_epochs);
         }
@@ -2418,116 +2418,116 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
         int frozen_size = (int)((float)agents_per_buffer * frozen_pct);  // truncates = floor for positive
         int frozen_total = num_frozen * frozen_size;
         if (frozen_size <= 0 || frozen_total > agents_per_buffer) {
-            fprintf(stderr, "create_pufferl: invalid frozen bank config "
+            fprintf(stderr, "create_trainer: invalid frozen bank config "
                 "(num=%d, pct=%.4f -> size=%d, total=%d, agents_per_buffer=%d)\n",
                 num_frozen, frozen_pct, frozen_size, frozen_total, agents_per_buffer);
             return nullptr;
         }
         // add_frozen_bank auto-builds the sequential bank_layout.
         for (int b = 0; b < num_frozen; b++) {
-            pufferl_add_frozen_bank(pufferl.get(), frozen_size, frozen_hidden, frozen_layers);
+            trainer_add_frozen_bank(trainer.get(), frozen_size, frozen_hidden, frozen_layers);
         }
     }
 
     // Cudagraph rolluts and entire training step
     if (hypers.cudagraphs >= 0) {
-        pufferl->fused_rollout_cudagraphs = (cudaGraphExec_t*)calloc(horizon*num_buffers, sizeof(cudaGraphExec_t));
-        pufferl->train_warmup = 0;
+        trainer->fused_rollout_cudagraphs = (cudaGraphExec_t*)calloc(horizon*num_buffers, sizeof(cudaGraphExec_t));
+        trainer->train_warmup = 0;
 
         // Snapshot weights + optimizer state before init-time capture
-        long wb_bytes = numel(pufferl->master_weights.shape) * sizeof(float);
+        long wb_bytes = numel(trainer->master_weights.shape) * sizeof(float);
         void* saved_weights;
         if (cudaMalloc(&saved_weights, wb_bytes) != cudaSuccess) {
             return nullptr;
         }
-        cudaMemcpy(saved_weights, pufferl->master_weights.data, wb_bytes, cudaMemcpyDeviceToDevice);
+        cudaMemcpy(saved_weights, trainer->master_weights.data, wb_bytes, cudaMemcpyDeviceToDevice);
         void* saved_momentum;
         if (cudaMalloc(&saved_momentum, wb_bytes) != cudaSuccess) {
             return nullptr;
         }
-        cudaMemcpy(saved_momentum, pufferl->muon.mb_puf.data, wb_bytes, cudaMemcpyDeviceToDevice);
+        cudaMemcpy(saved_momentum, trainer->muon.momentum_buf.data, wb_bytes, cudaMemcpyDeviceToDevice);
 
         // Create per-buffer streams before capture so graphs are
         // captured and replayed on the same streams.
-        pufferl->streams = (cudaStream_t*)calloc(num_buffers, sizeof(cudaStream_t));
+        trainer->streams = (cudaStream_t*)calloc(num_buffers, sizeof(cudaStream_t));
         for (int i = 0; i < num_buffers; i++) {
-            cudaStreamCreate(&pufferl->streams[i]);
-            vec->streams[i] = pufferl->streams[i];
+            cudaStreamCreate(&trainer->streams[i]);
+            vec->streams[i] = trainer->streams[i];
         }
 
-        cudaStream_t saved_default = pufferl->default_stream;
+        cudaStream_t saved_default = trainer->default_stream;
         cudaStream_t saved_tl = tl_stream;
         cudaStream_t warmup_stream;
         cudaStreamCreate(&warmup_stream);
-        pufferl->default_stream = warmup_stream;
-        int saved_curriculum_enabled = pufferl->curriculum_enabled;
-        pufferl->curriculum_enabled = 0;
+        trainer->default_stream = warmup_stream;
+        int saved_curriculum_enabled = trainer->curriculum_enabled;
+        trainer->curriculum_enabled = 0;
 
-        for (pufferl->epoch = 0; pufferl->epoch <= hypers.cudagraphs; pufferl->epoch++) {
+        for (trainer->epoch = 0; trainer->epoch <= hypers.cudagraphs; trainer->epoch++) {
             for (int i = 0; i < num_buffers * horizon; ++i) {
                 int buf = i % num_buffers;
-                tl_stream = pufferl->streams[buf];
-                net_callback_wrapper(pufferl.get(), buf, i / num_buffers);
+                tl_stream = trainer->streams[buf];
+                net_callback_wrapper(trainer.get(), buf, i / num_buffers);
                 cudaDeviceSynchronize();
             }
         }
-        pufferl->rollout_captured = true;
+        trainer->rollout_captured = true;
 
         tl_stream = warmup_stream;
         for (int i = 0; i <= hypers.cudagraphs; i++) {
-            train_impl(*pufferl);
+            train_impl(*trainer);
         }
 
         cudaStreamSynchronize(warmup_stream);
         cudaDeviceSynchronize();
-        pufferl->default_stream = saved_default;
+        trainer->default_stream = saved_default;
         tl_stream = saved_tl;
-        pufferl->curriculum_enabled = saved_curriculum_enabled;
+        trainer->curriculum_enabled = saved_curriculum_enabled;
         cudaStreamDestroy(warmup_stream);
 
         // Restore weights + optimizer state corrupted by warmup/capture
-        cudaMemcpy(pufferl->master_weights.data, saved_weights, wb_bytes, cudaMemcpyDeviceToDevice);
+        cudaMemcpy(trainer->master_weights.data, saved_weights, wb_bytes, cudaMemcpyDeviceToDevice);
         cudaFree(saved_weights);
-        cudaMemcpy(pufferl->muon.mb_puf.data, saved_momentum, wb_bytes, cudaMemcpyDeviceToDevice);
+        cudaMemcpy(trainer->muon.momentum_buf.data, saved_momentum, wb_bytes, cudaMemcpyDeviceToDevice);
         cudaFree(saved_momentum);
         if (USE_BF16) {
-            int n = numel(pufferl->param_puf.shape);
-            cast<<<grid_size(n), BLOCK_SIZE, 0, pufferl->default_stream>>>(
-                pufferl->param_puf.data, pufferl->master_weights.data, n);
+            int n = numel(trainer->params.shape);
+            cast<<<grid_size(n), BLOCK_SIZE, 0, trainer->default_stream>>>(
+                trainer->params.data, trainer->master_weights.data, n);
         }
 
         // Re-init RNG states and rollout states corrupted by warmup
         for (int i = 0; i < num_buffers; i++) {
             rng_init<<<grid_size(agents_per_buf), BLOCK_SIZE>>>(
-                pufferl->rng_states[i], pufferl->seed + i, agents_per_buf);
-            puf_zero(&pufferl->buffer_states[i], pufferl->default_stream);
+                trainer->rng_states[i], trainer->seed + i, agents_per_buf);
+            nn_zero(&trainer->buffer_states[i], trainer->default_stream);
         }
-        cudaMemset(pufferl->rng_offset_puf.data, 0,
-            numel(pufferl->rng_offset_puf.shape) * sizeof(long));
-        cudaMemset(pufferl->losses_puf.data, 0, NUM_LOSSES * sizeof(float));
-        if (pufferl->ent_ema_enabled) {
-            pufferl->ent_ema = 0.0f;
-            pufferl->ent_ema_inited = false;
-            pufferl->ent_coef_eff = hypers.ent_coef;
-            pufferl->last_ent_coef = hypers.ent_coef;
-            cudaMemcpy(pufferl->ent_coef_puf.data, &pufferl->ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice);
+        cudaMemset(trainer->rng_offsets.data, 0,
+            numel(trainer->rng_offsets.shape) * sizeof(long));
+        cudaMemset(trainer->losses.data, 0, NUM_LOSSES * sizeof(float));
+        if (trainer->ent_ema_enabled) {
+            trainer->ent_ema = 0.0f;
+            trainer->ent_ema_inited = false;
+            trainer->ent_coef_eff = hypers.ent_coef;
+            trainer->last_ent_coef = hypers.ent_coef;
+            cudaMemcpy(trainer->ent_coef_dev.data, &trainer->ent_coef_eff, sizeof(float), cudaMemcpyHostToDevice);
         }
         cudaDeviceSynchronize();
 
-        pufferl->epoch = 0;
-        pufferl->global_step = 0;
+        trainer->epoch = 0;
+        trainer->global_step = 0;
     }
 
     // Create per-buffer streams if not already created by cudagraph path
-    if (!pufferl->streams) {
-        pufferl->streams = (cudaStream_t*)calloc(num_buffers, sizeof(cudaStream_t));
+    if (!trainer->streams) {
+        trainer->streams = (cudaStream_t*)calloc(num_buffers, sizeof(cudaStream_t));
         for (int i = 0; i < num_buffers; i++) {
-            cudaStreamCreate(&pufferl->streams[i]);
-            vec->streams[i] = pufferl->streams[i];
+            cudaStreamCreate(&trainer->streams[i]);
+            vec->streams[i] = trainer->streams[i];
         }
     }
 
-    create_static_threads(vec, hypers.num_threads, horizon, pufferl.get(),
+    create_static_threads(vec, hypers.num_threads, horizon, trainer.get(),
         net_callback_wrapper, thread_init_wrapper);
     static_vec_reset(vec);
 
@@ -2537,100 +2537,100 @@ std::unique_ptr<PuffeRL> create_pufferl_impl(HypersT& hypers,
     }
 
     double now = wall_clock();
-    pufferl->start_time = now;
-    pufferl->last_log_time = now;
-    pufferl->last_log_step = 0;
-    pufferl->critic_warmup_log_state = 0;
-    pufferl->init_done = true;
+    trainer->start_time = now;
+    trainer->last_log_time = now;
+    trainer->last_log_step = 0;
+    trainer->critic_warmup_log_state = 0;
+    trainer->init_done = true;
 
-    return pufferl;
+    return trainer;
 }
 
-void close_impl(PuffeRL& pufferl) {
+void close_impl(Trainer& trainer) {
     cudaDeviceSynchronize();
-    if (pufferl.hypers.profile) {
+    if (trainer.hypers.profile) {
         cudaProfilerStop();
     }
 
-    cudaGraphExecDestroy(pufferl.train_cudagraph);
-    if (pufferl.fused_rollout_cudagraphs) {
-        for (int i = 0; i < pufferl.hypers.horizon * pufferl.hypers.num_buffers; i++) {
-            cudaGraphExecDestroy(pufferl.fused_rollout_cudagraphs[i]);
+    cudaGraphExecDestroy(trainer.train_cudagraph);
+    if (trainer.fused_rollout_cudagraphs) {
+        for (int i = 0; i < trainer.hypers.horizon * trainer.hypers.num_buffers; i++) {
+            cudaGraphExecDestroy(trainer.fused_rollout_cudagraphs[i]);
         }
     }
 
-    policy_weights_free(&pufferl.policy, &pufferl.weights);
-    policy_activations_free(&pufferl.policy, pufferl.train_activations);
-    for (int buf = 0; buf < pufferl.hypers.num_buffers; buf++) {
-        policy_activations_free(&pufferl.policy, pufferl.buffer_activations[buf]);
+    policy_weights_free(&trainer.policy, &trainer.weights);
+    policy_activations_free(&trainer.policy, trainer.train_activations);
+    for (int buf = 0; buf < trainer.hypers.num_buffers; buf++) {
+        policy_activations_free(&trainer.policy, trainer.buffer_activations[buf]);
     }
 
-    for (int i = 0; i < pufferl.hypers.num_buffers; i++) {
-        cudaFree(pufferl.rng_states[i]);
+    for (int i = 0; i < trainer.hypers.num_buffers; i++) {
+        cudaFree(trainer.rng_states[i]);
     }
-    free(pufferl.rng_states);
+    free(trainer.rng_states);
 
     if (USE_BF16) {
-        cudaFree(pufferl.master_weights.data);
+        cudaFree(trainer.master_weights.data);
     }
-    if (pufferl.curriculum_enabled) {
-        close_state_buffer(&pufferl.state_buf);
-    }
-
-    alloc_free(&pufferl.params_alloc);
-    alloc_free(&pufferl.grads_alloc);
-    alloc_free(&pufferl.activations_alloc);
-    if (pufferl.ref_kl_enabled) {
-        policy_weights_free(&pufferl.policy, &pufferl.ref_weights);
-        alloc_free(&pufferl.ref_params_alloc);
-        pufferl.ref_kl_enabled = false;
+    if (trainer.curriculum_enabled) {
+        close_state_buffer(&trainer.state_buf);
     }
 
-    for (int i = 0; i < pufferl.hypers.num_buffers; i++) {
-        cudaStreamDestroy(pufferl.streams[i]);
+    alloc_free(&trainer.params_alloc);
+    alloc_free(&trainer.grads_alloc);
+    alloc_free(&trainer.activations_alloc);
+    if (trainer.ref_kl_enabled) {
+        policy_weights_free(&trainer.policy, &trainer.ref_weights);
+        alloc_free(&trainer.ref_params_alloc);
+        trainer.ref_kl_enabled = false;
     }
-    if (pufferl.default_stream != nullptr) {
-        cudaStreamDestroy(pufferl.default_stream);
-        pufferl.default_stream = nullptr;
+
+    for (int i = 0; i < trainer.hypers.num_buffers; i++) {
+        cudaStreamDestroy(trainer.streams[i]);
+    }
+    if (trainer.default_stream != nullptr) {
+        cudaStreamDestroy(trainer.default_stream);
+        trainer.default_stream = nullptr;
     }
     for (int i = 0; i < NUM_TRAIN_EVENTS; i++) {
-        cudaEventDestroy(pufferl.profile.events[i]);
+        cudaEventDestroy(trainer.profile.events[i]);
     }
     nvmlShutdown();
 
-    static_vec_close(pufferl.vec);
+    static_vec_close(trainer.vec);
 
-    free(pufferl.buffer_states);
-    free(pufferl.buffer_activations);
-    free(pufferl.fused_rollout_cudagraphs);
-    free(pufferl.streams);
+    free(trainer.buffer_states);
+    free(trainer.buffer_activations);
+    free(trainer.fused_rollout_cudagraphs);
+    free(trainer.streams);
 
-    for (int b = 0; b < pufferl.num_frozen_banks; b++) {
-        weight_bank_destroy(&pufferl.frozen_banks[b], &pufferl);
+    for (int b = 0; b < trainer.num_frozen_banks; b++) {
+        weight_bank_destroy(&trainer.frozen_banks[b], &trainer);
     }
-    free(pufferl.frozen_banks);
-    free(pufferl.bank_layout);
+    free(trainer.frozen_banks);
+    free(trainer.bank_layout);
 
-    if (pufferl.nccl_comm != nullptr) {
-        ncclCommDestroy(pufferl.nccl_comm);
+    if (trainer.nccl_comm != nullptr) {
+        ncclCommDestroy(trainer.nccl_comm);
     }
 }
 
-void snapshot_ref_weights_impl(PuffeRL& pufferl) {
-    if (!pufferl.ref_kl_enabled) return;
-    cudaMemcpyAsync(pufferl.ref_param_puf.data, pufferl.param_puf.data,
-        numel(pufferl.param_puf.shape) * sizeof(precision_t),
-        cudaMemcpyDeviceToDevice, pufferl.default_stream);
-    cudaStreamSynchronize(pufferl.default_stream);
+void snapshot_ref_weights_impl(Trainer& trainer) {
+    if (!trainer.ref_kl_enabled) return;
+    cudaMemcpyAsync(trainer.ref_params.data, trainer.params.data,
+        numel(trainer.params.shape) * sizeof(precision_t),
+        cudaMemcpyDeviceToDevice, trainer.default_stream);
+    cudaStreamSynchronize(trainer.default_stream);
 }
 
-// Alias used by the NSMBW-style Python surface (_C.snapshot_ref_anchor).
-static void snapshot_ref_anchor_impl(PuffeRL& pufferl) {
-    if (!pufferl.ref_kl_enabled) {
+// Convenience wrapper for snapshotting the KL-to-anchor reference policy.
+static void snapshot_ref_anchor_impl(Trainer& trainer) {
+    if (!trainer.ref_kl_enabled) {
         fprintf(stderr, "snapshot_ref_anchor: ref_kl_coef and ref_kl_end are 0, anchor disabled\n");
         return;
     }
-    snapshot_ref_weights_impl(pufferl);
+    snapshot_ref_weights_impl(trainer);
 }
 
 #include "bc.cu"

@@ -83,7 +83,7 @@ typedef struct StaticThreading StaticThreading;
 
 typedef Env StaticEnv;
 typedef OBS_TENSOR_T StaticObsTensor;
-typedef State PufferState;
+typedef State EnvState;
 
 typedef struct StaticVec {
     StaticEnv* envs;
@@ -626,8 +626,7 @@ void create_static_threads(StaticVec* vec, int num_threads, int horizon,
     vec->threading->threads = (pthread_t*)calloc(vec->buffers, sizeof(pthread_t));
     vec->threading->accum = (float*)calloc(vec->buffers * NUM_EVAL_PROF, sizeof(float));
 
-    // Streams are now created by pufferlib.cu (PyTorch-managed streams)
-    // Do NOT create streams here - they've already been set up
+    // Streams are created by ppo.cu; do not recreate them here.
 
     StaticOMPArg* args = (StaticOMPArg*)calloc(vec->buffers, sizeof(StaticOMPArg));
     for (int i = 0; i < vec->buffers; i++) {

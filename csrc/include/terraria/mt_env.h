@@ -69,7 +69,7 @@ enum {
     TR_MT_MODE_BOSS = 2 /* boss gauntlet (boss_env.h): 415 + 32 critic obs, 6 heads */
 };
 
-/* TR_MT_MODE_BOSS info[TR_MT_INFO] layout (puffer6-luminite LUM_BOSS_I_*):
+/* TR_MT_MODE_BOSS info[TR_MT_INFO] layout (TR_BOSS_I_* in boss_env.h):
  *   0 step reward          1 0 (no milestones)     2 player x (tiles)
  *   3 player y (tiles)     4 life                  5 life max
  *   6 dead                 7 boss x (tiles)        8 boss y (tiles)

@@ -177,10 +177,10 @@ struct Muon {
     float* lr_ptr;
     float* norm_ptr;
     float* grad_norm_ptr;
-    FloatTensor lr_puf, ortho_norm_puf, grad_norm_puf;
-    FloatTensor mb_puf;
+    FloatTensor lr_buf, ortho_norm_buf, grad_norm_buf;
+    FloatTensor momentum_buf;
     PrecisionTensor gram, gram_buf, x_buf, orig_buf;
-    FloatTensor norm_partials, long_dim_scale_puf;
+    FloatTensor norm_partials, long_dim_scale;
     long max_M, max_N;
     Allocator* param_alloc;  // params allocator — shapes used by muon_step
     ncclComm_t nccl_comm;
@@ -205,14 +205,14 @@ void muon_init(Muon* m, Allocator* param_alloc, double lr_val,
     m->train_hi = 0;
     m->max_M = 0; m->max_N = 0;
     long n = param_alloc->total_elems;
-    m->lr_puf =         {.shape = {1}};
-    m->mb_puf =         {.shape = {n}};
+    m->lr_buf =         {.shape = {1}};
+    m->momentum_buf =         {.shape = {n}};
     m->norm_partials =  {.shape = {256}};
-    m->grad_norm_puf =  {.shape = {1}};
-    alloc_register(alloc, &m->lr_puf);
-    alloc_register(alloc, &m->mb_puf);
+    m->grad_norm_buf =  {.shape = {1}};
+    alloc_register(alloc, &m->lr_buf);
+    alloc_register(alloc, &m->momentum_buf);
     alloc_register(alloc, &m->norm_partials);
-    alloc_register(alloc, &m->grad_norm_puf);
+    alloc_register(alloc, &m->grad_norm_buf);
     long max_M = 0, max_N = 0, max_rect_N = 0;
     for (int _i = 0; _i < param_alloc->num_regs; _i++) {
         AllocEntry& e = param_alloc->regs[_i];
@@ -230,26 +230,26 @@ void muon_init(Muon* m, Allocator* param_alloc, double lr_val,
         m->gram =        {.shape = {max_M, max_M}};
         m->gram_buf =    {.shape = {max_M, max_M}};
         m->x_buf =       {.shape = {max_M, max_N}};
-        m->ortho_norm_puf = {.shape = {1}};
+        m->ortho_norm_buf = {.shape = {1}};
         alloc_register(alloc, &m->gram);
         alloc_register(alloc, &m->gram_buf);
         alloc_register(alloc, &m->x_buf);
         if (max_rect_N > 0) {
             m->orig_buf =           {.shape = {max_M, max_N}};
-            m->long_dim_scale_puf = {.shape = {max_rect_N}};
+            m->long_dim_scale = {.shape = {max_rect_N}};
             alloc_register(alloc, &m->orig_buf);
-            alloc_register(alloc, &m->long_dim_scale_puf);
+            alloc_register(alloc, &m->long_dim_scale);
         }
-        alloc_register(alloc, &m->ortho_norm_puf);
+        alloc_register(alloc, &m->ortho_norm_buf);
     }
 }
 
 void muon_post_create(Muon* m) {
-    m->lr_ptr = m->lr_puf.data;
-    m->grad_norm_ptr = m->grad_norm_puf.data;
-    if (m->ortho_norm_puf.data) m->norm_ptr = m->ortho_norm_puf.data;
+    m->lr_ptr = m->lr_buf.data;
+    m->grad_norm_ptr = m->grad_norm_buf.data;
+    if (m->ortho_norm_buf.data) m->norm_ptr = m->ortho_norm_buf.data;
     cudaMemcpy(m->lr_ptr, &m->lr_val_init, sizeof(float), cudaMemcpyHostToDevice);
-    cudaMemset(m->mb_puf.data, 0, numel(m->mb_puf.shape) * sizeof(float));
+    cudaMemset(m->momentum_buf.data, 0, numel(m->momentum_buf.shape) * sizeof(float));
 }
 
 static PrecisionTensor muon_orthogonalize_matrix(Muon* m, PrecisionTensor x, PrecisionTensor x_buf,
@@ -272,10 +272,10 @@ static PrecisionTensor muon_orthogonalize_matrix(Muon* m, PrecisionTensor x, Pre
         PrecisionTensor& dst = (i % 2 == 0) ? x_buf : x;
         cublasGemmExDense(gram_op_a, gram_op_b, (int)M, (int)M, (int)N,
             src.data, src.data, gram.data, stream);
-        puf_copy(&gram_buf, &gram, stream);
-        puf_addmm_nn(&gram, &gram, &gram_buf,
+        nn_copy(&gram_buf, &gram, stream);
+        nn_addmm_nn(&gram, &gram, &gram_buf,
             polar_express_coeffs[i][2], polar_express_coeffs[i][1], stream);
-        puf_copy(&dst, &src, stream);
+        nn_copy(&dst, &src, stream);
         cublasGemmExDense(CUBLAS_OP_N, CUBLAS_OP_N, (int)R, (int)C, (int)M,
             tall ? src.data : gram_buf.data, tall ? gram_buf.data : src.data, dst.data,
             stream, 1.0f, polar_express_coeffs[i][0]);
@@ -290,20 +290,20 @@ static PrecisionTensor muon_rectangular_correct(Muon* m, PrecisionTensor x, Prec
     bool wide = R < C;
     PrecisionTensor orig = {.data = m->orig_buf.data, .shape = {R, C}};
 
-    puf_copy(&orig, &x, stream);
+    nn_copy(&orig, &x, stream);
     muon_init_long_dim_scales<<<(int)N, 256, 0, stream>>>(
-        m->long_dim_scale_puf.data, orig.data, (int)N, (int)M, wide, 1e-7f);
+        m->long_dim_scale.data, orig.data, (int)N, (int)M, wide, 1e-7f);
     muon_apply_long_dim_scales<<<grid_size(numel(x.shape)), BLOCK_SIZE, 0, stream>>>(
-        x.data, orig.data, m->long_dim_scale_puf.data, (int)R, (int)C, wide);
+        x.data, orig.data, m->long_dim_scale.data, (int)R, (int)C, wide);
 
     PrecisionTensor update = muon_orthogonalize_matrix(m, x, x_buf, gram, gram_buf, stream);
     float target_row_sq = (float)M / (float)N;
     muon_update_long_dim_scales<<<(int)N, 256, 0, stream>>>(
-        m->long_dim_scale_puf.data, update.data, (int)N, (int)M, wide,
+        m->long_dim_scale.data, update.data, (int)N, (int)M, wide,
         target_row_sq, muon_rectangular_beta, 1e-14f);
 
     muon_apply_long_dim_scales<<<grid_size(numel(x.shape)), BLOCK_SIZE, 0, stream>>>(
-        x.data, orig.data, m->long_dim_scale_puf.data, (int)R, (int)C, wide);
+        x.data, orig.data, m->long_dim_scale.data, (int)R, (int)C, wide);
     return muon_orthogonalize_matrix(m, x, x_buf, gram, gram_buf, stream);
 }
 
@@ -323,8 +323,8 @@ void muon_step(Muon* m, FloatTensor weights, PrecisionTensor grads, float max_gr
         grads.data, m->grad_norm_ptr, max_grad_norm, 1e-6f, numel(grads.shape));
 
     // Nesterov momentum
-    muon_nesterov<<<grid_size(numel(m->mb_puf.shape)), BLOCK_SIZE, 0, stream>>>(
-        m->mb_puf.data, grads.data, (float)m->momentum, numel(m->mb_puf.shape),
+    muon_nesterov<<<grid_size(numel(m->momentum_buf.shape)), BLOCK_SIZE, 0, stream>>>(
+        m->momentum_buf.data, grads.data, (float)m->momentum, numel(m->momentum_buf.shape),
         m->freeze_ptr, m->train_lo, m->train_hi);
 
     long offset = 0;

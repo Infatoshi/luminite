@@ -1,11 +1,11 @@
 // Curriculum state-set and prioritized replay implementation.
-// Included from pufferlib.cu in two phases so the buffer types are
-// visible inside PuffeRL while functions that dereference PuffeRL see
+// Included from ppo.cu in two phases so the buffer types are
+// visible inside Trainer while functions that dereference Trainer see
 // the complete struct definition.
 
 #include <cub/device/device_scan.cuh>
 
-#ifdef PUFFER_CURRICULUM_TYPES
+#ifdef NN_CURRICULUM_TYPES
 
 // Prioritized replay over single-epoch data. These kernels are
 // the least cleaned because we will likely have a better method in 5.0
@@ -39,8 +39,8 @@ void register_prio_buffers(PrioBuffers& bufs, Allocator* alloc, int B, int minib
 }
 
 struct StateBuffer {
-    PufferState* states;       // CPU state_buffer_size entries
-    PufferState* candidate_states; // CPU scratch, length candidate_capacity
+    EnvState* states;       // CPU state_buffer_size entries
+    EnvState* candidate_states; // CPU scratch, length candidate_capacity
     float* priorities;         // CPU priority per persistent slot
     precision_t* priorities_host; // CPU scratch for copying priorities to GPU
     precision_t* env_scores_host; // CPU scratch, length candidate_capacity
@@ -85,11 +85,11 @@ void register_state_buffer(StateBuffer* buf, Allocator* alloc,
 
 int init_state_buffer(StateBuffer* buf, int total_agents) {
     size_t capacity = (size_t)buf->capacity;
-    size_t state_size = sizeof(PufferState);
+    size_t state_size = sizeof(EnvState);
     size_t state_bytes = capacity * state_size;
     size_t candidate_bytes = (size_t)buf->candidate_capacity * state_size;
-    buf->states = (PufferState*)malloc(state_bytes);
-    buf->candidate_states = (PufferState*)malloc(candidate_bytes);
+    buf->states = (EnvState*)malloc(state_bytes);
+    buf->candidate_states = (EnvState*)malloc(candidate_bytes);
     buf->priorities = (float*)malloc(capacity * sizeof(float));
     buf->priorities_host = (precision_t*)malloc(capacity * sizeof(precision_t));
     buf->env_scores_host = (precision_t*)malloc(
@@ -122,7 +122,7 @@ void close_state_buffer(StateBuffer* buf) {
 
 #endif
 
-#ifdef PUFFER_CURRICULUM_IMPL
+#ifdef NN_CURRICULUM_IMPL
 
 #define PRIO_WARP_SIZE 32
 #define PRIO_FULL_MASK 0xffffffff
@@ -383,7 +383,7 @@ static inline void state_heap_update_slot(StateBuffer* buf, int slot, float prio
     }
 }
 
-static inline void state_heap_insert(StateBuffer* buf, const PufferState* state, float priority) {
+static inline void state_heap_insert(StateBuffer* buf, const EnvState* state, float priority) {
     priority = clean_state_priority(priority);
     if (buf->size < buf->capacity) {
         int slot = buf->size;
@@ -407,15 +407,15 @@ static inline void state_heap_insert(StateBuffer* buf, const PufferState* state,
     state_heap_sift_down(buf, 0);
 }
 
-static inline void capture_curriculum_checkpoint(PuffeRL* pufferl, int buffer_idx, int t) {
-    StateBuffer* buf = &pufferl->state_buf;
+static inline void capture_curriculum_checkpoint(Trainer* trainer, int buffer_idx, int t) {
+    StateBuffer* buf = &trainer->state_buf;
     int interval = buf->checkpoint_interval;
     if ((t % interval) != 0) {
         return;
     }
     int checkpoint_idx = t / interval;
 
-    StaticVec* vec = pufferl->vec;
+    StaticVec* vec = trainer->vec;
     int env_start = vec->buffer_env_starts[buffer_idx];
     int env_end = env_start + vec->buffer_env_counts[buffer_idx];
     if (env_start >= buf->num_fresh_envs) {
@@ -426,21 +426,21 @@ static inline void capture_curriculum_checkpoint(PuffeRL* pufferl, int buffer_id
     }
 
     Env* envs = vec->envs;
-    PufferState* dst = buf->candidate_states + checkpoint_idx * buf->num_envs;
+    EnvState* dst = buf->candidate_states + checkpoint_idx * buf->num_envs;
     for (int env_idx = env_start; env_idx < env_end; env_idx++) {
         dst[env_idx] = envs[env_idx].state;
     }
 }
 
-void curriculum_rollout_begin(PuffeRL* pufferl) {
-    HypersT* h = &pufferl->hypers;
-    StateBuffer* buf = &pufferl->state_buf;
-    StaticVec* vec = pufferl->vec;
-    cudaStream_t stream = pufferl->default_stream;
+void curriculum_rollout_begin(Trainer* trainer) {
+    HypersT* h = &trainer->hypers;
+    StateBuffer* buf = &trainer->state_buf;
+    StaticVec* vec = trainer->vec;
+    cudaStream_t stream = trainer->default_stream;
     int total_envs = vec->size;
     int agents_per_env = buf->agents_per_env;
     int total_epochs = h->total_timesteps / (h->total_agents * h->horizon);
-    float progress = total_epochs > 0 ? (float)pufferl->epoch / (float)total_epochs : 1.0f;
+    float progress = total_epochs > 0 ? (float)trainer->epoch / (float)total_epochs : 1.0f;
     progress = fminf(1.0f, fmaxf(0.0f, progress));
     float current_cl_frac = h->cl_frac;
     if (h->anneal_cl) {
@@ -462,9 +462,9 @@ void curriculum_rollout_begin(PuffeRL* pufferl) {
         compute_prio_abs<<<grid_size(buf->size), BLOCK_SIZE, 0, stream>>>(
             buf->advantages.data, buf->prio_bufs.prio_weights.data,
             h->explore_alpha, 0.0f, buf->size, 1);
-        long* rng_offset = pufferl->rng_offset_puf.data + h->num_buffers + 1;
+        long* rng_offset = trainer->rng_offsets.data + h->num_buffers + 1;
         sample_prio_indices(&buf->prio_bufs, buf->size, num_cl_envs,
-            pufferl->seed, rng_offset, NULL, buf->importance.data,
+            trainer->seed, rng_offset, NULL, buf->importance.data,
             fresh_agents, agents_per_env, h->explore_beta, stream);
         cudaMemcpyAsync(buf->env_state_inds_host + num_fresh_envs, buf->prio_bufs.idx.data,
             num_cl_envs * sizeof(int), cudaMemcpyDeviceToHost, stream);
@@ -475,7 +475,7 @@ void curriculum_rollout_begin(PuffeRL* pufferl) {
         for (int i = 0; i < num_cl_envs; i++) {
             Env* env = &envs[num_fresh_envs + i];
             env->state = buf->states[state_inds[i]];
-            puffer_state_refresh(env);
+            env_state_refresh(env);
         }
         cudaMemcpy(vec->gpu_observations.data, vec->observations.data,
             (size_t)vec->total_agents * get_obs_size() * get_obs_elem_size(),
@@ -488,9 +488,9 @@ void curriculum_rollout_begin(PuffeRL* pufferl) {
     }
 }
 
-void curriculum_update_advantages(PuffeRL* pufferl, PrecisionTensor* advantages,
+void curriculum_update_advantages(Trainer* trainer, PrecisionTensor* advantages,
         cudaStream_t stream) {
-    StateBuffer* buf = &pufferl->state_buf;
+    StateBuffer* buf = &trainer->state_buf;
     int horizon = advantages->shape[1];
     int num_fresh_envs = buf->num_fresh_envs;
     int num_cl_envs = buf->num_cl_envs;
@@ -510,7 +510,7 @@ void curriculum_update_advantages(PuffeRL* pufferl, PrecisionTensor* advantages,
         int env_idx = num_fresh_envs + i;
         int slot = buf->env_state_inds_host[env_idx];
         float priority = to_float(buf->env_scores_host[cl_score_offset + i]);
-        state_heap_update_slot(buf, slot, priority, pufferl->hypers.explore_decay);
+        state_heap_update_slot(buf, slot, priority, trainer->hypers.explore_decay);
     }
 
     for (int c = 0; c < buf->num_checkpoints; c++) {

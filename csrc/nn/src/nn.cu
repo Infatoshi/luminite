@@ -7,7 +7,7 @@
 
 #include <string>
 #include <vector>
-#include "pufferlib.cu"
+#include "ppo.cu"
 #include "nn_config.hpp"
 
 #include <algorithm>
@@ -47,20 +47,20 @@ static const char* kBossKeys[5] = {
 };
 
 // ============================================================================
-// Core PuffeRL native helpers (weights, PST1 state, rollouts, log)
+// Core Trainer native helpers (weights, PST1 state, rollouts, log)
 // ============================================================================
 
-struct PufStateHeader {
+struct NnStateHeader {
     char magic[4];             // "PST1"
     uint32_t version;          // 1
     uint64_t wb_bytes;         // numel(master_weights) * 4
-    uint64_t ref_bytes;        // numel(ref_param_puf) * precision_bytes, 0 if !has_ref
+    uint64_t ref_bytes;        // numel(ref_params) * precision_bytes, 0 if !has_ref
     uint32_t has_ref;
     uint32_t precision_bytes;  // sizeof(precision_t)
     int64_t epoch;
     int64_t global_step;
 };
-static_assert(sizeof(PufStateHeader) == 48, "PufStateHeader layout changed");
+static_assert(sizeof(NnStateHeader) == 48, "NnStateHeader layout changed");
 
 struct StateLoadInfo {
     int64_t epoch = 0;
@@ -70,10 +70,10 @@ struct StateLoadInfo {
     int64_t bytes = 0;
 };
 
-static void native_save_weights(PuffeRL& pufferl, const std::string& path) {
-    int64_t nbytes = (int64_t)numel(pufferl.master_weights.shape) * (int64_t)sizeof(float);
+static void native_save_weights(Trainer& trainer, const std::string& path) {
+    int64_t nbytes = (int64_t)numel(trainer.master_weights.shape) * (int64_t)sizeof(float);
     std::vector<char> buf((size_t)nbytes);
-    cudaMemcpy(buf.data(), pufferl.master_weights.data, (size_t)nbytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(buf.data(), trainer.master_weights.data, (size_t)nbytes, cudaMemcpyDeviceToHost);
     mkdir_p(dirname_of(path));
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) throw std::runtime_error("Failed to open " + path + " for writing");
@@ -84,8 +84,8 @@ static void native_save_weights(PuffeRL& pufferl, const std::string& path) {
     fclose(f);
 }
 
-static void native_load_weights(PuffeRL& pufferl, const std::string& path) {
-    int64_t nbytes = (int64_t)numel(pufferl.master_weights.shape) * (int64_t)sizeof(float);
+static void native_load_weights(Trainer& trainer, const std::string& path) {
+    int64_t nbytes = (int64_t)numel(trainer.master_weights.shape) * (int64_t)sizeof(float);
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("Failed to open " + path + " for reading");
     fseek(f, 0, SEEK_END);
@@ -102,11 +102,11 @@ static void native_load_weights(PuffeRL& pufferl, const std::string& path) {
         throw std::runtime_error("Failed to read weight file: " + path);
     }
     fclose(f);
-    cudaMemcpy(pufferl.master_weights.data, buf.data(), (size_t)nbytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(trainer.master_weights.data, buf.data(), (size_t)nbytes, cudaMemcpyHostToDevice);
     if (USE_BF16) {
-        int n = numel(pufferl.param_puf.shape);
-        cast<<<grid_size(n), BLOCK_SIZE, 0, pufferl.default_stream>>>(
-            pufferl.param_puf.data, pufferl.master_weights.data, n);
+        int n = numel(trainer.params.shape);
+        cast<<<grid_size(n), BLOCK_SIZE, 0, trainer.default_stream>>>(
+            trainer.params.data, trainer.master_weights.data, n);
     }
 }
 
@@ -124,20 +124,20 @@ static void state_fread(FILE* f, void* p, size_t n, const std::string& path) {
     }
 }
 
-static void native_save_state(PuffeRL& pufferl, const std::string& path) {
+static void native_save_state(Trainer& trainer, const std::string& path) {
     cudaDeviceSynchronize();
-    uint64_t wb_bytes = (uint64_t)numel(pufferl.master_weights.shape) * sizeof(float);
-    bool has_ref = pufferl.ref_kl_enabled && pufferl.ref_param_puf.data != nullptr;
-    uint64_t ref_bytes = has_ref ? (uint64_t)numel(pufferl.ref_param_puf.shape) * sizeof(precision_t) : 0;
-    PufStateHeader h = {};
+    uint64_t wb_bytes = (uint64_t)numel(trainer.master_weights.shape) * sizeof(float);
+    bool has_ref = trainer.ref_kl_enabled && trainer.ref_params.data != nullptr;
+    uint64_t ref_bytes = has_ref ? (uint64_t)numel(trainer.ref_params.shape) * sizeof(precision_t) : 0;
+    NnStateHeader h = {};
     memcpy(h.magic, "PST1", 4);
     h.version = 1;
     h.wb_bytes = wb_bytes;
     h.ref_bytes = ref_bytes;
     h.has_ref = has_ref ? 1u : 0u;
     h.precision_bytes = (uint32_t)sizeof(precision_t);
-    h.epoch = (int64_t)pufferl.epoch;
-    h.global_step = (int64_t)pufferl.global_step;
+    h.epoch = (int64_t)trainer.epoch;
+    h.global_step = (int64_t)trainer.global_step;
 
     std::vector<char> buf((size_t)std::max(wb_bytes, ref_bytes));
     mkdir_p(dirname_of(path));
@@ -145,12 +145,12 @@ static void native_save_state(PuffeRL& pufferl, const std::string& path) {
     FILE* f = fopen(tmp.c_str(), "wb");
     if (!f) throw std::runtime_error("Failed to open " + tmp + " for writing");
     state_fwrite(f, &h, sizeof(h), tmp);
-    cudaMemcpy(buf.data(), pufferl.master_weights.data, (size_t)wb_bytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(buf.data(), trainer.master_weights.data, (size_t)wb_bytes, cudaMemcpyDeviceToHost);
     state_fwrite(f, buf.data(), (size_t)wb_bytes, tmp);
-    cudaMemcpy(buf.data(), pufferl.muon.mb_puf.data, (size_t)wb_bytes, cudaMemcpyDeviceToHost);
+    cudaMemcpy(buf.data(), trainer.muon.momentum_buf.data, (size_t)wb_bytes, cudaMemcpyDeviceToHost);
     state_fwrite(f, buf.data(), (size_t)wb_bytes, tmp);
     if (has_ref) {
-        cudaMemcpy(buf.data(), pufferl.ref_param_puf.data, (size_t)ref_bytes, cudaMemcpyDeviceToHost);
+        cudaMemcpy(buf.data(), trainer.ref_params.data, (size_t)ref_bytes, cudaMemcpyDeviceToHost);
         state_fwrite(f, buf.data(), (size_t)ref_bytes, tmp);
     }
     if (fclose(f) != 0) throw std::runtime_error("save_state: fclose failed for " + tmp);
@@ -159,14 +159,14 @@ static void native_save_state(PuffeRL& pufferl, const std::string& path) {
     }
 }
 
-static StateLoadInfo native_load_state(PuffeRL& pufferl, const std::string& path) {
-    uint64_t wb_bytes = (uint64_t)numel(pufferl.master_weights.shape) * sizeof(float);
+static StateLoadInfo native_load_state(Trainer& trainer, const std::string& path) {
+    uint64_t wb_bytes = (uint64_t)numel(trainer.master_weights.shape) * sizeof(float);
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) throw std::runtime_error("Failed to open " + path + " for reading");
     fseek(f, 0, SEEK_END);
     long file_size = ftell(f);
     fseek(f, 0, SEEK_SET);
-    PufStateHeader h = {};
+    NnStateHeader h = {};
     if (file_size < (long)sizeof(h)) {
         fclose(f);
         throw std::runtime_error("load_state: truncated header in " + path);
@@ -181,8 +181,8 @@ static StateLoadInfo native_load_state(PuffeRL& pufferl, const std::string& path
         fclose(f);
         throw std::runtime_error("load_state: file size mismatch in " + path);
     }
-    bool can_ref = pufferl.ref_kl_enabled && pufferl.ref_param_puf.data != nullptr;
-    uint64_t my_ref_bytes = can_ref ? (uint64_t)numel(pufferl.ref_param_puf.shape) * sizeof(precision_t) : 0;
+    bool can_ref = trainer.ref_kl_enabled && trainer.ref_params.data != nullptr;
+    uint64_t my_ref_bytes = can_ref ? (uint64_t)numel(trainer.ref_params.shape) * sizeof(precision_t) : 0;
     if (h.has_ref && can_ref && (h.ref_bytes != my_ref_bytes || h.precision_bytes != sizeof(precision_t))) {
         fclose(f);
         throw std::runtime_error("load_state: ref_weights mismatch in " + path);
@@ -200,15 +200,15 @@ static StateLoadInfo native_load_state(PuffeRL& pufferl, const std::string& path
     fclose(f);
 
     cudaDeviceSynchronize();
-    cudaMemcpy(pufferl.master_weights.data, master.data(), (size_t)wb_bytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(trainer.master_weights.data, master.data(), (size_t)wb_bytes, cudaMemcpyHostToDevice);
     if (USE_BF16) {
-        int n = numel(pufferl.param_puf.shape);
-        cast<<<grid_size(n), BLOCK_SIZE, 0, pufferl.default_stream>>>(
-            pufferl.param_puf.data, pufferl.master_weights.data, n);
+        int n = numel(trainer.params.shape);
+        cast<<<grid_size(n), BLOCK_SIZE, 0, trainer.default_stream>>>(
+            trainer.params.data, trainer.master_weights.data, n);
     }
-    cudaMemcpy(pufferl.muon.mb_puf.data, mom.data(), (size_t)wb_bytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(trainer.muon.momentum_buf.data, mom.data(), (size_t)wb_bytes, cudaMemcpyHostToDevice);
     if (ref_restored) {
-        cudaMemcpy(pufferl.ref_param_puf.data, ref.data(), (size_t)h.ref_bytes, cudaMemcpyHostToDevice);
+        cudaMemcpy(trainer.ref_params.data, ref.data(), (size_t)h.ref_bytes, cudaMemcpyHostToDevice);
     }
     cudaDeviceSynchronize();
 
@@ -225,32 +225,32 @@ static StateLoadInfo native_load_state(PuffeRL& pufferl, const std::string& path
     return info;
 }
 
-static void native_rollouts(PuffeRL& pufferl) {
+static void native_rollouts(Trainer& trainer) {
     double t0 = wall_clock();
-    if (pufferl.hypers.reset_state && !pufferl.hypers.carry_state) {
-        for (int i = 0; i < pufferl.hypers.num_buffers; i++) {
-            puf_zero(&pufferl.buffer_states[i], pufferl.default_stream);
+    if (trainer.hypers.reset_state && !trainer.hypers.carry_state) {
+        for (int i = 0; i < trainer.hypers.num_buffers; i++) {
+            nn_zero(&trainer.buffer_states[i], trainer.default_stream);
         }
-        for (int b = 0; b < pufferl.num_frozen_banks; b++) {
-            for (int i = 0; i < pufferl.hypers.num_buffers; i++) {
-                puf_zero(&pufferl.frozen_banks[b].buffer_states[i], pufferl.default_stream);
+        for (int b = 0; b < trainer.num_frozen_banks; b++) {
+            for (int i = 0; i < trainer.hypers.num_buffers; i++) {
+                nn_zero(&trainer.frozen_banks[b].buffer_states[i], trainer.default_stream);
             }
         }
     }
-    if (pufferl.curriculum_enabled) {
-        curriculum_rollout_begin(&pufferl);
+    if (trainer.curriculum_enabled) {
+        curriculum_rollout_begin(&trainer);
     } else {
-        pufferl.vec->log_env_limit = 0;
+        trainer.vec->log_env_limit = 0;
     }
-    static_vec_omp_step(pufferl.vec);
+    static_vec_omp_step(trainer.vec);
     float sec = (float)(wall_clock() - t0);
-    pufferl.profile.accum[PROF_ROLLOUT] += sec * 1000.0f;
+    trainer.profile.accum[PROF_ROLLOUT] += sec * 1000.0f;
 
     float eval_prof[NUM_EVAL_PROF];
-    static_vec_read_profile(pufferl.vec, eval_prof);
-    pufferl.profile.accum[PROF_EVAL_GPU] += eval_prof[EVAL_GPU];
-    pufferl.profile.accum[PROF_EVAL_ENV] += eval_prof[EVAL_ENV_STEP];
-    pufferl.global_step += pufferl.hypers.horizon * pufferl.hypers.total_agents;
+    static_vec_read_profile(trainer.vec, eval_prof);
+    trainer.profile.accum[PROF_EVAL_GPU] += eval_prof[EVAL_GPU];
+    trainer.profile.accum[PROF_EVAL_ENV] += eval_prof[EVAL_ENV_STEP];
+    trainer.global_step += trainer.hypers.horizon * trainer.hypers.total_agents;
 }
 
 struct LogSnapshot {
@@ -258,31 +258,31 @@ struct LogSnapshot {
     std::map<std::string, double> perf;
 };
 
-static LogSnapshot native_log(PuffeRL& pufferl) {
+static LogSnapshot native_log(Trainer& trainer) {
     LogSnapshot out;
     double now = wall_clock();
-    pufferl.last_log_time = now;
-    pufferl.last_log_step = pufferl.global_step;
+    trainer.last_log_time = now;
+    trainer.last_log_step = trainer.global_step;
 
-    Dict* env_out = log_environments_impl(pufferl);
+    Dict* env_out = log_environments_impl(trainer);
     for (int i = 0; i < env_out->size; i++) {
         out.env[env_out->items[i].key] = env_out->items[i].value;
     }
-    // Reset device losses buffer just like bindings.cu puf_log
-    cudaMemset(pufferl.losses_puf.data, 0, numel(pufferl.losses_puf.shape) * sizeof(float));
+    // Reset device losses buffer after copying out stats
+    cudaMemset(trainer.losses.data, 0, numel(trainer.losses.shape) * sizeof(float));
 
     float train_total = 0.0f;
     for (int i = 0; i < NUM_PROF; i++) {
-        float sec = pufferl.profile.accum[i] / 1000.0f;
+        float sec = trainer.profile.accum[i] / 1000.0f;
         out.perf[PROF_NAMES[i]] = sec;
         if (i >= PROF_TRAIN_MISC) train_total += sec;
     }
     out.perf["train"] = train_total;
-    memset(pufferl.profile.accum, 0, sizeof(pufferl.profile.accum));
+    memset(trainer.profile.accum, 0, sizeof(trainer.profile.accum));
     return out;
 }
 
-static std::unique_ptr<PuffeRL> native_create_pufferl(const ConfigMap& cfg) {
+static std::unique_ptr<Trainer> native_create_trainer(const ConfigMap& cfg) {
     HypersT hypers = build_hypers(cfg);
     int device_count = 0;
     cudaGetDeviceCount(&device_count);
@@ -298,11 +298,11 @@ static std::unique_ptr<PuffeRL> native_create_pufferl(const ConfigMap& cfg) {
         dict_set(env_dict, strdup("critic_obs_size"), (double)hypers.critic_obs_size);
     }
     std::string env_name = cfg.get_str("base", "env_name", "luminite");
-    auto pufferl = create_pufferl_impl(hypers, env_name, vec_dict, env_dict);
-    if (!pufferl) {
+    auto trainer = create_trainer_impl(hypers, env_name, vec_dict, env_dict);
+    if (!trainer) {
         throw std::runtime_error("OOM: failed to allocate training or curriculum state buffers");
     }
-    return pufferl;
+    return trainer;
 }
 
 static int run_subproc(const std::vector<std::string>& args) {
@@ -601,18 +601,18 @@ static int cmd_bc(int argc, char** argv) {
     cfg.set_i64("train", "horizon", horizon);
     cfg.set_i64("train", "minibatch_size", batch_envs * horizon);
 
-    auto pufferl = native_create_pufferl(cfg);
+    auto trainer = native_create_trainer(cfg);
     double t0 = wall_clock();
     BcStats st;
     try {
-        if (!init_path.empty()) native_load_weights(*pufferl, init_path);
-        st = bc_train_impl(*pufferl, data_path, epochs, lr, press_weight, rare_weight, rare_freq, max_eps, true);
-        native_save_weights(*pufferl, out_path);
+        if (!init_path.empty()) native_load_weights(*trainer, init_path);
+        st = bc_train_impl(*trainer, data_path, epochs, lr, press_weight, rare_weight, rare_freq, max_eps, true);
+        native_save_weights(*trainer, out_path);
     } catch (...) {
-        close_impl(*pufferl);
+        close_impl(*trainer);
         throw;
     }
-    close_impl(*pufferl);
+    close_impl(*trainer);
     double total_wall = wall_clock() - t0;
 
     std::ostringstream js;
@@ -756,7 +756,7 @@ static int cmd_eval(int argc, char** argv) {
     cfg.set_i64("train", "minibatch_size", eval_horizon);
     validate_luminite_eval_cfg(cfg);
 
-    auto pufferl = native_create_pufferl(cfg);
+    auto trainer = native_create_trainer(cfg);
     std::vector<double> ep_returns, ep_lengths, kills_list, cells_list, err_list, milestone_vals;
     std::map<std::string, std::vector<double>> milestone_rates;
     std::map<std::string, std::vector<double>> boss_vals;
@@ -766,12 +766,12 @@ static int cmd_eval(int argc, char** argv) {
     double wall_s = 0.0;
     long total_steps = 0;
     try {
-        if (!checkpoint.empty()) native_load_weights(*pufferl, checkpoint);
+        if (!checkpoint.empty()) native_load_weights(*trainer, checkpoint);
         double t0 = wall_clock();
-        long steps0 = pufferl->global_step;
+        long steps0 = trainer->global_step;
         while (n_done < episodes) {
-            native_rollouts(*pufferl);
-            LogSnapshot lg = native_log(*pufferl);
+            native_rollouts(*trainer);
+            LogSnapshot lg = native_log(*trainer);
             int n_ep = 0;
             auto nit = lg.env.find("n");
             if (nit != lg.env.end()) n_ep = (int)std::llround(nit->second);
@@ -800,12 +800,12 @@ static int cmd_eval(int argc, char** argv) {
             }
         }
         wall_s = wall_clock() - t0;
-        total_steps = pufferl->global_step - steps0;
+        total_steps = trainer->global_step - steps0;
     } catch (...) {
-        close_impl(*pufferl);
+        close_impl(*trainer);
         throw;
     }
-    close_impl(*pufferl);
+    close_impl(*trainer);
 
     size_t cap = (size_t)episodes;
     double mean_ret = vec_mean(ep_returns, cap);
@@ -977,19 +977,19 @@ static int cmd_dagger(int argc, char** argv) {
     cfg.set_i64("train", "seed", seed);
 
     mkdir_p(dirname_of(out_path));
-    auto pufferl = native_create_pufferl(cfg);
+    auto trainer = native_create_trainer(cfg);
     int done_eps = 0;
     double wall_s = 0.0;
     long steps = 0;
     try {
-        native_load_weights(*pufferl, abs_path_str(checkpoint));
+        native_load_weights(*trainer, abs_path_str(checkpoint));
         double t0 = wall_clock();
-        long steps0 = pufferl->global_step;
+        long steps0 = trainer->global_step;
         int target_eps = episodes + std::max(8, num_envs);
         std::string meta_p = out_path + ".meta.jsonl";
         while (done_eps < target_eps) {
-            native_rollouts(*pufferl);
-            LogSnapshot lg = native_log(*pufferl);
+            native_rollouts(*trainer);
+            LogSnapshot lg = native_log(*trainer);
             auto nit = lg.env.find("n");
             if (nit != lg.env.end() && nit->second > 0) done_eps += (int)std::llround(nit->second);
             if (file_exists(out_path) && file_exists(meta_p)) {
@@ -1001,12 +1001,12 @@ static int cmd_dagger(int argc, char** argv) {
             }
         }
         wall_s = wall_clock() - t0;
-        steps = pufferl->global_step - steps0;
+        steps = trainer->global_step - steps0;
     } catch (...) {
-        close_impl(*pufferl);
+        close_impl(*trainer);
         throw;
     }
-    close_impl(*pufferl);
+    close_impl(*trainer);
 
     struct stat st = {};
     double size_mb = (stat(out_path.c_str(), &st) == 0) ? (double)st.st_size / (1024.0 * 1024.0) : 0.0;
@@ -1147,7 +1147,7 @@ static int run_prog_worker(const ProgArgs& a) {
     }
     validate_luminite_eval_cfg(cfg);
 
-    auto pufferl = native_create_pufferl(cfg);
+    auto trainer = native_create_trainer(cfg);
     double best_milestones = -1.0;
     double best_return = -std::numeric_limits<double>::infinity();
     double best_ret_only = -std::numeric_limits<double>::infinity();
@@ -1156,25 +1156,25 @@ static int run_prog_worker(const ProgArgs& a) {
 
     try {
         if (!a.resume_state.empty()) {
-            StateLoadInfo st = native_load_state(*pufferl, a.resume_state);
+            StateLoadInfo st = native_load_state(*trainer, a.resume_state);
             if (a.refresh_ref_anchor || !st.ref_restored) {
-                snapshot_ref_anchor_impl(*pufferl);
+                snapshot_ref_anchor_impl(*trainer);
             }
         } else if (!a.init_weights.empty()) {
-            native_load_weights(*pufferl, a.init_weights);
-            snapshot_ref_anchor_impl(*pufferl);
+            native_load_weights(*trainer, a.init_weights);
+            snapshot_ref_anchor_impl(*trainer);
         } else if (!a.bc_file.empty()) {
-            BcStats bs = bc_train_impl(*pufferl, a.bc_file, a.bc_epochs, a.bc_lr, 4.0f, 6.0f, 0.05f, 0, true);
+            BcStats bs = bc_train_impl(*trainer, a.bc_file, a.bc_epochs, a.bc_lr, 4.0f, 6.0f, 0.05f, 0, true);
             printf("[goexplore_prog] bc_train: loss=%.4f wall=%.2fs\n", bs.loss, bs.wall_s);
             fflush(stdout);
         }
 
         // Warmup (CUDA graph capture)
-        native_rollouts(*pufferl);
-        train_impl(*pufferl);
-        (void)native_log(*pufferl);
+        native_rollouts(*trainer);
+        train_impl(*trainer);
+        (void)native_log(*trainer);
 
-        long long steps0 = pufferl->global_step;
+        long long steps0 = trainer->global_step;
         double t0 = wall_clock();
         long long next_eval_step = (a.eval_every_steps > 0) ? a.eval_every_steps : total_timesteps;
         double ge_start_p = get_double(cfg, "env", "goexplore_p", 0.5);
@@ -1186,14 +1186,14 @@ static int run_prog_worker(const ProgArgs& a) {
         int epoch = 0;
 
         std::ofstream jf(traj_path);
-        while ((pufferl->global_step - steps0) < total_timesteps) {
+        while ((trainer->global_step - steps0) < total_timesteps) {
             double ep_t0 = wall_clock();
-            native_rollouts(*pufferl);
-            train_impl(*pufferl);
-            LogSnapshot lg = native_log(*pufferl);
+            native_rollouts(*trainer);
+            train_impl(*trainer);
+            LogSnapshot lg = native_log(*trainer);
             epoch++;
 
-            steps_done = pufferl->global_step - steps0;
+            steps_done = trainer->global_step - steps0;
             double wall_s = wall_clock() - t0;
             double ep_wall_s = wall_clock() - ep_t0;
             double sps = (wall_s > 0.0) ? ((double)steps_done / wall_s) : 0.0;
@@ -1219,8 +1219,8 @@ static int run_prog_worker(const ProgArgs& a) {
 
             bool is_final = (steps_done >= total_timesteps);
             if (steps_done >= next_eval_step || is_final) {
-                native_save_weights(*pufferl, latest_ckpt);
-                native_save_state(*pufferl, latest_state);
+                native_save_weights(*trainer, latest_ckpt);
+                native_save_state(*trainer, latest_state);
                 std::string hj = run_prog_holdout_eval(a, raw_cfg, latest_ckpt, eval_json);
                 last_eval_json = hj;
                 double hm = 0.0, hr = 0.0;
@@ -1229,18 +1229,18 @@ static int run_prog_worker(const ProgArgs& a) {
                 rec << ",\"holdout\":" << hj;
 
                 std::string step_ckpt = a.seed_out_dir + "/eval_" + std::to_string(steps_done / 1000000LL) + "M.bin";
-                native_save_weights(*pufferl, step_ckpt);
+                native_save_weights(*trainer, step_ckpt);
                 if (hm > best_milestones || (hm == best_milestones && hr > best_return)) {
                     best_milestones = hm;
                     best_return = hr;
                     best_eval_json = hj;
-                    native_save_weights(*pufferl, best_ckpt);
-                    native_save_state(*pufferl, best_state);
+                    native_save_weights(*trainer, best_ckpt);
+                    native_save_state(*trainer, best_state);
                 }
                 if (hr > best_ret_only) {
                     best_ret_only = hr;
-                    native_save_weights(*pufferl, best_ret_ckpt);
-                    native_save_state(*pufferl, best_ret_state);
+                    native_save_weights(*trainer, best_ret_ckpt);
+                    native_save_state(*trainer, best_ret_state);
                 }
                 if (a.eval_every_steps > 0) {
                     while (next_eval_step <= steps_done) next_eval_step += a.eval_every_steps;
@@ -1251,10 +1251,10 @@ static int run_prog_worker(const ProgArgs& a) {
             jf.flush();
         }
     } catch (...) {
-        close_impl(*pufferl);
+        close_impl(*trainer);
         throw;
     }
-    close_impl(*pufferl);
+    close_impl(*trainer);
 
     if (!a.worker_json_out.empty()) {
         std::ofstream sf(a.worker_json_out);
@@ -1561,28 +1561,28 @@ static int cmd_train_boss(int argc, char** argv) {
             cfg.set_i64("train", "minibatch_size", horizon * mult);
         }
 
-        auto pufferl = native_create_pufferl(cfg);
+        auto trainer = native_create_trainer(cfg);
         bool ratchet = false;
         printf("[boss] phase hp=%d%% boss_type=%d from step %lld\n", hp, boss_type, steps_total);
         fflush(stdout);
         try {
             if (!init_weights.empty()) {
-                native_load_weights(*pufferl, init_weights);
-                snapshot_ref_anchor_impl(*pufferl);
+                native_load_weights(*trainer, init_weights);
+                snapshot_ref_anchor_impl(*trainer);
             }
-            native_rollouts(*pufferl);
-            train_impl(*pufferl);
-            (void)native_log(*pufferl);
-            long long steps0 = pufferl->global_step;
+            native_rollouts(*trainer);
+            train_impl(*trainer);
+            (void)native_log(*trainer);
+            long long steps0 = trainer->global_step;
             long long cur_total = steps_total;
 
             while (cur_total < total_timesteps) {
                 double ep_t0 = wall_clock();
-                native_rollouts(*pufferl);
-                train_impl(*pufferl);
-                LogSnapshot lg = native_log(*pufferl);
+                native_rollouts(*trainer);
+                train_impl(*trainer);
+                LogSnapshot lg = native_log(*trainer);
                 epoch++;
-                cur_total = steps_total + (pufferl->global_step - steps0);
+                cur_total = steps_total + (trainer->global_step - steps0);
                 double wall_s = wall_clock() - t_start;
                 double sps = (wall_s > 0.0) ? ((double)cur_total / wall_s) : 0.0;
                 double bk = lg.env.count("boss_kill") ? lg.env["boss_kill"] : 0.0;
@@ -1603,7 +1603,7 @@ static int cmd_train_boss(int argc, char** argv) {
 
                 bool is_final = (cur_total >= total_timesteps);
                 if (cur_total >= next_eval_step || is_final) {
-                    native_save_weights(*pufferl, latest_ckpt);
+                    native_save_weights(*trainer, latest_ckpt);
                     std::string hj = run_boss_eval(latest_ckpt, eval_json, 0, "");
                     last_eval_json = hj;
                     rec << ",\"holdout\":" << hj;
@@ -1622,7 +1622,7 @@ static int cmd_train_boss(int argc, char** argv) {
                         has_best = true;
                         best_kill = hk; best_dmg = hd; best_ret = hr;
                         best_eval_json = hj;
-                        native_save_weights(*pufferl, best_ckpt);
+                        native_save_weights(*trainer, best_ckpt);
                         (void)run_boss_eval(best_ckpt, out_dir + "/best_trace_eval.json", 0, best_trace);
                         rec << ",\"new_best\":true";
                     }
@@ -1640,16 +1640,16 @@ static int cmd_train_boss(int argc, char** argv) {
                 jf << rec.str();
                 jf.flush();
                 if (ratchet) {
-                    native_save_weights(*pufferl, ratchet_ckpt);
+                    native_save_weights(*trainer, ratchet_ckpt);
                     break;
                 }
             }
             steps_total = cur_total;
         } catch (...) {
-            close_impl(*pufferl);
+            close_impl(*trainer);
             throw;
         }
-        close_impl(*pufferl);
+        close_impl(*trainer);
         if (ratchet) {
             hp_idx++;
             init_weights = ratchet_ckpt;

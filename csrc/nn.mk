@@ -11,17 +11,13 @@ NN_CC_CMD    := $(NN_CCACHE) $(CC)
 
 NN_ARCH      ?= native
 NN_PRECISION ?= -DPRECISION_BF16
-# Never pass -DNDEBUG: pufferlib.cu runs cudaGraphInstantiate/cudaGraphLaunch inside assert().
+# Never pass -DNDEBUG: ppo.cu runs cudaGraphInstantiate/cudaGraphLaunch inside assert().
 NN_NVCC_OPT  ?= -O3 --threads 0
 
 NN_COMMA     := ,
-NN_CUDNN_INC := $(firstword $(wildcard $(CUDNN_DIR)/include/cudnn.h /usr/local/cuda/include/cudnn.h /usr/include/cudnn.h /usr/include/x86_64-linux-gnu/cudnn.h))
-NN_CUDNN_LIB := $(firstword $(wildcard $(CUDNN_DIR)/lib/libcudnn.so* $(CUDNN_DIR)/lib64/libcudnn.so* /usr/local/cuda/lib64/libcudnn.so* /usr/lib/x86_64-linux-gnu/libcudnn.so*))
 NN_NCCL_INC  := $(firstword $(wildcard $(NCCL_DIR)/include/nccl.h /usr/include/nccl.h /usr/local/cuda/include/nccl.h))
 NN_NCCL_LIB  := $(firstword $(wildcard $(NCCL_DIR)/lib/libnccl.so* $(NCCL_DIR)/lib64/libnccl.so* /usr/lib/x86_64-linux-gnu/libnccl.so* /usr/local/cuda/lib64/libnccl.so*))
 
-NN_CUDNN_IFL := $(if $(NN_CUDNN_INC),-I$(patsubst %/,%,$(dir $(NN_CUDNN_INC))))
-NN_CUDNN_LFL := $(if $(NN_CUDNN_LIB),-L$(patsubst %/,%,$(dir $(NN_CUDNN_LIB))) -Wl$(NN_COMMA)-rpath$(NN_COMMA)$(patsubst %/,%,$(dir $(NN_CUDNN_LIB))))
 NN_NCCL_IFL  := $(if $(NN_NCCL_INC),-I$(patsubst %/,%,$(dir $(NN_NCCL_INC))))
 NN_NCCL_LFL  := $(if $(NN_NCCL_LIB),-L$(patsubst %/,%,$(dir $(NN_NCCL_LIB))) -Wl$(NN_COMMA)-rpath$(NN_COMMA)$(patsubst %/,%,$(dir $(NN_NCCL_LIB))))
 
@@ -52,7 +48,7 @@ $(NN_OBJ_DIR)/nn.o: nn/src/nn.cu $(NN_DEPS) | $(NN_OBJ_DIR)
 		-Xcompiler=-D_GLIBCXX_USE_CXX11_ABI=1 \
 		-Xcompiler=-DPLATFORM_DESKTOP \
 		-std=c++17 $(NN_INC) \
-		-I$(NN_CUDA_HOME)/include $(NN_CUDNN_IFL) $(NN_NCCL_IFL) \
+		-I$(NN_CUDA_HOME)/include $(NN_NCCL_IFL) \
 		-Xcompiler=-fopenmp -Xcompiler=-ffunction-sections -Xcompiler=-fdata-sections \
 		-DENV_BINDING_SRC='"$(CURDIR)/nn/env/binding.c"' -DENV_NAME=luminite \
 		$(NN_PRECISION) $(NN_NVCC_OPT) $< -o $@
@@ -60,8 +56,8 @@ $(NN_OBJ_DIR)/nn.o: nn/src/nn.cu $(NN_DEPS) | $(NN_OBJ_DIR)
 $(OUT)/nn: $(NN_OBJ_DIR)/nn.o $(NN_HELPERS) $(NN_ENV_LIB)
 	@mkdir -p $(OUT)
 	$(NN_CXX) -fopenmp $(NN_OBJ_DIR)/nn.o $(NN_HELPERS) $(NN_ENV_LDFL) \
-		-L$(NN_CUDA_HOME)/lib64 -L$(NN_CUDA_HOME)/lib64/stubs $(NN_CUDNN_LFL) $(NN_NCCL_LFL) \
-		-lcudart -lnccl $(NN_NVML_LFL) -lcublas -lcusolver -lcurand -lcudnn -lz \
+		-L$(NN_CUDA_HOME)/lib64 -L$(NN_CUDA_HOME)/lib64/stubs $(NN_NCCL_LFL) \
+		-lcudart -lnccl $(NN_NVML_LFL) -lcublas -lcusolver -lcurand -lz \
 		$(NN_OMP_LIB) -O3 -Wl,--gc-sections -o $@
 	@$@ --help >/dev/null
 

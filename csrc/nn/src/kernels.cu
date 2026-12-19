@@ -1,5 +1,5 @@
-#ifndef PUFFERLIB_KERNELS_CU
-#define PUFFERLIB_KERNELS_CU
+#ifndef LUMINITE_NN_KERNELS_CU
+#define LUMINITE_NN_KERNELS_CU
 
 #include <cuda_runtime.h>
 #include <curand_kernel.h>
@@ -34,11 +34,11 @@ static constexpr cublasComputeType_t CUBLAS_COMPUTE_PRECISION = CUBLAS_COMPUTE_3
 #include "tensor.h"
 
 __host__ __device__ inline int ndim(const int64_t* shape) {
-    int n = 0; while (n < PUF_MAX_DIMS && shape[n] != 0) n++; return n;
+    int n = 0; while (n < NN_MAX_DIMS && shape[n] != 0) n++; return n;
 }
 
 __host__ __device__ inline int64_t numel(const int64_t* shape) {
-    int64_t n = 1; for (int i = 0; i < PUF_MAX_DIMS && shape[i] != 0; i++) n *= shape[i]; return n;
+    int64_t n = 1; for (int i = 0; i < NN_MAX_DIMS && shape[i] != 0; i++) n *= shape[i]; return n;
 }
 
 inline int64_t batch_size(const int64_t* shape) {
@@ -48,7 +48,7 @@ inline int64_t batch_size(const int64_t* shape) {
     return b;
 }
 
-inline const char* _puf_repr_impl(const char* name, const char* dtype,
+inline const char* _nn_repr_impl(const char* name, const char* dtype,
         const int64_t* shape, int nd, int64_t ne, bool empty) {
     static thread_local char buf[256];
     if (empty) { snprintf(buf, sizeof(buf), "%s(empty)", name); return buf; }
@@ -59,13 +59,13 @@ inline const char* _puf_repr_impl(const char* name, const char* dtype,
     return buf;
 }
 
-inline const char* puf_repr(const PrecisionTensor* t) {
-    return _puf_repr_impl("PrecisionTensor", USE_BF16 ? "bf16" : "f32",
+inline const char* nn_repr(const PrecisionTensor* t) {
+    return _nn_repr_impl("PrecisionTensor", USE_BF16 ? "bf16" : "f32",
         t->shape, ndim(t->shape), numel(t->shape), !t->data);
 }
 
-inline const char* puf_repr(const FloatTensor* t) {
-    return _puf_repr_impl("FloatTensor", "f32",
+inline const char* nn_repr(const FloatTensor* t) {
+    return _nn_repr_impl("FloatTensor", "f32",
         t->shape, ndim(t->shape), numel(t->shape), !t->data);
 }
 
@@ -218,14 +218,14 @@ __global__ void add_kernel(precision_t* __restrict__ dst, const precision_t* __r
 #endif
 
 // merge shape[dim] into shape[dim+1] ---
-inline PrecisionTensor* puf_squeeze(PrecisionTensor* t, int dim) {
+inline PrecisionTensor* nn_squeeze(PrecisionTensor* t, int dim) {
     int n = ndim(t->shape);
     t->shape[dim + 1] *= t->shape[dim];
     for (int i = dim; i < n - 1; i++) t->shape[i] = t->shape[i + 1];
     t->shape[n - 1] = 0;
     return t;
 }
-inline FloatTensor* puf_squeeze(FloatTensor* t, int dim) {
+inline FloatTensor* nn_squeeze(FloatTensor* t, int dim) {
     int n = ndim(t->shape);
     t->shape[dim + 1] *= t->shape[dim];
     for (int i = dim; i < n - 1; i++) t->shape[i] = t->shape[i + 1];
@@ -234,8 +234,8 @@ inline FloatTensor* puf_squeeze(FloatTensor* t, int dim) {
 }
 
 // split shape[dim] into {d0, d1} ---
-inline PrecisionTensor* puf_unsqueeze(PrecisionTensor* t, int dim, int64_t d0, int64_t d1) {
-    assert(d0 * d1 == t->shape[dim] && "puf_unsqueeze: d0 * d1 must equal shape[dim]");
+inline PrecisionTensor* nn_unsqueeze(PrecisionTensor* t, int dim, int64_t d0, int64_t d1) {
+    assert(d0 * d1 == t->shape[dim] && "nn_unsqueeze: d0 * d1 must equal shape[dim]");
     int n = ndim(t->shape);
     for (int i = n; i > dim; i--) t->shape[i] = t->shape[i - 1];
     t->shape[dim] = d0;
@@ -273,7 +273,7 @@ static inline void cublasGemmExDense(
 }
 
 // out(...,N) = a(...,K) @ b(N,K)^T  — leading dims folded into M
-void puf_mm(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
+void nn_mm(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
     int M = batch_size(a->shape) * a->shape[ndim(a->shape)-2];
     int K = a->shape[ndim(a->shape)-1];
     int N = b->shape[ndim(b->shape)-2];
@@ -282,7 +282,7 @@ void puf_mm(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaSt
 }
 
 // out(M,N) = a(...,M)^T @ b(...,N)  — leading dims folded into K
-void puf_mm_tn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
+void nn_mm_tn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
     int M = a->shape[ndim(a->shape)-1];
     int K = batch_size(a->shape) * a->shape[ndim(a->shape)-2];
     int N = b->shape[ndim(b->shape)-1];
@@ -291,7 +291,7 @@ void puf_mm_tn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cud
 }
 
 // out(...,N) = a(...,K) @ b(K,N)  — leading dims folded into M
-void puf_mm_nn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
+void nn_mm_nn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cudaStream_t stream) {
     int M = batch_size(a->shape) * a->shape[ndim(a->shape)-2];
     int K = a->shape[ndim(a->shape)-1];
     int N = b->shape[ndim(b->shape)-1];
@@ -299,7 +299,7 @@ void puf_mm_nn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out, cud
         a->data, b->data, out->data, stream);
 }
 
-static void puf_addmm_nn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out,
+static void nn_addmm_nn(PrecisionTensor* a, PrecisionTensor* b, PrecisionTensor* out,
         float alpha, float beta, cudaStream_t stream) {
     int M = batch_size(a->shape) * a->shape[ndim(a->shape)-2];
     int K = a->shape[ndim(a->shape)-1];
@@ -342,16 +342,16 @@ __global__ void cast(unsigned char* __restrict__ dst,
     }
 }
 
-void puf_copy(PrecisionTensor* dst, const PrecisionTensor* src, cudaStream_t stream) {
-    assert(numel(dst->shape) == numel(src->shape) && "puf_copy: size mismatch");
+void nn_copy(PrecisionTensor* dst, const PrecisionTensor* src, cudaStream_t stream) {
+    assert(numel(dst->shape) == numel(src->shape) && "nn_copy: size mismatch");
     cudaMemcpyAsync(dst->data, src->data, numel(dst->shape) * sizeof(precision_t), cudaMemcpyDeviceToDevice, stream);
 }
 
-void puf_zero(PrecisionTensor* dst, cudaStream_t stream) {
+void nn_zero(PrecisionTensor* dst, cudaStream_t stream) {
     cudaMemsetAsync(dst->data, 0, numel(dst->shape) * sizeof(precision_t), stream);
 }
 
-void puf_zero(FloatTensor* dst, cudaStream_t stream) {
+void nn_zero(FloatTensor* dst, cudaStream_t stream) {
     cudaMemsetAsync(dst->data, 0, numel(dst->shape) * sizeof(float), stream);
 }
 
@@ -361,7 +361,7 @@ __global__ void uniform_scale_kernel(float* data, float bound, int n) {
 }
 
 // Uniform(-1/sqrt(fan_in), 1/sqrt(fan_in))
-void puf_kaiming_init(PrecisionTensor* dst, float gain, ulong seed, cudaStream_t stream) {
+void nn_kaiming_init(PrecisionTensor* dst, float gain, ulong seed, cudaStream_t stream) {
     assert(ndim(dst->shape) == 2);
     long rows = dst->shape[0], cols = dst->shape[1];
     assert(rows > 0 && cols > 0);
@@ -380,7 +380,7 @@ void puf_kaiming_init(PrecisionTensor* dst, float gain, ulong seed, cudaStream_t
 }
 
 // Normal(0, std). Used for embeddings
-void puf_normal_init(PrecisionTensor* dst, float std, ulong seed, cudaStream_t stream) {
+void nn_normal_init(PrecisionTensor* dst, float std, ulong seed, cudaStream_t stream) {
     long n = numel(dst->shape);
     assert(n > 0);
     long rand_count = (n % 2 == 0) ? n : n + 1;
@@ -456,4 +456,4 @@ void alloc_free(Allocator* alloc) {
     alloc->total_bytes = 0;
 }
 
-#endif // PUFFERLIB_KERNELS_CU
+#endif // LUMINITE_NN_KERNELS_CU

@@ -3,15 +3,15 @@
 // Reads a compact LBC1 trajectory file (header, int64 episode offsets, float32
 // obs [frames, obs_dim], uint8 actions [frames, num_atns]) written by
 // `./luminite --record`, uploads it to the GPU once, and trains the exact
-// PufferLib policy (custom encoder + MinGRU + decoder) with full t=0 carried-h_0
+// policy (LuminiteEncoder + MinGRU + decoder) with full t=0 carried-h_0
 // BPTT: each batch row walks one whole episode from its first frame in
 // T=horizon chunks, carrying the MinGRU state h_T of chunk k into h_0 of chunk
 // k+1. Multi-head weighted cross-entropy uses press_weight on per-head action
 // changes and rare_weight on action values rarer than rare_freq in the dataset.
 // Zero Python in the BC loop.
 
-#ifndef PUFFERLIB_BC_CU
-#define PUFFERLIB_BC_CU
+#ifndef LUMINITE_NN_BC_CU
+#define LUMINITE_NN_BC_CU
 
 #include <vector>
 #include <string>
@@ -154,7 +154,7 @@ __global__ void bc_multihead_ce_kernel(
     }
 }
 
-static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epochs, float lr,
+static BcStats bc_train_impl(Trainer& trainer, const std::string& path, int epochs, float lr,
                              float press_weight, float rare_weight, float rare_freq,
                              int max_eps, bool snapshot_anchor) {
     BcStats res = {};
@@ -167,10 +167,10 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
         fclose(f);
         return res;
     }
-    int obs_dim = (int)pufferl.env.obs.shape[1];
-    int critic_obs_size = pufferl.hypers.critic_obs_size;
+    int obs_dim = (int)trainer.env.obs.shape[1];
+    int critic_obs_size = trainer.hypers.critic_obs_size;
     int actor_obs_dim = obs_dim - critic_obs_size;
-    int num_atns = (int)pufferl.env.actions.shape[1];
+    int num_atns = (int)trainer.env.actions.shape[1];
     if (((int)hdr.obs_dim != obs_dim && (critic_obs_size <= 0 || (int)hdr.obs_dim != actor_obs_dim))
         || (int)hdr.num_atns != num_atns || num_atns > BC_MAX_HEADS) {
         fprintf(stderr, "[bc] shape mismatch: file obs=%u atns=%u, env obs=%d (actor=%d) atns=%d\n",
@@ -243,12 +243,12 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
         }
     }
 
-    HypersT& hypers = pufferl.hypers;
-    cudaStream_t stream = pufferl.default_stream;
+    HypersT& hypers = trainer.hypers;
+    cudaStream_t stream = trainer.default_stream;
     int T = hypers.horizon;
-    int B = (int)pufferl.train_buf.mb_obs.shape[0];
+    int B = (int)trainer.train_buf.mb_obs.shape[0];
     int L = hypers.num_layers, H = hypers.hidden_size;
-    int A_total = (int)pufferl.ppo_bufs_puf.grad_logits.shape[2];
+    int A_total = (int)trainer.ppo_bufs.grad_logits.shape[2];
     int BT = B * T;
 
     // One-shot upload of the whole dataset
@@ -283,13 +283,13 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     cudaMalloc(&d_row_start, (size_t)B * sizeof(int64_t));
     cudaMalloc(&d_row_len, (size_t)B * sizeof(int));
 
-    float saved_lr = pufferl.muon.lr_val_init;
-    if (pufferl.muon.lr_ptr) {
-        cudaMemcpy(&saved_lr, pufferl.muon.lr_ptr, sizeof(float), cudaMemcpyDeviceToHost);
-        if (lr > 0.0f) cudaMemcpy(pufferl.muon.lr_ptr, &lr, sizeof(float), cudaMemcpyHostToDevice);
+    float saved_lr = trainer.muon.lr_val_init;
+    if (trainer.muon.lr_ptr) {
+        cudaMemcpy(&saved_lr, trainer.muon.lr_ptr, sizeof(float), cudaMemcpyDeviceToHost);
+        if (lr > 0.0f) cudaMemcpy(trainer.muon.lr_ptr, &lr, sizeof(float), cudaMemcpyHostToDevice);
     }
     // No mid-chunk resets: every row is a single episode from its first frame.
-    policy_set_terminals(pufferl.train_activations, nullptr);
+    policy_set_terminals(trainer.train_activations, nullptr);
 
     uint64_t rng = (uint64_t)hypers.seed * 6364136223846793005ull + 1442695040888963407ull;
     auto next_u64 = [&rng]() -> uint64_t {
@@ -310,7 +310,7 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     float h_stats[BC_MAX_HEADS + 3];
     bool first = true;
     long trained = 0;
-    MinGRUActivations* ma = (MinGRUActivations*)pufferl.train_activations.network;
+    MinGRUActivations* ma = (MinGRUActivations*)trainer.train_activations.network;
     // Use a dedicated non-blocking stream so CUDA graph capture works cleanly even if default_stream == 0.
     cudaStream_t bc_stream = nullptr;
     cudaStreamCreate(&bc_stream);
@@ -319,26 +319,26 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
 
     auto emit_bc_step = [&](cudaStream_t st) {
         bc_gather_chunk_kernel<<<(unsigned)((gn + BLOCK_SIZE - 1) / BLOCK_SIZE), BLOCK_SIZE, 0, st>>>(
-            pufferl.train_buf.mb_obs.data, d_mb_act, d_mb_w, d_obs, d_act, d_w,
+            trainer.train_buf.mb_obs.data, d_mb_act, d_mb_w, d_obs, d_act, d_w,
             d_row_start, d_row_len, B, T, obs_dim, num_atns);
-        PrecisionTensor dec = policy_forward_train(&pufferl.policy, pufferl.weights,
-            pufferl.train_activations, pufferl.train_buf.mb_obs, pufferl.train_buf.mb_state, st);
+        PrecisionTensor dec = policy_forward_train(&trainer.policy, trainer.weights,
+            trainer.train_activations, trainer.train_buf.mb_obs, trainer.train_buf.mb_state, st);
         bc_multihead_ce_kernel<<<grid_size(BT), BLOCK_SIZE, 0, st>>>(
-            pufferl.ppo_bufs_puf.grad_logits.data, pufferl.ppo_bufs_puf.grad_values.data,
-            d_stats, dec.data, d_mb_act, d_mb_w, pufferl.act_sizes_puf.data,
+            trainer.ppo_bufs.grad_logits.data, trainer.ppo_bufs.grad_values.data,
+            d_stats, dec.data, d_mb_act, d_mb_w, trainer.act_sizes.data,
             d_inv_sum_w, BT, A_total, num_atns);
         FloatTensor empty_ls = {};
-        policy_backward(&pufferl.policy, pufferl.weights, pufferl.train_activations,
-            pufferl.ppo_bufs_puf.grad_logits, empty_ls, pufferl.ppo_bufs_puf.grad_values, st);
-        muon_step(&pufferl.muon, pufferl.master_weights, pufferl.grad_puf, hypers.max_grad_norm, st);
+        policy_backward(&trainer.policy, trainer.weights, trainer.train_activations,
+            trainer.ppo_bufs.grad_logits, empty_ls, trainer.ppo_bufs.grad_values, st);
+        muon_step(&trainer.muon, trainer.master_weights, trainer.grads, hypers.max_grad_norm, st);
         if (USE_BF16) {
-            int np = numel(pufferl.param_puf.shape);
+            int np = numel(trainer.params.shape);
             cast<<<grid_size(np), BLOCK_SIZE, 0, st>>>(
-                pufferl.param_puf.data, pufferl.master_weights.data, np);
+                trainer.params.data, trainer.master_weights.data, np);
         }
         // Carry h_T of this chunk into h_0 of the next one
         for (int l = 0; l < L; l++) {
-            cudaMemcpyAsync(pufferl.train_buf.mb_state.data + (size_t)l * B * H,
+            cudaMemcpyAsync(trainer.train_buf.mb_state.data + (size_t)l * B * H,
                 ma->scan_bufs[l].next_state.data, (size_t)B * H * sizeof(precision_t),
                 cudaMemcpyDeviceToDevice, st);
         }
@@ -362,7 +362,7 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
                     if (len > max_len) max_len = len;
                 }
             }
-            puf_zero(&pufferl.train_buf.mb_state, bc_stream);
+            nn_zero(&trainer.train_buf.mb_state, bc_stream);
             for (int t_pos = 0; t_pos < max_len; t_pos += T) {
                 int slot = pin_slot & (kPinSlots - 1);
                 int64_t* h_rs = p_row_start + (size_t)slot * B;
@@ -431,13 +431,13 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     res.wall_s = wall_clock() - t0;
 
     // Restore PPO lr, clear Muon momentum, optionally refresh the KL anchor
-    if (pufferl.muon.lr_ptr) cudaMemcpy(pufferl.muon.lr_ptr, &saved_lr, sizeof(float), cudaMemcpyHostToDevice);
+    if (trainer.muon.lr_ptr) cudaMemcpy(trainer.muon.lr_ptr, &saved_lr, sizeof(float), cudaMemcpyHostToDevice);
     cudaFreeHost(p_row_start);
     cudaFreeHost(p_row_len);
     cudaFreeHost(p_inv_sw);
     cudaFree(d_inv_sum_w);
-    cudaMemset(pufferl.muon.mb_puf.data, 0, numel(pufferl.muon.mb_puf.shape) * sizeof(float));
-    if (snapshot_anchor && pufferl.ref_kl_enabled) snapshot_ref_weights_impl(pufferl);
+    cudaMemset(trainer.muon.momentum_buf.data, 0, numel(trainer.muon.momentum_buf.shape) * sizeof(float));
+    if (snapshot_anchor && trainer.ref_kl_enabled) snapshot_ref_weights_impl(trainer);
 
     cudaFree(d_obs); cudaFree(d_act); cudaFree(d_w); cudaFree(d_mb_act); cudaFree(d_mb_w);
     cudaFree(d_stats); cudaFree(d_row_start); cudaFree(d_row_len);
@@ -449,4 +449,4 @@ static BcStats bc_train_impl(PuffeRL& pufferl, const std::string& path, int epoc
     return res;
 }
 
-#endif // PUFFERLIB_BC_CU
+#endif // LUMINITE_NN_BC_CU

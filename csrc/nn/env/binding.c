@@ -1,4 +1,4 @@
-/* ocean/luminite/binding.c - PufferLib 6.0 static VecEnv binding for Luminite. */
+/* csrc/nn/env/binding.c - Static VecEnv binding for Luminite. */
 #include "luminite.h"
 
 static int g_lum_obs_size = LUM_OBS_SIZE;
@@ -14,7 +14,7 @@ static int g_lum_act_sizes[LUM_MAX_ATNS] = {3, 2, 2, 8, 5, 0};
 #define MY_VEC_RESET luminite_vec_reset
 #define MY_VEC_STEP luminite_vec_step
 #define MY_VEC_STEP_RANGE luminite_vec_step_range
-/* Runtime env knob hook exposed as _C.set_env_param(key, value) (src/bindings.cu). */
+/* Runtime env knob hook (set_env_param). */
 #define MY_SET_PARAM luminite_set_param
 
 #define Env Luminite
@@ -135,7 +135,7 @@ Env* my_vec_init(int* num_envs_out, int* buffer_env_starts, int* buffer_env_coun
         for (int h = 0; h < LUM_NUM_ATNS; h++) g_lum_act_sizes[h] = LUM_ACT_SIZES[h];
     }
 
-    /* One env group per PufferLib buffer (double-buffering = 2 groups). */
+    /* One env group per rollout buffer (double-buffering = 2 groups). */
     LumPool* pool = lum_pool_create(total_agents, num_buffers, frame_skip, max_steps,
                                      client_mode, tile_updates, arena, spin_us, lock_slot0,
                                      tick_env, scenario, seed, sim_backend, n_threads, passthrough,

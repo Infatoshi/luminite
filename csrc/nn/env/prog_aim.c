@@ -1,4 +1,4 @@
-/* ocean/luminite/prog_aim.c - feet-anchored aim table for prog_teacher.h.
+/* csrc/nn/env/prog_aim.c - feet-anchored aim table for prog_teacher.h.
  *
  * hellstone/tests/prog_teacher.h (the scripted progression teacher used by the
  * dagger_path online DAgger collector in luminite.h) calls

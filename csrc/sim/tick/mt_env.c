@@ -591,7 +591,7 @@ static void mt_prog_fill_info(const tr_tick_sim_t *sim, const tr_prog_state_t *s
     info[23] = (float)__builtin_popcount(st->milestones);
 }
 
-/* TR_MT_MODE_BOSS info layout (mt_env.h; puffer6-luminite LUM_BOSS_I_*). */
+/* TR_MT_MODE_BOSS info layout (mt_env.h; TR_BOSS_I_*). */
 static void mt_boss_fill_info(const tr_tick_sim_t *sim, const tr_boss_state_t *st,
                               float info[TE_INFO], float step_rew, int dead, int err,
                               int32_t ticks)

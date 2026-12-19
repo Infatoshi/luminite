@@ -3,7 +3,7 @@
  *
  *   - Same shapes as prog_env (TR_BOSS_OBS = 415 actor floats with the
  *     15x21 tile grid at [0..314], TR_BOSS_CRITIC_OBS = 32, TR_BOSS_ACT = 6),
- *     so the puffer6-luminite LuminiteEncoder / asymmetric actor-critic /
+ *     so the csrc/nn LuminiteEncoder / asymmetric actor-critic /
  *     MinGRU stack runs unchanged.
  *   - 100% legal 6-head action space {3, 3, 2, 16, 4, 3}: move, vertical
  *     (jump / drop through platform), use, 16-direction manual compass aim
