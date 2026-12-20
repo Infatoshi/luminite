@@ -2908,7 +2908,7 @@ static int id_static_set(tr_tick_sim_t *sim, int32_t proj_type,
             sim, TR_ID_STATIC_POOL,
             sizeof(uint32_t) * TR_ID_STATIC_PROJ_CAP * TR_ID_STATIC_NPC_CAP);
         if (!tbl)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_MEM,
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "perIDStaticNPCImmunity alloc Projectile.cs 11350");
         tbl[(size_t)proj_type * TR_ID_STATIC_NPC_CAP + (size_t)npc_index] = value;
         return TR_TICK_OK;
