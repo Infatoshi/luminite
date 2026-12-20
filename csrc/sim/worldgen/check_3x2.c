@@ -406,11 +406,6 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
     }
 
-    if (type == TR_TILE_LARGE_PILE2 && sim->gen) {
-        if (frame_x >= 918 && frame_x <= 970)
-            return TR_WG_ERR_UNIMPLEMENTED;
-    }
-
     sim->destroy_object = true;
     for (k = num5; k < num5 + 3; k++) {
         for (l = num; l < num + 3; l++) {
@@ -460,11 +455,13 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return restore_destroy(sim, rc);
     }
-    if (!sim->gen && type == TR_TILE_LARGE_PILE2 && frame_x >= 918 && frame_x <= 970) {
+    if (type == TR_TILE_LARGE_PILE2 && frame_x >= 918 && frame_x <= 970) {
         int32_t item = tr_rng_next_max(&sim->main_rand, 50, 35029u) == 0 ? 4144 : 989;
-        rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, item, 1);
-        if (rc < 0)
-            return restore_destroy(sim, rc);
+        if (!sim->gen) {
+            rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, item, 1);
+            if (rc < 0)
+                return restore_destroy(sim, rc);
+        }
     }
 
     /* WorldGen.cs 34655-34657: case 26 SmashAltar, still under

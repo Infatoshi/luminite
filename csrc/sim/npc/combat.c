@@ -2839,6 +2839,14 @@ static tr_ck_field_t *id_static_field(tr_tick_sim_t *sim)
     return NULL;
 }
 
+/* Fallback per-sim table (pool id 33) when a pure-C generated world has no
+ * checkpoint binary field for Projectile.perIDStaticNPCImmunity. */
+enum {
+    TR_ID_STATIC_POOL = 33,
+    TR_ID_STATIC_PROJ_CAP = 1024,
+    TR_ID_STATIC_NPC_CAP = 200
+};
+
 static int id_static_can_hit(tr_tick_sim_t *sim, int32_t proj_type,
                              int32_t npc_index)
 {
@@ -2850,11 +2858,16 @@ static int id_static_can_hit(tr_tick_sim_t *sim, int32_t proj_type,
 
     /* Projectile.IsNPCIndexImmuneToProjectileType. Projectile.cs 508.
      * Missing / zero cells compare as 0 <= GameUpdateCount. */
-    if (!sim->ck || proj_type < 0 || npc_index < 0 || npc_index >= 200)
+    if (!sim || proj_type < 0 || npc_index < 0 || npc_index >= TR_ID_STATIC_NPC_CAP)
         return 1;
-    f = id_static_field(sim);
-    if (!f)
-        return 1;
+    f = sim->ck ? id_static_field(sim) : NULL;
+    if (!f) {
+        const uint32_t *tbl = (const uint32_t *)sim->pool_ptr[TR_ID_STATIC_POOL];
+        if (!tbl || proj_type >= TR_ID_STATIC_PROJ_CAP)
+            return 1;
+        return tbl[(size_t)proj_type * TR_ID_STATIC_NPC_CAP + (size_t)npc_index]
+            <= sim->world.game_update_count;
+    }
     outer = &f->value;
     if (outer->kind != TR_CK_KIND_ARRAY || proj_type >= outer->n)
         return 1;
@@ -2879,13 +2892,27 @@ static int id_static_set(tr_tick_sim_t *sim, int32_t proj_type,
     tr_ck_value_t *inner;
     tr_ck_value_t *cell;
 
-    if (!sim->ck)
+    if (!sim)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "perIDStaticNPCImmunity missing Projectile.cs 11350");
-    f = id_static_field(sim);
-    if (!f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented perIDStaticNPCImmunity write Projectile.cs 11350");
+    f = sim->ck ? id_static_field(sim) : NULL;
+    if (!f) {
+        uint32_t *tbl;
+        if (proj_type < 0 || proj_type >= TR_ID_STATIC_PROJ_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "perIDStaticNPCImmunity type Projectile.cs 11350");
+        if (npc_index < 0 || npc_index >= TR_ID_STATIC_NPC_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "perIDStaticNPCImmunity npc Projectile.cs 11350");
+        tbl = (uint32_t *)tr_tick_sim_pool(
+            sim, TR_ID_STATIC_POOL,
+            sizeof(uint32_t) * TR_ID_STATIC_PROJ_CAP * TR_ID_STATIC_NPC_CAP);
+        if (!tbl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_MEM,
+                                    "perIDStaticNPCImmunity alloc Projectile.cs 11350");
+        tbl[(size_t)proj_type * TR_ID_STATIC_NPC_CAP + (size_t)npc_index] = value;
+        return TR_TICK_OK;
+    }
     outer = &f->value;
     if (outer->kind != TR_CK_KIND_ARRAY || proj_type < 0
         || proj_type >= outer->n)
