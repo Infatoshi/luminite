@@ -111,11 +111,11 @@ make -C hellstone accept-exact ACCEPT_CONF=/absolute/pass.conf
 make -C hellstone accept ACCEPT_CONF=/absolute/pass.conf   # promotion: all tests and sanitizers
 ```
 
-Tick (one conf per fixture under `hellstone/tick/confs/<family>/`):
+Tick (one conf per fixture under `oracle/tick/confs/<family>/`):
 
 ```bash
-make -C hellstone tick-accept-fast ACCEPT_CONF=$PWD/hellstone/tick/confs/npc-style8/dark-cast.conf
-make -C hellstone tick-accept-inspect ACCEPT_CONF=...
+make -C csrc tick-accept-fast ACCEPT_CONF=$PWD/oracle/tick/confs/npc-style8/dark-cast.conf
+make -C csrc tick-accept-inspect ACCEPT_CONF=...
 ```
 
 `tick_tape --conf C` replays an oracle tape: it checks RNG draws and state

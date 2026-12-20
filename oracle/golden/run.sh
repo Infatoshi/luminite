@@ -15,7 +15,7 @@ out=$root/out/golden
 tt=$root/out/csrc/tick_tape
 
 "$here/testdata.sh"
-[ -x "$tt" ] || make -C "$root/hellstone" -s ../out/csrc/tick_tape
+[ -x "$tt" ] || make -C "$root/csrc" -s ../out/csrc/tick_tape
 rm -rf "$out"
 mkdir -p "$out"
 zstd -dc "$here/oracle-golden.tar.zst" | tar -C "$out" -x
