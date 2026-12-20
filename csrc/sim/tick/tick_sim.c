@@ -2226,23 +2226,19 @@ int tr_tick_sim_chest_purge_dd2(tr_tick_sim_t *sim, int32_t index)
                                 "UNIMPLEMENTED PurgeDD2EnergyCrystals container Player.cs:25360");
     f = find_field_mut(&sim->ck->bin_section[3], "Main.chest");
     if (!f || f->value.kind != TR_CK_KIND_ARRAY) {
-        if (sim->ck->bin_section[3].field_count == 0) {
-            /* Pure-C generated world without a C# checkpoint tree: purge
-             * DD2 Energy Crystals (3822) directly in the typed chest array. */
-            for (j = 0; j < 40; j++) {
-                tr_tick_chest_item_t *ti = &c->item[j];
-                if (ti->present && ti->stack > 0 && ti->type == 3822) {
-                    ti->type = 0;
-                    ti->stack = 0;
-                    ti->prefix = 0;
-                    ti->net_id = 0;
-                    sim->chest.dirty = 1;
-                }
+        /* Pure-C generated world without a Main.chest checkpoint array: purge
+         * DD2 Energy Crystals (3822) directly in the typed chest array. */
+        for (j = 0; j < 40; j++) {
+            tr_tick_chest_item_t *ti = &c->item[j];
+            if (ti->present && ti->stack > 0 && ti->type == 3822) {
+                ti->type = 0;
+                ti->stack = 0;
+                ti->prefix = 0;
+                ti->net_id = 0;
+                sim->chest.dirty = 1;
             }
-            return TR_TICK_OK;
         }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.chest missing (chest purge)");
+        return TR_TICK_OK;
     }
     arr = &f->value;
     if (index < 0 || index >= arr->n)
