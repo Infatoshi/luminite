@@ -109,6 +109,7 @@
 #include "terraria/worldgen_pass_099_cactus_palm_coral.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -207,48 +208,77 @@ static int pass_043_living_trees(tr_worldgen_sim_t *sim)
 
 static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
 {
-    static _Thread_local tr_worldgen_spider_caves_workspace_t ws;
+    tr_worldgen_spider_caves_workspace_t *ws;
+    int rc;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    return tr_worldgen_pass_064_spider_caves(sim, &ws);
+    ws = (tr_worldgen_spider_caves_workspace_t *)calloc(1, sizeof(*ws));
+    if (ws == NULL)
+        return TR_WG_ERR_INVAL;
+    rc = tr_worldgen_pass_064_spider_caves(sim, ws);
+    free(ws);
+    return rc;
 }
 
 static int pass_102_micro_biomes(tr_worldgen_sim_t *sim)
 {
-    static _Thread_local tr_worldgen_pass_102_workspace_t ws;
+    tr_worldgen_pass_102_workspace_t *ws;
+    int rc;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    memset(&ws, 0, sizeof(ws));
-    return tr_worldgen_pass_102_micro_biomes(sim, &ws);
+    ws = (tr_worldgen_pass_102_workspace_t *)calloc(1, sizeof(*ws));
+    if (ws == NULL)
+        return TR_WG_ERR_INVAL;
+    rc = tr_worldgen_pass_102_micro_biomes(sim, ws);
+    free(ws);
+    return rc;
 }
 
 static int pass_066_moss(tr_worldgen_sim_t *sim)
 {
-    static _Thread_local tr_worldgen_moss_workspace_t ws;
+    tr_worldgen_moss_workspace_t *ws;
+    int rc;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    return tr_worldgen_pass_066_moss(sim, &ws);
+    ws = (tr_worldgen_moss_workspace_t *)calloc(1, sizeof(*ws));
+    if (ws == NULL)
+        return TR_WG_ERR_INVAL;
+    rc = tr_worldgen_pass_066_moss(sim, ws);
+    free(ws);
+    return rc;
 }
 
 static int pass_068_cave_walls(tr_worldgen_sim_t *sim)
 {
-    static _Thread_local tr_worldgen_cave_walls_workspace_t ws;
+    tr_worldgen_cave_walls_workspace_t *ws;
+    int rc;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    return tr_worldgen_pass_068_cave_walls(sim, &ws);
+    ws = (tr_worldgen_cave_walls_workspace_t *)calloc(1, sizeof(*ws));
+    if (ws == NULL)
+        return TR_WG_ERR_INVAL;
+    rc = tr_worldgen_pass_068_cave_walls(sim, ws);
+    free(ws);
+    return rc;
 }
 
 static int pass_080_grass_wall(tr_worldgen_sim_t *sim)
 {
-    static _Thread_local tr_worldgen_grass_wall_workspace_t ws;
+    tr_worldgen_grass_wall_workspace_t *ws;
+    int rc;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    return tr_worldgen_pass_080_grass_wall(sim, &ws);
+    ws = (tr_worldgen_grass_wall_workspace_t *)calloc(1, sizeof(*ws));
+    if (ws == NULL)
+        return TR_WG_ERR_INVAL;
+    rc = tr_worldgen_pass_080_grass_wall(sim, ws);
+    free(ws);
+    return rc;
 }
 
 static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
