@@ -221,26 +221,46 @@ int tr_player_chest_destroy(tr_tick_sim_t *sim, int32_t x, int32_t y, int *survi
          * copied from another null slot), the player leaves it, and
          * Recipe.FindRecipes runs (critters lane). */
         tr_ck_field_t *fm = (tr_ck_field_t *)find_field(&sim->ck->bin_section[3], "Main.chest");
-        tr_ck_value_t *arr = &fm->value;
-        int32_t j;
-
-        for (j = 0; j < arr->n; j++) {
-            if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
-                break;
+        if (!fm || fm->value.kind != TR_CK_KIND_ARRAY) {
+            /* Pure-C generated world without a Main.chest checkpoint array:
+             * drop the slot directly from the typed chest table. */
+            int32_t k;
+            for (k = 0; k < sim->chest.used; k++) {
+                if (sim->chest.slot[k].index == num) {
+                    if (k + 1 < sim->chest.used) {
+                        memmove(&sim->chest.slot[k], &sim->chest.slot[k + 1],
+                                (size_t)(sim->chest.used - k - 1) * sizeof(sim->chest.slot[0]));
+                    }
+                    sim->chest.used--;
+                    break;
+                }
+            }
+            if (sim->players[sim->world.my_player].chest == num)
+                sim->players[sim->world.my_player].chest = -1;
+            return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
         }
-        if (j >= arr->n)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.chest has no null slot Chest.cs 922");
-        arr->u.seq.items[num] = arr->u.seq.items[j];
-        tr_tick_collections_touch(sim->ck, "Main.chest");
-        /* Tree write mirrors into the typed copy (chest lane): the slot is
-         * null now, so the recapture drops the entry. */
-        rc = tr_tick_sim_chest_recapture(sim, num);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (sim->players[sim->world.my_player].chest == num)
-            sim->players[sim->world.my_player].chest = -1;
-        return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+        {
+            tr_ck_value_t *arr = &fm->value;
+            int32_t j;
+
+            for (j = 0; j < arr->n; j++) {
+                if (j != num && !unwrap_obj(&arr->u.seq.items[j]))
+                    break;
+            }
+            if (j >= arr->n)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.chest has no null slot Chest.cs 922");
+            arr->u.seq.items[num] = arr->u.seq.items[j];
+            tr_tick_collections_touch(sim->ck, "Main.chest");
+            /* Tree write mirrors into the typed copy (chest lane): the slot is
+             * null now, so the recapture drops the entry. */
+            rc = tr_tick_sim_chest_recapture(sim, num);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (sim->players[sim->world.my_player].chest == num)
+                sim->players[sim->world.my_player].chest = -1;
+            return tr_recipe_find_recipes(sim, &sim->players[sim->world.my_player]);
+        }
     }
 }
 
@@ -1776,6 +1796,28 @@ int tr_player_gas_trap_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (rc != TR_TICK_OK || num < 0)
         return rc;
     f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY) {
+        /* Pure-C generated world without a Main.chest checkpoint array:
+         * inspect the typed chest copy directly for Gas Trap (5346). */
+        tr_tick_chest_t *c = chest_typed(sim, num);
+        if (!c || !c->has_items)
+            return TR_TICK_OK;
+        for (j = 0; j < TR_TICK_SIM_CHEST_SLOTS; j++) {
+            if (c->item[j].present && c->item[j].stack > 0 && c->item[j].type == 5346) {
+                int32_t ps = -1;
+                c->item[j].type = 0;
+                c->item[j].stack = 0;
+                c->item[j].prefix = 0;
+                c->item[j].net_id = 0;
+                sim->chest.dirty = 1;
+                num3 -= 8;
+                return tr_projectile_new(sim, (float)(x * 16 + num2), (float)(y * 16 + num3),
+                                         0.0f, 0.0f, 1007, 10, 0.0f, sim->world.my_player,
+                                         0.0f, 0.0f, 0.0f, &ps);
+            }
+        }
+        return TR_TICK_OK;
+    }
     obj = unwrap_obj(&f->value.u.seq.items[num]);
     items = obj ? obj_field(obj, "item") : NULL;
     if (items && items->kind == TR_CK_KIND_NULLABLE)
