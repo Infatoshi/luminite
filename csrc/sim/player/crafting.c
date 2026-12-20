@@ -317,11 +317,9 @@ static int recipe_create(tr_tick_sim_t *sim, tr_tick_player_t *p, int row)
     int rc;
 
     /* Recipe.Create Recipe.cs:155. ConsumeIngredientHooks are vanilla
-     * no-ops unless alchemyTable; alchemy recipes then draw Main.rand. */
-    if (p->chest != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.Create open chest Recipe.cs:213");
-    }
+     * no-ops unless alchemyTable; alchemy recipes then draw Main.rand.
+     * Terraria consumes from player.inventory[0..57] first and only touches
+     * the open chest (Recipe.cs:213) if ingredients remain needed. */
     if (player_has_item(p, TR_CRAFT_VOID_BAG)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Recipe.Create void bag Recipe.cs:255");
@@ -340,6 +338,10 @@ static int recipe_create(tr_tick_sim_t *sim, tr_tick_player_t *p, int row)
             if (need <= 0)
                 break;
             consume_for_craft(&p->inventory[k], row, req_i, &need);
+        }
+        if (need > 0 && p->chest != -1) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Recipe.Create open chest Recipe.cs:213");
         }
         if (need > 0) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
