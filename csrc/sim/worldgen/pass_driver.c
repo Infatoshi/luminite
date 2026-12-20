@@ -207,7 +207,7 @@ static int pass_043_living_trees(tr_worldgen_sim_t *sim)
 
 static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
 {
-    static tr_worldgen_spider_caves_workspace_t ws;
+    static _Thread_local tr_worldgen_spider_caves_workspace_t ws;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
@@ -216,7 +216,7 @@ static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
 
 static int pass_102_micro_biomes(tr_worldgen_sim_t *sim)
 {
-    static tr_worldgen_pass_102_workspace_t ws;
+    static _Thread_local tr_worldgen_pass_102_workspace_t ws;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
@@ -226,7 +226,7 @@ static int pass_102_micro_biomes(tr_worldgen_sim_t *sim)
 
 static int pass_066_moss(tr_worldgen_sim_t *sim)
 {
-    static tr_worldgen_moss_workspace_t ws;
+    static _Thread_local tr_worldgen_moss_workspace_t ws;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
@@ -235,7 +235,7 @@ static int pass_066_moss(tr_worldgen_sim_t *sim)
 
 static int pass_068_cave_walls(tr_worldgen_sim_t *sim)
 {
-    static tr_worldgen_cave_walls_workspace_t ws;
+    static _Thread_local tr_worldgen_cave_walls_workspace_t ws;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
@@ -244,7 +244,7 @@ static int pass_068_cave_walls(tr_worldgen_sim_t *sim)
 
 static int pass_080_grass_wall(tr_worldgen_sim_t *sim)
 {
-    static tr_worldgen_grass_wall_workspace_t ws;
+    static _Thread_local tr_worldgen_grass_wall_workspace_t ws;
 
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
