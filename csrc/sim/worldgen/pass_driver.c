@@ -176,24 +176,23 @@ static int pass_065_gem_caves(tr_worldgen_sim_t *sim)
     return tr_worldgen_pass_065_gem_caves(sim, &ws);
 }
 
+static _Thread_local tr_worldgen_oasis_workspace_t s_oasis_ws;
+
 static int pass_052_oasis(tr_worldgen_sim_t *sim)
 {
-    tr_worldgen_oasis_workspace_t ws;
-
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    memset(&ws, 0, sizeof(ws));
-    return tr_worldgen_pass_052_oasis(sim, &ws);
+    memset(&s_oasis_ws, 0, sizeof(s_oasis_ws));
+    return tr_worldgen_pass_052_oasis(sim, &s_oasis_ws);
 }
 
 static int pass_099_cactus_palm_coral(tr_worldgen_sim_t *sim)
 {
-    tr_worldgen_oasis_workspace_t ws;
-
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
-    memset(&ws, 0, sizeof(ws));
-    return tr_worldgen_pass_099_cactus_palm_coral(sim, &ws);
+    if (sim->has_checkpoint)
+        memset(&s_oasis_ws, 0, sizeof(s_oasis_ws));
+    return tr_worldgen_pass_099_cactus_palm_coral(sim, &s_oasis_ws);
 }
 
 static int pass_043_living_trees(tr_worldgen_sim_t *sim)

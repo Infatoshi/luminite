@@ -128,6 +128,8 @@ typedef struct {
     tr_ck_value_t conveyor_pts[TR_PUF_EDGE_CAP];
     tr_ck_value_t door_items[TR_PUF_DOOR_CAP];
     tr_ck_value_t door_fields[TR_PUF_DOOR_CAP];
+    tr_ck_value_t door_list_val;
+    tr_ck_value_t door_time_val;
     tr_ck_value_t interact_items[TR_TICK_SIM_PROJECTILE_CAP];
 } puf_vals_t;
 
@@ -4127,14 +4129,24 @@ static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **li
                      tr_ck_value_t **time)
 {
     puf_vals_t *vpool = puf_vals(sim);
-    tr_ck_value_t *helper = ck_field(ck_player(sim, p->who_am_i), "doorHelper");
-    *list = ck_field(helper, "_ongoingOpenDoors");
-    *time = ck_field(helper, "_timeWeCanOpenDoorsUsingVelocityAlone");
-    if (!*list || (*list)->kind != TR_CK_KIND_LIST || !*time || (*time)->kind != TR_CK_KIND_I32)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "player.doorHelper missing DoorOpeningHelper.cs:186");
+    tr_ck_value_t *pl = ck_player(sim, p->who_am_i);
+    *list = NULL;
+    *time = NULL;
     if (!vpool)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "player value pool");
+    if (!pl) {
+        vpool->door_list_val.kind = TR_CK_KIND_LIST;
+        vpool->door_time_val.kind = TR_CK_KIND_I32;
+        *list = &vpool->door_list_val;
+        *time = &vpool->door_time_val;
+    } else {
+        tr_ck_value_t *helper = ck_field(pl, "doorHelper");
+        *list = ck_field(helper, "_ongoingOpenDoors");
+        *time = ck_field(helper, "_timeWeCanOpenDoorsUsingVelocityAlone");
+        if (!*list || (*list)->kind != TR_CK_KIND_LIST || !*time || (*time)->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "player.doorHelper missing DoorOpeningHelper.cs:186");
+    }
     /* Own the item storage so entries can be appended. */
     if ((*list)->n > 0 && (*list)->u.seq.items != vpool->door_items) {
         int32_t k;

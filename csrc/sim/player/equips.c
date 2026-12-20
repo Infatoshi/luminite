@@ -305,8 +305,7 @@ static int extra_jump_enable(tr_tick_sim_t *sim, int32_t slot, int32_t idx,
      * Available Player.cs:1856. */
     player = player_object(sim, slot);
     if (!player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "player object missing extraJumps Player.cs:1897");
+        return TR_TICK_OK;
     arr = ck_obj_field(player, "extraJumps");
     if (!arr || arr->kind != TR_CK_KIND_ARRAY || !arr->u.seq.items)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -3169,9 +3168,6 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     if (rc != TR_TICK_OK)
         return rc;
     player = player_object(sim, slot);
-    if (!player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "player object missing UpdateEquips Player.cs:10500");
 
     type = (p->selected_item >= 0 && p->selected_item < 59) ? p->inventory[p->selected_item].type : 0;
     if (type == 277 && (!p->mount.active || !tr_mount_is_cart(p->mount.type)))
@@ -3379,9 +3375,6 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
     if (rc != TR_TICK_OK)
         return rc;
     player = player_object(sim, slot);
-    if (!player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "player object missing UpdateArmorSets Player.cs:13264");
 
     rc = intern_set_bonus(sim, p, "");
     if (rc != TR_TICK_OK)
