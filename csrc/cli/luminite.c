@@ -70,6 +70,11 @@ static const char HELP_TEXT[] =
     "          Run native C/CUDA offline behavioral cloning (csrc/nn/src/bc.cu).\n"
     "  render  <trace_or_run> --out FILE [--width 960] [--height 540] [--sfx] [--xray]\n"
     "          Render an episode trace or oracle run via native C renderer/viewer.\n"
+    "  batch-render [--envs 128] [--width 160] [--height 120] [--steps 100] [--gpu 0]\n"
+    "          [--atlas FILE|none] [--out GRID.png] [--nchw 0|1]\n"
+    "          Run the fused batched CUDA sprite renderer across B parallel worlds.\n"
+    "  puffer  <train|eval|bench> [options]\n"
+    "          Symbolic Puffer mode (integer tile IDs 0..14, zero pixel rendering).\n"
     "  play    [--scenario PATH] [--seed N]\n"
     "          Launch interactive playable C client (out/csrc/luminite_viewer).\n"
     "  help    [command]\n"
@@ -257,6 +262,34 @@ static int print_subcommand_help(const char *topic) {
               "options:\n"
               "  --scenario PATH  Scenario checkpoint path\n"
               "  --seed N         World/RNG seed\n",
+              stdout);
+        return 0;
+    }
+    if (strcmp(topic, "batch-render") == 0) {
+        fputs("usage: luminite batch-render [options]\n\n"
+              "Run the fused batched CUDA sprite renderer over B parallel live Terraria worlds.\n\n"
+              "options:\n"
+              "  --envs N           Parallel environments (default: 128)\n"
+              "  --width W          Per-env render width (default: 160)\n"
+              "  --height H         Per-env render height (default: 120)\n"
+              "  --steps N          Timed steps (default: 100)\n"
+              "  --gpu ID           CUDA device index (default: 0)\n"
+              "  --client 0|1       Terraria lighting (default: 1)\n"
+              "  --atlas FILE|none  Packed sprites.atlas or 'none' for procedural colors\n"
+              "  --scenario PATH    Single scenario directory\n"
+              "  --scenarios PATH   File listing scenario directories\n"
+              "  --nchw 0|1         Also emit contiguous [B, 3, H, W] GPU tensor (default: 1)\n"
+              "  --out FILE.png     Save contact-sheet PNG of rendered environments\n",
+              stdout);
+        return 0;
+    }
+    if (strcmp(topic, "puffer") == 0) {
+        fputs("usage: luminite puffer <bench|train|eval> [options]\n\n"
+              "Symbolic PufferLib-compatible mode (integer tile IDs 0..14, zero rendering).\n\n"
+              "actions:\n"
+              "  bench [--envs N] [--steps N] [--scenarios PATH]  Benchmark symbolic SPS\n"
+              "  train [--steps N] [--gpu ID] [--out DIR] ...     Train with configs/puffer.cfg\n"
+              "  eval  <weights.bin> [--episodes N] [--gpu ID]    Eval with configs/puffer.cfg\n",
               stdout);
         return 0;
     }
@@ -2161,6 +2194,130 @@ static int cmd_play(int argc, char **argv) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Subcommands: batch-render and puffer (ZERO Python)                         */
+/* -------------------------------------------------------------------------- */
+
+static int ensure_batch_render_bin(char *bin_path, size_t bin_sz) {
+    join_path(bin_path, bin_sz, g_repo_root, "out/csrc/luminite_batch_render");
+    if (is_exec(bin_path)) return 0;
+
+    char jobs_num[32], jobs_flag[48], csrc_dir[PATH_MAX], town_path[PATH_MAX];
+    nproc_str(jobs_num, sizeof(jobs_num));
+    snprintf(jobs_flag, sizeof(jobs_flag), "-j%s", jobs_num);
+    join_path(csrc_dir, sizeof(csrc_dir), g_repo_root, "csrc");
+    find_town_json("", town_path, sizeof(town_path));
+    if (town_path[0] != '\0') setenv("TOWN_NAMES_JSON", town_path, 0);
+
+    ArgVec build;
+    av_init(&build);
+    av_push(&build, "make");
+    av_push(&build, jobs_flag);
+    av_push_kv(&build, "-C", csrc_dir);
+    av_push(&build, "batch-render");
+    int rc = run_cmd(&build, g_repo_root);
+    av_free(&build);
+    if (rc != 0 || !is_exec(bin_path)) {
+        fprintf(stderr, "Error: %s not built. Run `make batch-render`.\n", bin_path);
+        return 1;
+    }
+    return 0;
+}
+
+static void append_default_scenarios(ArgVec *av, bool has_scen, bool has_scens) {
+    if (has_scen || has_scens) return;
+    char p[PATH_MAX];
+    join_path(p, sizeof(p), g_repo_root, "out/worldbank/train_10a.txt");
+    if (is_file(p)) {
+        av_push_kv(av, "--scenarios", p);
+        return;
+    }
+    join_path(p, sizeof(p), g_repo_root, "out/worldbank/train.txt");
+    if (is_file(p)) {
+        av_push_kv(av, "--scenarios", p);
+        return;
+    }
+    default_scenario(p, sizeof(p));
+    if (p[0] != '\0') av_push_kv(av, "--scenario", p);
+}
+
+static int cmd_batch_render(int argc, char **argv) {
+    for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            return print_subcommand_help("batch-render");
+        }
+    }
+    char bin_path[PATH_MAX];
+    if (ensure_batch_render_bin(bin_path, sizeof(bin_path)) != 0) return 1;
+
+    bool has_atlas = false, has_scen = false, has_scens = false;
+    for (int i = 0; i < argc; i++) {
+        if (strcmp(argv[i], "--atlas") == 0) has_atlas = true;
+        else if (strcmp(argv[i], "--scenario") == 0) has_scen = true;
+        else if (strcmp(argv[i], "--scenarios") == 0) has_scens = true;
+    }
+
+    ArgVec av;
+    av_init(&av);
+    av_push(&av, bin_path);
+    append_default_scenarios(&av, has_scen, has_scens);
+    if (!has_atlas) {
+        char atlas[PATH_MAX];
+        find_atlas("", atlas, sizeof(atlas));
+        if (atlas[0] != '\0') av_push_kv(&av, "--atlas", atlas);
+    }
+    for (int i = 0; i < argc; i++) av_push(&av, argv[i]);
+
+    int rc = exec_cmd(&av, g_repo_root);
+    av_free(&av);
+    return rc;
+}
+
+static int cmd_puffer(int argc, char **argv) {
+    if (argc < 1 || strcmp(argv[0], "-h") == 0 || strcmp(argv[0], "--help") == 0) {
+        return print_subcommand_help("puffer");
+    }
+    const char *sub = argv[0];
+    if (strcmp(sub, "bench") == 0) {
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+                return print_subcommand_help("puffer");
+            }
+        }
+        char bin_path[PATH_MAX];
+        if (ensure_batch_render_bin(bin_path, sizeof(bin_path)) != 0) return 1;
+        bool has_scen = false, has_scens = false;
+        for (int i = 1; i < argc; i++) {
+            if (strcmp(argv[i], "--scenario") == 0) has_scen = true;
+            else if (strcmp(argv[i], "--scenarios") == 0) has_scens = true;
+        }
+        ArgVec av;
+        av_init(&av);
+        av_push(&av, bin_path);
+        av_push(&av, "--puffer-bench");
+        append_default_scenarios(&av, has_scen, has_scens);
+        for (int i = 1; i < argc; i++) av_push(&av, argv[i]);
+        int rc = exec_cmd(&av, g_repo_root);
+        av_free(&av);
+        return rc;
+    }
+    if (strcmp(sub, "train") == 0 || strcmp(sub, "eval") == 0) {
+        char cfg_path[PATH_MAX];
+        join_path(cfg_path, sizeof(cfg_path), g_repo_root, "configs/puffer.cfg");
+        if (argc > MAX_ARGS - 2) {
+            fprintf(stderr, "Error: too many arguments for puffer %s\n", sub);
+            return 2;
+        }
+        char *fwd[MAX_ARGS];
+        fwd[0] = cfg_path;
+        for (int i = 1; i < argc; i++) fwd[i] = argv[i];
+        if (strcmp(sub, "train") == 0) return cmd_train(argc, fwd);
+        return cmd_eval(argc, fwd);
+    }
+    fprintf(stderr, "Error: unknown puffer action '%s' (expected bench, train, or eval)\n", sub);
+    return 2;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Entry point                                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -2185,6 +2342,8 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "eval") == 0) return cmd_eval(argc - 2, argv + 2);
     if (strcmp(cmd, "bc") == 0) return cmd_bc(argc - 2, argv + 2);
     if (strcmp(cmd, "render") == 0) return cmd_render(argc - 2, argv + 2);
+    if (strcmp(cmd, "batch-render") == 0) return cmd_batch_render(argc - 2, argv + 2);
+    if (strcmp(cmd, "puffer") == 0) return cmd_puffer(argc - 2, argv + 2);
     if (strcmp(cmd, "play") == 0) return cmd_play(argc - 2, argv + 2);
 
     fprintf(stderr, "Error: unknown command '%s'\n\n", cmd);

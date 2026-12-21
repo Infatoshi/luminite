@@ -175,9 +175,14 @@ TR_MT_API int tr_mt_wait_group_ex(tr_mt_pool_t *p, int group_id, float *obs_out,
                                   int32_t *err_out, int32_t *steps_out);
 /* Env i's current episode state (immediate mode: after a done step, the
  * new episode's first obs / info). Valid until the next step of env i. */
+struct tr_tick_sim;
 TR_MT_API const float *tr_mt_env_obs(const tr_mt_pool_t *p, int i);
 TR_MT_API const float *tr_mt_env_critic_obs(const tr_mt_pool_t *p, int i);
 TR_MT_API const float *tr_mt_env_info(const tr_mt_pool_t *p, int i);
+TR_MT_API const struct tr_tick_sim *tr_mt_env_sim(const tr_mt_pool_t *p, int i);
+TR_MT_API void tr_mt_light_rgb(const struct tr_tick_sim *sim, int32_t x, int32_t y,
+                               uint8_t *r, uint8_t *g, uint8_t *b);
+TR_MT_API int32_t tr_mt_proj_frames(int32_t id);
 TR_MT_API int tr_mt_group_of(const tr_mt_pool_t *p, int i);
 TR_MT_API int tr_mt_group_start(const tr_mt_pool_t *p, int g);
 TR_MT_API void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out);

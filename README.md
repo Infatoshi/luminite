@@ -57,10 +57,19 @@ out/bin/luminite eval configs/prog_t0_anvil.cfg WEIGHTS.bin --episodes 32 --clie
 
 # Render a recorded trace at 960x540 (or 1080p60) with real Terraria WAV SFX
 out/bin/luminite render TRACE.json --out out/demo.mp4 --sfx
+
+# Fused batched CUDA sprite renderer across 128 live worlds ([B, H, W, 4] + [B, 3, H, W] GPU output)
+make -j$(nproc) batch-render
+out/bin/luminite batch-render --envs 128 --width 160 --height 120 --steps 200 --gpu 0 --out out/batch_grid.png
+
+# Symbolic Puffer mode (integer tile IDs 0..14, zero pixel rendering, PufferLib-compatible)
+out/bin/luminite puffer bench --envs 128 --steps 200
+out/bin/luminite puffer train --steps 5000000 --gpu 0
 ```
 
 ### Run Configs
 
+- `configs/puffer.cfg`: Symbolic Puffer mode (`puffer_obs=1`, integer tile IDs `0..14`, zero rendering).
 - `configs/prog_t0.cfg`: 159-world fresh-spawn (`t=0`) progression RL with Go-Explore warmstart.
 - `configs/prog_t0_anvil.cfg`: High-Anvil progression RL from calibrated BC soup.
 - `configs/boss_eoc.cfg`: Eye of Cthulhu zero-cheat combat RL on unseen holdout worlds.
@@ -76,6 +85,9 @@ Measured on `tetra` (AMD Threadripper PRO 9985WX, `out/golden/golden/scen/base-v
 | 128 envs client=1 | 138,043 step/s | 552k tick/s | liquid, client_frame, tile |
 | 1T client=1 | 4,962 tick/s | 201.4 us/tick | liquid 34%, client 31% |
 | Live SDL2 play | 4,536 FPS | 219.7 us/tick | real-time 60 Hz locked |
+| Batch CUDA 160x120 | 1.26M env-fps | 0.101 ms GPU | 36.9k end-to-end step/s |
+| Batch CUDA 320x180 | 568k env-fps | 0.225 ms GPU | 32.4k end-to-end step/s |
+| Puffer symbolic | 70,881 step/s | 1.81 ms/step | 128 envs, zero render |
 
 ## Verified Unseen-Holdout RL Results
 

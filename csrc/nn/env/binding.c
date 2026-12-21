@@ -4,6 +4,7 @@
 static int g_lum_obs_size = LUM_OBS_SIZE;
 static int g_lum_num_atns = LUM_NUM_ATNS;
 static int g_lum_act_sizes[LUM_MAX_ATNS] = {3, 2, 2, 8, 5, 0};
+static int g_lum_puffer_obs = 0;
 #define OBS_SIZE g_lum_obs_size
 #define NUM_ATNS g_lum_num_atns
 #define MY_ACT_SIZES_DYNAMIC
@@ -147,6 +148,9 @@ Env* my_vec_init(int* num_envs_out, int* buffer_env_starts, int* buffer_env_coun
         fprintf(stderr, "[luminite] FATAL: lum_pool_create failed\n");
         exit(1);
     }
+    int puffer_obs   = (int)luminite_kw(env_kwargs, "puffer_obs", 0);
+    g_lum_puffer_obs = puffer_obs ? 1 : 0;
+    pool->puffer_obs = g_lum_puffer_obs;
     pool->r_dealt    = (float)luminite_kw(env_kwargs, "r_dealt", 0.1);
     pool->r_kill     = (float)luminite_kw(env_kwargs, "r_kill", 1.0);
     pool->r_taken    = (float)luminite_kw(env_kwargs, "r_taken", 0.05);

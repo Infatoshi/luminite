@@ -40,6 +40,7 @@
 #include "terraria/mt_env.h"
 #include "terraria/prog_env.h"
 #include "terraria/boss_env.h"
+#include "terraria/tables/proj_sets.h"
 
 _Static_assert(TR_MT_PROG_OBS == TR_PROG_OBS, "TR_MT_PROG_OBS mismatch");
 _Static_assert(TR_BOSS_OBS == TR_MT_BOSS_OBS, "TR_BOSS_OBS mismatch");
@@ -1895,6 +1896,24 @@ const float *tr_mt_env_critic_obs(const tr_mt_pool_t *p, int i)
 const float *tr_mt_env_info(const tr_mt_pool_t *p, int i)
 {
     return p->envs[i].info;
+}
+
+const struct tr_tick_sim *tr_mt_env_sim(const tr_mt_pool_t *p, int i)
+{
+    if (!p || i < 0 || i >= p->n_envs)
+        return NULL;
+    return p->envs[i].cur.sim;
+}
+
+void tr_mt_light_rgb(const struct tr_tick_sim *sim, int32_t x, int32_t y,
+                     uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    tr_light_get_color_rgb(sim, x, y, r, g, b);
+}
+
+int32_t tr_mt_proj_frames(int32_t id)
+{
+    return tr_proj_sets_main_proj_frames(id);
 }
 
 void tr_mt_get_stats(const tr_mt_pool_t *p, tr_mt_stats_t *out)

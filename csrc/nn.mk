@@ -32,9 +32,27 @@ NN_HELPERS   := $(NN_OBJ_DIR)/goexplore_archive.o $(NN_OBJ_DIR)/prog_aim.o
 NN_DEPS      := $(wildcard nn/src/*.cu nn/src/*.h nn/src/*.hpp nn/env/*.c nn/env/*.h)
 NN_TARGETS   := $(OUT)/nn $(OUT)/luminite_record $(OUT)/merge_lbc
 
-.PHONY: nn nn-clean
+.PHONY: nn nn-clean batch-render
 
 nn: $(NN_TARGETS)
+
+batch-render: $(OUT)/luminite_batch_render
+
+$(NN_OBJ_DIR)/cuda_batch_render.o: render/cuda_batch_render.cu render/cuda_batch_render.h | $(NN_OBJ_DIR)
+	@test -n "$(NN_NVCC)" || { echo "Error: nvcc not found" >&2; exit 1; }
+	$(NN_NVCC_CMD) -c -arch=$(NN_ARCH) -Xcompiler -fPIC -std=c++17 \
+		-Irender -I$(NN_CUDA_HOME)/include $(NN_NVCC_OPT) $< -o $@
+
+$(NN_OBJ_DIR)/batch_render_pack.o: render/batch_render_pack.c render/cuda_batch_render.h include/terraria/mt_env.h | $(NN_OBJ_DIR)
+	$(NN_CC_CMD) -c -std=c11 -O3 -Wall -Wextra -Werror -Irender -Iinclude $< -o $@
+
+$(NN_OBJ_DIR)/batch_render_main.o: render/batch_render_main.c render/cuda_batch_render.h include/terraria/mt_env.h | $(NN_OBJ_DIR)
+	$(NN_CC_CMD) -c -std=c11 -O3 -fopenmp -Wall -Wextra -Werror -Irender -Iinclude $< -o $@
+
+$(OUT)/luminite_batch_render: $(NN_OBJ_DIR)/batch_render_main.o $(NN_OBJ_DIR)/batch_render_pack.o $(NN_OBJ_DIR)/cuda_batch_render.o $(NN_ENV_LIB)
+	@mkdir -p $(OUT)
+	$(NN_CXX) -fopenmp $(NN_OBJ_DIR)/batch_render_main.o $(NN_OBJ_DIR)/batch_render_pack.o $(NN_OBJ_DIR)/cuda_batch_render.o \
+		$(NN_ENV_LDFL) -L$(NN_CUDA_HOME)/lib64 -lcudart -lm $(NN_OMP_LIB) -O3 -o $@
 
 $(NN_OBJ_DIR):
 	@mkdir -p $@
@@ -70,4 +88,4 @@ $(OUT)/merge_lbc: nn/merge_lbc.c
 	$(NN_CC_CMD) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
 
 nn-clean:
-	rm -rf $(NN_OBJ_DIR) $(NN_TARGETS)
+	rm -rf $(NN_OBJ_DIR) $(NN_TARGETS) $(OUT)/luminite_batch_render

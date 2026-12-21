@@ -295,6 +295,7 @@ typedef struct {
     int boss_type;         /* env_mode 2: NPC type (50 King Slime, 4 EoC, 222 Queen Bee, 113 WoF) */
     int boss_hp_pct;       /* env_mode 2: boss starting HP percent (eval forces 100) */
     int zero_obs;          /* eval sanity: 1 = policy sees an all-zero observation row */
+    int puffer_obs;        /* 1 = Puffer mode: exact integer tile IDs 0..14 in obs[0..314] */
     int stall_steps;       /* env_mode 1 stall horizon (tr_mt_cfg_t.stall_steps), 0 = off */
     int te_obs_dim;        /* 379 (combat) or 415 (progression) */
     int actor_obs_size;    /* 399 (combat) or 415 (progression) */
@@ -666,6 +667,23 @@ static void lum_pool_close(LumPool* p) {
  * Featurization
  * ============================================================================ */
 
+static inline float lum_tile_float_to_id(float v) {
+    if (v > -0.04f && v < 0.04f) return 0.0f;
+    if (v < 0.0f) return (v < -0.60f) ? 14.0f : 13.0f;
+    if (v < 0.12f) return 1.0f;
+    if (v < 0.20f) return 2.0f;
+    if (v < 0.30f) return 3.0f;
+    if (v < 0.40f) return 4.0f;
+    if (v < 0.50f) return 5.0f;
+    if (v < 0.60f) return 6.0f;
+    if (v < 0.675f) return 7.0f;
+    if (v < 0.725f) return 8.0f;
+    if (v < 0.80f) return 9.0f;
+    if (v < 0.90f) return 10.0f;
+    if (v < 0.98f) return 11.0f;
+    return 12.0f;
+}
+
 static inline void lum_featurize(const LumPool* p, int env_idx, const float* te_obs,
                                  const int* prev_act, float* out) {
     if (p->zero_obs) {
@@ -675,6 +693,11 @@ static inline void lum_featurize(const LumPool* p, int env_idx, const float* te_
     }
     if (lum_prog_layout(p)) {
         memcpy(out, te_obs, (size_t)p->actor_obs_size * sizeof(float));
+        if (p->puffer_obs) {
+            for (int k = 0; k < LUM_TE_GRID_N; k++) {
+                out[k] = lum_tile_float_to_id(out[k]);
+            }
+        }
         if (p->critic_obs_size > 0) {
             float* c_out = out + p->actor_obs_size;
             int c_n = p->critic_obs_size;

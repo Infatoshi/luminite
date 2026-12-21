@@ -1,6 +1,6 @@
 # Root command surface for Luminite (four tracked dirs: csrc/, oracle/, configs/, docs/).
 
-.PHONY: all cli viewer pack-atlas nn test golden assets clean
+.PHONY: all cli viewer pack-atlas nn batch-render test golden assets clean
 
 TOWN_ARG := $(if $(TOWN_NAMES_JSON),TOWN_NAMES_JSON="$(TOWN_NAMES_JSON)",$(if $(wildcard out/Town.json),TOWN_NAMES_JSON="$(CURDIR)/out/Town.json",))
 
@@ -27,6 +27,10 @@ viewer:
 # Build libluminite_env.so and the C/CUDA RL trainer (out/csrc/nn).
 nn:
 	$(MAKE) -C csrc $(TOWN_ARG) nn
+
+# Build the fused batched CUDA sprite renderer & symbolic Puffer benchmark (out/csrc/luminite_batch_render).
+batch-render:
+	$(MAKE) -C csrc $(TOWN_ARG) batch-render
 
 test:
 	oracle/golden/testdata.sh

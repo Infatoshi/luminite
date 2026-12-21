@@ -383,7 +383,8 @@ static void lum_conv_reg_train_gemm(ConvWeights* cw, ConvActivations* ca,
 
 // NHWC output [B, 15, 21, 16]: 16 threads per pixel (coalesced 128B stores via __shfl_sync)
 __global__ void lum_tile_channels_kernel(
-    precision_t* __restrict__ out, const precision_t* __restrict__ obs, int B, int obs_size) {
+    precision_t* __restrict__ out, const precision_t* __restrict__ obs, int B, int obs_size,
+    int puffer_obs) {
     int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     int64_t total = (int64_t)B * LM_TILE_N * LM_TILE_CH;
     if (idx >= total) return;
@@ -393,7 +394,13 @@ __global__ void lum_tile_channels_kernel(
     int i = (int)(pix - (int64_t)b * LM_TILE_N);
     int ch = 0;
     if (c == 0) {
-        ch = lum_tile_channel(to_float(obs[(int64_t)b * obs_size + i]));
+        float v = to_float(obs[(int64_t)b * obs_size + i]);
+        if (puffer_obs) {
+            ch = __float2int_rn(v);
+            if (ch < 0 || ch >= LM_TILE_CH) ch = 0;
+        } else {
+            ch = lum_tile_channel(v);
+        }
     }
     unsigned mask = __activemask();
     int src_lane = (threadIdx.x & 31) & ~15;
@@ -442,7 +449,7 @@ struct LumEncoderWeights {
     PrecisionTensor conv_proj_w, conv_proj_b;
     PrecisionTensor vec_w, vec_b;
     PrecisionTensor trunk_w, trunk_b;
-    int obs_size, vec_in, hidden;
+    int obs_size, vec_in, hidden, puffer_obs;
 };
 
 struct LumEncoderActivations {
@@ -459,6 +466,11 @@ static LumEncoderWeights* lum_encoder_create(int actor_obs_size, int obs_stride,
     ew->obs_size = obs_stride;
     ew->vec_in = actor_obs_size - LM_VEC_OFF;
     ew->hidden = hidden;
+#ifdef ENV_BINDING_SRC
+    ew->puffer_obs = g_lum_puffer_obs;
+#else
+    ew->puffer_obs = 0;
+#endif
     conv_init(&ew->conv1, LM_TILE_CH, LM_C1_OC, 3, 1, LM_H, LM_W, true, 1);
     conv_init(&ew->conv2, LM_C1_OC,   LM_C2_OC, 3, 2, LM_C1_OH, LM_C1_OW, true, 1);
     conv_init(&ew->conv3, LM_C2_OC,   LM_C3_OC, 3, 2, LM_C2_OH, LM_C2_OW, true, 1);
@@ -471,7 +483,7 @@ static PrecisionTensor lum_encoder_forward(void* w, void* activations, Precision
     int B = input.shape[0];
 
     lum_tile_channels_kernel<<<grid_size(B * LM_TILE_N * LM_TILE_CH), BLOCK_SIZE, 0, stream>>>(
-        a->tile_ch.data, input.data, B, ew->obs_size);
+        a->tile_ch.data, input.data, B, ew->obs_size, ew->puffer_obs);
     lum_gemm_conv_fwd(&ew->conv1, &a->conv1, a->tile_ch.data, a->col_buf.data, a->mm_buf.data, B, false, stream);
     lum_gemm_conv_fwd(&ew->conv2, &a->conv2, a->conv1.out.data, a->col_buf.data, a->mm_buf.data, B, false, stream);
     lum_gemm_conv_fwd(&ew->conv3, &a->conv3, a->conv2.out.data, a->col_buf.data, a->mm_buf.data, B, true, stream);
